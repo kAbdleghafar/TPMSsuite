@@ -16,6 +16,18 @@ and energy conservation. Tolerances (a float32 run passes if all hold):
 
     python tools/lbm/compare_precision.py tools/lbm/keyhole_runs/T3_dx3.33um.json tools/lbm/keyhole_runs/T3_dx3.33um_f32.json
     python tools/lbm/compare_precision.py --all tools/lbm/keyhole_runs        # every *_f32.json with its float64 twin
+    python tools/lbm/compare_precision.py --ensemble tools/lbm/keyhole_runs/T3_dx3.33um
+
+Ensembles. What happens after an abrupt turn-off (how far melt flows back before the keyhole
+freezes) is a single chaotic event: two float64 runs that differ by round-off can leave
+different craters. Runs made with ``--perturb 1e-6 --seed N`` (files *_pN*.json) give the spread
+float64 has by itself. ``--ensemble BASE`` collects BASE.json and BASE_p*.json (float64) and
+BASE_f32.json and BASE_p*_f32.json (float32) and judges:
+
+* steady depth and absorbed fraction: the means, with the tolerances above;
+* the depths after the turn-off, the crater and the pore count: every float32 run within the
+  range of the float64 runs, widened by the tolerance above;
+* mass and energy: every float32 run.
 """
 import glob
 import json
@@ -121,8 +133,60 @@ def compare(fa, fb, fig=True):
     return ok
 
 
+def ensemble(base):
+    """Judge float32 against float64 over ensembles of perturbed runs (see the docstring)."""
+    f64 = sorted(p for p in [base + ".json"] + glob.glob(base + "_p*.json") if os.path.exists(p) and "_f32" not in p)
+    f32 = sorted(p for p in [base + "_f32.json"] + glob.glob(base + "_p*_f32.json") if os.path.exists(p))
+    if not f64 or not f32:
+        print("need float64 and float32 runs of", base)
+        return False
+    A, B = [stats(p) for p in f64], [stats(p) for p in f32]
+    print(f"\n{os.path.basename(base)}: {len(A)} float64 run(s), {len(B)} float32 run(s)")
+    print(f"  {'quantity':24s} {'float64':>22s} {'float32':>22s}  check")
+    ok_all = True
+
+    def vals(S, k):
+        return [s[k] for s in S if s.get(k) is not None and np.isfinite(s[k])]
+
+    def show(name, a, b, ok, fmt="{:.1f}"):
+        rng = lambda v: "-" if not v else (fmt.format(v[0]) if len(v) == 1 else f"{fmt.format(min(v))} .. {fmt.format(max(v))}")  # noqa: E731
+        print(f"  {name:24s} {rng(a):>22s} {rng(b):>22s}  {'' if ok is None else ('ok' if ok else 'FAIL')}")
+    for k, tol, fmt in (("steady_depth", None, "{:.1f}"), ("absorbed", 0.03, "{:.3f}")):
+        a, b = vals(A, k), vals(B, k)
+        if a and b:
+            ma, mb = np.mean(a), np.mean(b)
+            ok = abs(mb - ma) <= (0.05 * ma if tol is None else tol)
+            ok_all &= ok
+            show(k + " (mean)", a, b, ok, fmt)
+    for k in ("depth_off+10us", "depth_off+30us", "depth_off+100us", "crater"):
+        a, b = vals(A, k), vals(B, k)
+        if a and b:
+            tol = max(10.0, 0.15 * float(np.mean(np.abs(a))))
+            ok = all(min(a) - tol <= v <= max(a) + tol for v in b)
+            ok_all &= ok
+            show(k, a, b, ok)
+    a, b = [s["pores"] for s in A], [s["pores"] for s in B]
+    ok = all(min(a) <= v <= max(a) for v in b)
+    ok_all &= ok
+    show("pores", a, b, ok, "{:d}")
+    m = [s["mass_error"] for s in B if s["mass_error"] is not None]
+    ok = bool(m) and all(abs(v) < 1e-5 for v in m)
+    ok_all &= ok
+    show("mass error", [s["mass_error"] for s in A if s["mass_error"] is not None], m, ok, "{:.1e}")
+    e = [s["energy_residual"] for s in B if s["energy_residual"] is not None]
+    ok = bool(e) and all(abs(v) < 0.01 for v in e)
+    ok_all &= ok
+    show("energy residual", [s["energy_residual"] for s in A if s["energy_residual"] is not None], e, ok, "{:.2%}")
+    if len(A) < 2:
+        print("  (one float64 run: its spread is unknown; add runs with --perturb 1e-6 --seed 2, 3)")
+    print(f"  VERDICT: {'float32 within the float64 ensemble' if ok_all else 'float32 does NOT pass'}")
+    return ok_all
+
+
 def main():
     args = sys.argv[1:]
+    if args and args[0] == "--ensemble":
+        return 0 if all(ensemble(b[:-5] if b.endswith(".json") else b) for b in args[1:]) else 2
     if args and args[0] == "--all":
         folder = args[1] if len(args) > 1 else os.path.join(HERE, "keyhole_runs")
         pairs = [(p.replace("_f32.json", ".json"), p) for p in sorted(glob.glob(os.path.join(folder, "*_f32.json")))]

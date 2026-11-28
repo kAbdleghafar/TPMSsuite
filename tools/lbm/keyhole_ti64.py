@@ -198,7 +198,11 @@ def main():
     ap.add_argument("--plate", type=float, default=None)
     ap.add_argument("--powder-layer", type=float, default=0.0, metavar="M",
                     help="a powder layer of this thickness [m] on the plate (0: bare plate)")
-    ap.add_argument("--seed", type=int, default=1, help="random seed of the powder layer")
+    ap.add_argument("--seed", type=int, default=1, help="random seed of the powder layer and of --perturb")
+    ap.add_argument("--perturb", type=float, default=0.0, metavar="EPS",
+                    help="add random noise of this size to the metal's lattice populations at the start (seeded "
+                         "by --seed; results go to *_p<seed>* files): an ensemble of runs shows how much a "
+                         "chaotic quantity (the crater after an abrupt turn-off) varies by itself")
     ap.add_argument("--gas", type=float, default=None, help="[m] gas above the plate; default 50 um, 150 um for turns")
     ap.add_argument("--cool", type=float, default=100e-6, help="cooling time after the track [s]")
     ap.add_argument("--every", type=int, default=0, help="diagnostics every N steps (default: 1 us)")
@@ -231,6 +235,14 @@ def main():
            else f"{args.case}_{info['scenario']}_dx{args.dx * 1e6:g}um")
     if args.powder_layer:
         tag += f"_powder{args.powder_layer * 1e6:g}um"
+    if args.perturb:
+        tag += f"_p{args.seed}"
+        xp = md.xp
+        rng = np.random.default_rng(args.seed)
+        noise = xp.asarray(rng.standard_normal(md.lbm.f.shape).astype(np.dtype(args.dtype)))
+        metal = md.metal()[None]
+        md.lbm.f = (md.lbm.f + xp.where(metal, args.perturb * noise, 0.0)).astype(md.lbm.f.dtype)
+        info.update(perturb=args.perturb, seed=args.seed)
     if args.dtype == "float32":
         tag += "_f32"
     if args.profile:
