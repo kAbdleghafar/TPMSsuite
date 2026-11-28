@@ -20,3 +20,12 @@ tools/lbm/*.npz
 
 # closed-keyhole runs: restart checkpoints (~0.6 GB each)
 tools/lbm/keyhole_runs/**/*_checkpoint.npz
+
+# closed-keyhole runs: 3-D snapshots (2-3 GB per run), ParaView exports and movies
+tools/lbm/keyhole_runs/**/*_snap/
+tools/lbm/keyhole_runs/**/*_vtk/
+tools/lbm/keyhole_runs/**/*.pvd
+tools/lbm/keyhole_runs/**/*.vti
+tools/lbm/keyhole_runs/**/frames/
+tools/lbm/keyhole_runs/**/*.mp4
+tools/lbm/keyhole_runs/**/*.avi
