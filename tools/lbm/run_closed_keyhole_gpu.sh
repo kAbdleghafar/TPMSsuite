@@ -24,6 +24,8 @@
 #   turn     Martin et al. (2019) turn points: M200 at constant power and with the
 #            constant-keyhole-number power schedule first, then M100 and M300
 #   overhang CoCrFeMnNi slab over powder at the gyroid settings: 90, 150, 250 um slabs
+#   ensemble T3 abrupt, 2 perturbed runs per precision, judged as ensembles (compare_precision --ensemble)
+#   window   M200 float32 profiled without and with the active window
 #   precision  timing breakdown (300 steps of M200, float64 and float32), then T3 abrupt and
 #            ramped in float32, compared with the float64 runs (compare_precision.py): PASS means
 #            the remaining runs can use DTYPE=float32 (float32 results go to *_f32* files)
@@ -64,6 +66,21 @@ for g in "${SETS[@]}"; do
       "$PY" tools/lbm/keyhole_ti64.py T3 --dx "$DX" --track 300e-6 --cool 200e-6 --checkpoint "$CKPT" --dtype float32
       "$PY" tools/lbm/keyhole_ti64.py T3 --dx "$DX" --track 300e-6 --cool 200e-6 --scenario ramp --ramp 100e-6 --checkpoint "$CKPT" --dtype float32
       "$PY" tools/lbm/compare_precision.py --all tools/lbm/keyhole_runs || true
+      ;;
+    ensemble)
+      # is the abrupt turn-off crater a float32 error or chaos? T3 abrupt with tiny seeded
+      # perturbations, two runs per precision (the window off: a pure precision test)
+      for s in 2 3; do
+        for d in float64 float32; do
+          "$PY" tools/lbm/keyhole_ti64.py T3 --dx "$DX" --track 300e-6 --cool 200e-6 --checkpoint "$CKPT" --dtype "$d" --perturb 1e-6 --seed "$s"
+        done
+      done
+      "$PY" tools/lbm/compare_precision.py --ensemble tools/lbm/keyhole_runs/T3_dx$(python3 -c "print(f'{$DX * 1e6:g}')")um || true
+      ;;
+    window)
+      # the speed of the active window: M200 profiled without and with it (float32)
+      "$PY" tools/lbm/keyhole_ti64.py M200 --dx "$DX" --scenario turn --plate 700e-6 --dtype float32 --profile 300
+      "$PY" tools/lbm/keyhole_ti64.py M200 --dx "$DX" --scenario turn --plate 700e-6 --dtype float32 --profile 300 --window
       ;;
     *) echo "unknown group $g"; exit 1 ;;
   esac

@@ -249,7 +249,8 @@ def main():
         from lbm_profile import profile, report
         r = profile(md, laser, path, args.profile)
         report(r)
-        json.dump(dict(case=tag, **r), open(os.path.join(args.out, f"{tag}_profile.json"), "w"), indent=1)
+        json.dump(dict(case=tag, window=args.window, **r),
+                  open(os.path.join(args.out, f"{tag}{'_window' if args.window else ''}_profile.json"), "w"), indent=1)
         return
     js, npz, ck = (os.path.join(args.out, f"{tag}{s}") for s in (".json", "_sections.npz", "_checkpoint.npz"))
     if not args.redo and not os.path.exists(ck) and os.path.exists(js) and json.load(open(js)).get("finished"):
