@@ -1,16 +1,17 @@
 {
  "case": "M200_turn_dx3.33um_f32",
+ "window": false,
  "ms_per_step": {
-  "lattice step": 68.38498916666727,
-  "surface terms": 33.823837483332866,
-  "bubbles": 6.20253097666686,
-  "heat": 1.81288357000066,
-  "ray tracer": 1.8013974200003229,
-  "solid/liquid coupling": 1.1150403199993282,
-  "other": 3.1773432166661166
+  "lattice step": 71.11232664666669,
+  "surface terms": 33.69993457999972,
+  "bubbles": 6.199207250000048,
+  "ray tracer": 1.8532273533332955,
+  "heat": 1.7865165399997334,
+  "solid/liquid coupling": 1.1202968833330829,
+  "other": 3.191698510000748
  },
- "total_ms": 116.31802215333342,
- "mlups": 48.077846377305654,
+ "total_ms": 118.96320776333332,
+ "mlups": 47.00881982877784,
  "steps": 300,
  "cells": 5592320,
  "dtype": "float32",

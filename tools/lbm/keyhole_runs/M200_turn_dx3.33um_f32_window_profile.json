@@ -1,0 +1,19 @@
+{
+ "case": "M200_turn_dx3.33um_f32",
+ "window": true,
+ "ms_per_step": {
+  "flow in the window (surface terms, coupling, lattice)": 24.832335106667074,
+  "bubbles": 6.190305316666904,
+  "losses outside the window": 2.9273705700012442,
+  "ray tracer": 1.8546093533329138,
+  "heat": 1.608057050000582,
+  "window box": 0.9290282233326744,
+  "other": -2.3321382433348035
+ },
+ "total_ms": 36.00956737666659,
+ "mlups": 155.30094937001937,
+ "steps": 300,
+ "cells": 5592320,
+ "dtype": "float32",
+ "kernel": "cuda"
+}
