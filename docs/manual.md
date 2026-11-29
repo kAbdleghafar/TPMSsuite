@@ -1152,3 +1152,38 @@ tpmsfem info                                              # backend and device
 tpmsfem voxelize lattice.vtu --surface gyroid --kind sheet --cell 3 --density 0.3 --size 6 --h 0.1
 tpmsfem compare ours.npz --abaqus abq_prefix              # compare with an Abaqus export
 ```
+
+## 24. ParaView: one export for every module
+
+`tpmsfem.io.paraview` writes the results of every module to files ParaView opens directly,
+with one set of conventions; `tools/paraview/tpmssuite_view.py` opens any of them with a
+ready-made view (tutorial 24).
+
+* **Files.** Regular grids as ImageData `.vti` (one point per cell centre); meshes, scan
+  paths and powder as UnstructuredGrid `.vtu`; time series as `.pvd` (`Series`).
+* **Units.** Part scale (lattice mechanics, heat, residual stress, melt pool, scan paths) in
+  mm; micro scale (powder, keyhole, phase field, grains, EBSD) in µm. Every file carries the
+  field data `tpms_module` and `length_unit_m`.
+* **Adapters.**
+
+| function | input | arrays |
+|---|---|---|
+| `export_field(field, lo, hi, h, path)` | any geometry `Field` | `value`, `solid` |
+| `export_model(model, path, extra_point=, extra_cell=)` | solved `SolidModel` | `U`, `S`, `vonMises`, `RF`; per cell `S`, `vonMises`, `S_principal`, `active`, `PEEQ` |
+| `export_heat(heat, path)` | `HeatModel` | `T`, `active` |
+| `export_thermomech(tm, path)` | `ThermoMechanicalAM` | the FEM fields and `T` |
+| `export_meltpool(res, path)` | `MeltPoolResult` | `T`, `T_peak`, `melted`, `t_melt`, `t_solid`, `cooling_rate`, `G` [K/m], `R` [m/s], `growth_dir` |
+| `export_scan_path(vectors, path)` | `ScanVector` list | lines with `speed`, `power`, `t_start`, `order` |
+| `export_powder(bed, path)` | `PowderBed` | points with `radius`, `diameter` |
+| `export_phasefield(res, path)` | `PFResult` / `PF3DResult` | `phi`, `c` / every element [wt%] |
+| `export_grains(res, path, meltpool=)` | `CAResult` / `GrainResult` | `grain`, `ipf_rgb`, `melted` |
+| `export_ebsd(map, path, labels=, kam=)` | `EBSDMap` | `phase`, `euler`, `ipf_rgb`, `grain`, `kam` |
+
+* **Keyhole runs** keep their own exporter, `tools/lbm/keyhole_to_vtk.py`, with the same tags.
+* **Encoding.** zlib-compressed, base64 inline by default (`base64=False`: raw appended
+  bytes). Base64 is read by every ParaView, including builds that cannot read raw binary
+  data over 4 kB (VTK before 9.3 with the system expat 2.6, e.g. Ubuntu 24.04's ParaView 5.11).
+* **Demo.** `python tools/paraview/demo_exports.py OUT/` runs a small case of every module
+  (~30 s) and exports it; `pvpython tools/paraview/tpmssuite_view.py OUT/ --png-dir shots/`
+  renders them (`docs/img/paraview_gallery.png`).
+

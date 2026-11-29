@@ -37,6 +37,7 @@ recorded outputs. For a compact reference of every function, see the [user manua
 | 21 | [Keyholes](21_keyholes.md) | ray tracing, bubbles and pores, a keyhole run, closed keyholes | 2 min |
 | 22 | [EBSD](22_ebsd.md) | grains, shapes and KAM from an orientation map | 5 s |
 | 23 | [Command line](23_command_line.md) | `tpmsfem info / voxelize / compare` | – |
+| 24 | [ParaView](24_paraview.md) | one export and one viewer for every module, time series | 20 s |
 
 **Suggested paths.**
 * *Lattice mechanics:* 1 → 2 → 3 → 4 → 5 → 6 → 8.

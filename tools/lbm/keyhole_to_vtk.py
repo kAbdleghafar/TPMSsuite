@@ -205,6 +205,7 @@ def main():
     base = a.run[:-5] if a.run.endswith(".json") else a.run
     tag = os.path.basename(base)
     out = a.out or os.path.dirname(os.path.abspath(a.run))
+    os.makedirs(out, exist_ok=True)
     info = json.load(open(base + ".json"))
     dx = info["dx"] * 1e6
     z0 = -info["z_surface"] * 1e6
@@ -221,6 +222,7 @@ def main():
         bub = r.get("bubbles", []) if r else []
         return dict(time_us=t * 1e6, laser_on=float(bool(on)), x_laser_um=x_l * 1e6 if x_l is not None else np.nan,
                     depth_um=r["depth"] * 1e6 if r.get("depth") is not None else np.nan, grid_um=dx,
+                    tpms_module=9.0, length_unit_m=1e-6,             # tpmsfem.io.paraview conventions
                     closed_pockets=float(len(bub)), pores=float(sum(1 for b in bub if b.get("pore"))))
 
     if "sections" in parts and os.path.exists(base + "_sections.npz"):
@@ -285,7 +287,8 @@ def main():
         fin = os.path.join(out, f"{tag}_final.vti")
         write_vti(fin, dict(fill=open_walls(z["fill"]), flag=z["flag"].astype(np.int8),
                             T_peak=z["T_peak"].astype(np.float32)), (0.5 * dx, 0.5 * dx, z0 + 0.5 * dx), dx,
-                  dict(time_us=log[-1]["t"] * 1e6 if log else np.nan), base64=a.base64)
+                  dict(time_us=log[-1]["t"] * 1e6 if log else np.nan, tpms_module=9.0, length_unit_m=1e-6,
+                       grid_um=dx), base64=a.base64)
         written.append(fin)
     for w in written:
         print("wrote", w)
