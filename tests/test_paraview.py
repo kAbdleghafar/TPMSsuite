@@ -109,3 +109,25 @@ def test_adapters_geometry_ebsd_powder(tmp_path):
     import meshio
     pm = meshio.read(PV.export_powder(bed, tmp_path / "p.vtu"))
     assert np.allclose(pm.points, [[10.0, 20.0, 30.0]]) and np.allclose(pm.point_data["diameter"], [30.0])
+
+
+def test_adapters_mesh_surface_freesurface(tmp_path):
+    import meshio
+    from tpmsfem.geometry import box
+    from tpmsfem.mesh import voxelize
+    from tpmsfem.process.freesurface import LBMResult
+    mesh = voxelize(box((0, 0, 0), (1, 1, 1)), (0, 0, 0), (1, 1, 1), 0.5)
+    m = meshio.read(PV.export_mesh(mesh, tmp_path / "m.vtu"))
+    assert len(m.cells[0].data) == 8 and "material" in m.cell_data
+    v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float)
+    s = meshio.read(PV.export_surface(v, [[0, 1, 2]], tmp_path / "s.vtu", cell_data=dict(Sa=np.array([7.5]))))
+    assert s.cells[0].type == "triangle" and np.allclose(s.cell_data["Sa"][0], [7.5])
+    flag = np.zeros((4, 3, 5), np.int8)
+    flag[:, :, :2] = 2
+    flag[:, :, 2] = 1
+    res = LBMResult(dx=5e-6, dt=1e-8, T=np.full(flag.shape, 1500.0), T_peak=np.full(flag.shape, 2000.0), flag=flag,
+                    fill=(flag > 0).astype(float), surface=np.zeros((4, 3)), u_max=0.0, mass_error=0.0,
+                    energy_balance=0.0, absorbed=0.0, steps=0, seconds=0.0, mlups=0.0)
+    shape, origin, fd, a = _read_vti(PV.export_freesurface(res, tmp_path / "f.vti"))
+    assert shape == (4, 3, 5) and origin == [2.5, 2.5, 2.5] and fd["tpms_module"] == PV.MODULES["freesurface"]
+    assert np.isnan(a["T"][:, :, 4]).all() and np.all(a["T"][:, :, 0] == 1500.0)

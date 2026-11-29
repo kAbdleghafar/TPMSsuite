@@ -23,6 +23,9 @@ Views by module:
   phasefield3d   the solid surface (phi = 0) coloured by the first solute
   grains         the solid cells in inverse-pole-figure colours (along z)
   ebsd           the map in inverse-pole-figure colours
+  mesh           the mesh with its edges, coloured by material
+  surface        a triangle surface coloured by its first per-facet value (e.g. roughness Sa)
+  freesurface    as keyhole: the metal surface (fill = 0.5) coloured by peak temperature
 """
 import glob
 import os
@@ -33,8 +36,11 @@ from paraview.simple import (ColorBy, Contour, GetActiveViewOrCreate, GetColorTr
                              SetActiveView, Show, Text, Threshold, Tube, WarpByVector, servermanager)
 
 PATHS = []           # for the GUI: e.g. [r"C:\runs\paraview_demo"]
+SHOW_BARS = True     # colour bars per object (the combined scene turns them off)
+SCENE = False        # True inside the combined scene: no 2-D interaction mode
 NAMES = {1: "geometry", 2: "fem", 3: "heat", 4: "thermomech", 5: "inherent_strain", 6: "meltpool", 7: "scanpath",
-         8: "powder", 9: "keyhole", 10: "phasefield", 11: "phasefield3d", 12: "grains", 13: "ebsd"}
+         8: "powder", 9: "keyhole", 10: "phasefield", 11: "phasefield3d", 12: "grains", 13: "ebsd", 14: "mesh",
+         15: "surface", 16: "freesurface"}
 UNIT = {1e-3: "mm", 1e-6: "um", 1.0: "m"}
 
 
@@ -75,8 +81,18 @@ def _colour(disp, view, assoc, name, preset, rng=None, title=None, component=Non
     bar.ComponentTitle = ""
     for p in ("TitleColor", "LabelColor"):
         _try(bar, p, [0.0, 0.0, 0.0])
-    disp.SetScalarBarVisibility(view, True)
+    disp.SetScalarBarVisibility(view, SHOW_BARS)
     return lut
+
+
+def _plain(disp, rgb):
+    """One colour, no colour map (ColorBy(disp, None) fails on some sources in ParaView 5.11)."""
+    try:
+        ColorBy(disp, None)
+    except (RuntimeError, ValueError):
+        disp.ColorArrayName = ["POINTS", ""]
+    disp.DiffuseColor = list(rgb)
+    disp.AmbientColor = list(rgb)
 
 
 def _rgb(disp, name):
@@ -96,8 +112,7 @@ def view_geometry(src, view, d):
     level = _field(d, "level", 0.0)
     surf = Contour(Input=src, ContourBy=["POINTS", "value"], Isosurfaces=[level])
     s = Show(surf, view)
-    ColorBy(s, None)
-    s.DiffuseColor = [0.72, 0.74, 0.78]
+    _plain(s, [0.72, 0.74, 0.78])
     return "TPMS geometry (implicit surface)"
 
 
@@ -139,8 +154,7 @@ def view_meltpool(src, view, d):
     _colour(s, view, "POINTS", "T_peak", "Inferno (matplotlib)", rng=(T[0], max(1.6 * Tl, T[0] + 1.0)),
             title="T_peak [C]")
     edge = Show(Contour(Input=src, ContourBy=["POINTS", "T_peak"], Isosurfaces=[Tl]), view)
-    ColorBy(edge, None)
-    edge.DiffuseColor = [0.2, 0.8, 1.0]
+    _plain(edge, [0.2, 0.8, 1.0])
     _try(edge, "Representation", "Wireframe")
     edge.Opacity = 0.35
     return f"Melt pool: peak temperature; fusion boundary (T_peak = {Tl:.0f} C) in blue"
@@ -187,10 +201,10 @@ def view_phasefield(src, view, d):
     s = Show(src, view)
     _colour(s, view, "POINTS", "c", "Viridis (matplotlib)", title="c / c_inf")
     line = Show(Contour(Input=src, ContourBy=["POINTS", "phi"], Isosurfaces=[0.0]), view)
-    ColorBy(line, None)
-    line.DiffuseColor = [0, 0, 0]
+    _plain(line, [0, 0, 0])
     line.LineWidth = 1.5
-    view.InteractionMode = "2D"
+    if not SCENE:
+        view.InteractionMode = "2D"
     return "Phase field: solute and the solid-liquid interface"
 
 
@@ -218,14 +232,36 @@ def view_grains(src, view, d):
 def view_ebsd(src, view, d):
     s = Show(src, view)
     _rgb(s, "ipf_rgb")
-    view.InteractionMode = "2D"
+    if not SCENE:
+        view.InteractionMode = "2D"
     return "EBSD: inverse-pole-figure colours"
+
+
+def view_mesh(src, view, d):
+    s = Show(src, view)
+    if d.GetCellData().GetArray("material") is not None:
+        _colour(s, view, "CELLS", "material", "Cool to Warm", title="material")
+    else:
+        _plain(s, [0.72, 0.74, 0.78])
+    _try(s, "Representation", "Surface With Edges")
+    return "Mesh"
+
+
+def view_surface(src, view, d):
+    s = Show(src, view)
+    cd = d.GetCellData()
+    names = [cd.GetArrayName(i) for i in range(cd.GetNumberOfArrays())]
+    if names:
+        _colour(s, view, "CELLS", names[0], "Viridis (matplotlib)", title=names[0])
+        return f"Surface coloured by {names[0]}"
+    _plain(s, [0.72, 0.74, 0.78])
+    return "Surface"
 
 
 PRESETS = dict(geometry=view_geometry, fem=view_fem, inherent_strain=view_fem, heat=view_heat,
                thermomech=view_thermomech, meltpool=view_meltpool, scanpath=view_scanpath, powder=view_powder,
                keyhole=view_keyhole, phasefield=view_phasefield, phasefield3d=view_phasefield3d,
-               grains=view_grains, ebsd=view_ebsd)
+               grains=view_grains, ebsd=view_ebsd, mesh=view_mesh, surface=view_surface, freesurface=view_keyhole)
 
 
 def show_file(path, view=None, time=None, size=(1000, 760)):

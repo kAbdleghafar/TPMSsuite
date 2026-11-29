@@ -5,7 +5,8 @@ Every file this module writes is a VTK XML file ParaView opens directly:
 * regular grids (melt pool, phase field, grains, EBSD, TPMS geometry fields) as ImageData
   (``.vti``), one point per cell centre, so Contour, Threshold and Slice work without
   Cell Data to Point Data;
-* meshes (FEM, heat, residual stress) as UnstructuredGrid (``.vtu``) with point and cell data;
+* meshes (FEM, heat, residual stress) and triangle surfaces (STL-like, with values per facet,
+  e.g. roughness) as UnstructuredGrid (``.vtu``) with point and cell data;
 * scan paths (lines) and powder particles (points with a radius) as ``.vtu``;
 * time series as a ParaView collection (``.pvd``) through :class:`Series`.
 
@@ -26,7 +27,8 @@ Conventions:
   4 kB (Ubuntu 24.04's ParaView 5.11). ``base64=False`` writes raw appended bytes.
 
 Functions: :func:`write_image`, :func:`write_unstructured`, :class:`Series`, and the module
-adapters :func:`export_field`, :func:`export_model`, :func:`export_heat`,
+adapters :func:`export_field`, :func:`export_mesh`, :func:`export_surface`, :func:`export_model`,
+:func:`export_heat`, :func:`export_freesurface`,
 :func:`export_thermomech`, :func:`export_meltpool`, :func:`export_scan_path`,
 :func:`export_powder`, :func:`export_phasefield`, :func:`export_grains`, :func:`export_ebsd`.
 The keyhole runs have their own exporter (``tools/lbm/keyhole_to_vtk.py``), with the same tags.
@@ -42,7 +44,7 @@ import numpy as np
 
 MODULES = {"geometry": 1, "fem": 2, "heat": 3, "thermomech": 4, "inherent_strain": 5, "meltpool": 6,
            "scanpath": 7, "powder": 8, "keyhole": 9, "phasefield": 10, "phasefield3d": 11, "grains": 12,
-           "ebsd": 13}
+           "ebsd": 13, "mesh": 14, "surface": 15, "freesurface": 16}
 LENGTH_M = {"m": 1.0, "mm": 1e-3, "um": 1e-6}
 _VTK_TYPES = {np.dtype(np.float32): "Float32", np.dtype(np.float64): "Float64", np.dtype(np.int8): "Int8",
               np.dtype(np.uint8): "UInt8", np.dtype(np.int32): "Int32", np.dtype(np.int64): "Int64",
@@ -208,6 +210,20 @@ def export_field(field, lo, hi, h, path, *, level: float = 0.0, unit: str = "mm"
                        tags("geometry", unit, level=level), **kw)
 
 
+def export_mesh(mesh, path, *, point_data=None, cell_data=None, unit: str = "mm"):
+    """A :class:`~tpmsfem.mesh.Mesh` without results (voxel or tet), with its cell data
+    (``material``, ...) and any ``point_data`` / ``cell_data`` given."""
+    cd = {**{k: np.asarray(v) for k, v in mesh.cell_data.items()}, **(cell_data or {})}
+    return write_unstructured(path, mesh.points, _mesh_cells(mesh), point_data, cd, tags("mesh", unit))
+
+
+def export_surface(verts, faces, path, *, point_data=None, cell_data=None, unit: str = "mm"):
+    """A triangle surface (``implicit_to_surface``) with values per vertex or per facet, e.g.
+    the roughness ``Sa`` and the build angle ``theta`` of every facet."""
+    return write_unstructured(path, verts, [("triangle", np.asarray(faces))], point_data, cell_data,
+                              tags("surface", unit))
+
+
 def _model_fields(model):
     from ..post import results as R
     r = R.result_fields(model)
@@ -251,6 +267,19 @@ def export_thermomech(tm, path, *, extra_point=None, extra_cell=None):
     fields of :func:`export_model` and the temperature ``T`` [degC] of its heat model."""
     return export_model(tm.model, path, module="thermomech", time=getattr(tm.heat, "time", None),
                         extra_point={"T": np.asarray(tm.heat.T), **(extra_point or {})}, extra_cell=extra_cell)
+
+
+def export_freesurface(res, path, **kw):
+    """The end state of a free-surface flow run (:class:`~tpmsfem.process.freesurface.LBMResult`,
+    also keyhole runs) in um: ``fill`` (metal fill level; contour 0.5 for the surface), ``flag``
+    (0 gas, 1 interface, 2 liquid, 3 wall), ``T`` and ``T_peak`` [degC] (NaN in empty gas)."""
+    metal = np.asarray(res.flag) == 1
+    metal |= np.asarray(res.flag) == 2
+    dx = res.dx * 1e6
+    pd = dict(fill=np.asarray(res.fill, np.float32), flag=np.asarray(res.flag).astype(np.int8),
+              T=np.where(metal, res.T, np.nan).astype(np.float32),
+              T_peak=np.where(np.asarray(res.T_peak) > -1e8, res.T_peak, np.nan).astype(np.float32))
+    return write_image(path, pd, (0.5 * dx,) * 3, dx, tags("freesurface", "um"), **kw)
 
 
 def export_meltpool(res, path, *, extra=None, **kw):

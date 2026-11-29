@@ -6,7 +6,8 @@ and open them with ready-made views. About 20 seconds.
 **You will learn**
 * the conventions every export follows (file types, units, array names, tags);
 * the module adapters of `tpmsfem.io.paraview`, and time series;
-* the viewer `tools/paraview/tpmssuite_view.py`, and the demo of all modules.
+* the viewer `tools/paraview/tpmssuite_view.py`, the demo of all modules, and one scene with
+  all of them (`tools/paraview/combined_scene.py`).
 
 ![every module in ParaView](../img/paraview_gallery.png)
 
@@ -130,6 +131,8 @@ The other adapters follow the same pattern:
 | grains | `export_grains(ca_result, path)` or `export_grains(grain_result, path, meltpool=res)` | `grain`, `ipf_rgb`, `melted` |
 | phase field | `export_phasefield(result, path)` (2-D or 3-D) | `phi`, `c` or every element in wt% |
 | thermo-mechanical build | `export_thermomech(tm, path)` | the FEM fields and `T` |
+| free-surface flow, keyhole end state | `export_freesurface(result, path)` | `fill`, `flag`, `T`, `T_peak` |
+| meshes, surfaces | `export_mesh(mesh, path)`, `export_surface(verts, faces, path, cell_data=)` | cell data, per-facet values |
 | keyhole runs | `tools/lbm/keyhole_to_vtk.py RUN.json` | sections, 3-D snapshots, end state |
 
 ## Step 4: the viewer
@@ -159,6 +162,29 @@ pvpython tools/paraview/tpmssuite_view.py paraview_demo/ --png-dir paraview_demo
 This writes the twelve files of the gallery at the top: geometry, FEM, heat (series),
 thermo-mechanical build, melt pool, scan path, grains in the track, powder, 2-D phase field,
 grain cellular automaton, EBSD and a keyhole run's end state.
+
+## Step 6: one scene, from the part to the cells
+
+![every module in one scene](../img/paraview_scene.png)
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/combined_scene.py paraview_demo/ --png scene.png
+```
+
+The combined scene puts every file of a folder in one view. The results span four orders of
+magnitude (an 8 mm part, 1 um cells), so it is built in three rows:
+
+* **part scale, true size (mm):** the TPMS part cut at the layer being printed, with that
+  layer's scan path and the melt pool on it at true size, then the lattice under load, the
+  heat model and the thermo-mechanical build;
+* **track scale, magnified:** the melt pool and the grains grown in it;
+* **micro scale, magnified:** powder, the keyhole run, the grain cellular automaton, the phase
+  field and the EBSD map (flat maps stand upright).
+
+Every object is labelled with its real size and its magnification, and grey lines lead from
+the melt pool on the part to its magnified view and on to the micro scale. Without the
+`--png` option it opens an interactive window to turn and zoom.
 
 ## Checks and limits
 

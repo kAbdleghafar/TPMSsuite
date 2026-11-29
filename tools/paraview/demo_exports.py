@@ -11,7 +11,7 @@ same module writes. Written (OUT_DIR):
   03_heat.pvd                   transient cooling of a gyroid block (series)
   04_thermomech.vtu             layer-by-layer build: temperature, stress, distortion
   05_meltpool.vti               single track on IN625: T_peak, G, R, cooling rate
-  06_scanpath.vtu               raster scan path
+  06_scanpath.vtu               scan path of the gyroid's layer at z = 4 mm (contours + hatches)
   07_grains_meltpool.vti        grains grown in the track (epitaxy + competitive growth)
   08_powder.vtu                 a powder layer (glyph spheres)
   09_phasefield_2d.vti          cells growing in the track's conditions (Nb segregation)
@@ -102,7 +102,7 @@ def main(out):
 
     # 5-7. melt pool, scan path, grains grown in the track
     t0 = step("meltpool")
-    from tpmsfem.process import Evaporation, Laser, MeltPoolModel, ScanVector, raster
+    from tpmsfem.process import Evaporation, Laser, MeltPoolModel, ScanVector
     from tpmsfem.process import solidification as S
     th625 = ThermalProperties.from_si([20.0, 1290.0, 1350.0, 3000.0], [9.8, 26.0, 30.0, 30.0],
                                       [410.0, 650.0, 720.0, 720.0], 8440.0, 2.9e5, 1290.0, 1350.0)
@@ -112,7 +112,9 @@ def main(out):
     res = mp.run(Laser(180.0, 0.35, 0.05, depth=0.015), [ScanVector(0.1, 0.0, 0.5, 0.0, speed=800.0)], t_extra=2e-4)
     done(t0, PV.export_meltpool(res, os.path.join(out, "05_meltpool.vti")))
     t0 = step("scanpath")
-    done(t0, PV.export_scan_path(raster(0.0, 1.0, 0.0, 0.6, hatch=0.08, speed=800.0), os.path.join(out, "06_scanpath.vtu")))
+    from tpmsfem.process.scanpath import slice_scan_path
+    path, _ = slice_scan_path(gyr, z=4.0, bounds=(0.0, 8.0, 0.0, 8.0), hatch=0.08, speed=800.0)
+    done(t0, PV.export_scan_path(path, os.path.join(out, "06_scanpath.vtu"), z=4.0))    # the gyroid's layer at z = 4 mm
     t0 = step("grains in the track")
     gr = S.grow_grains(res, substrate_grain_size=0.03, seed=0)
     done(t0, PV.export_grains(gr, os.path.join(out, "07_grains_meltpool.vti"), meltpool=res))

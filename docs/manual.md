@@ -158,6 +158,8 @@ print(f"nominal density {gyr.nominal_relative_density():.3f}")
 
 ---
 
+**ParaView.** `PV.export_field(field, lo, hi, h, "part.vti")`: the implicit function `value` (contour at 0) and `solid`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
+
 ## 3. Meshing
 
 **Voxel hex8 meshes** are the default: robust for any TPMS, fast, and supported by the
@@ -205,6 +207,8 @@ print(tet.summary(), tet_quality(tet))
 * `voxelize_stl(path, h)` voxelises an STL, e.g. from CAD.
 
 ---
+
+**ParaView.** `PV.export_mesh(mesh, "mesh.vtu")`, `PV.export_surface(verts, faces, "surface.vtu")`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
 
 ## 4. Linear static analysis
 
@@ -272,6 +276,8 @@ report percentiles (e.g. the 99th) or use a tetrahedral mesh for hot spots.
 
 ---
 
+**ParaView.** `PV.export_model(md, "result.vtu")`: `U`, `S`, `vonMises`, `RF`, principal stresses (also `R.save_vtu`, without the tags). (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
+
 ## 5. Homogenisation: effective stiffness of a unit cell
 
 Mesh one unit cell with periodic axes. `homogenize` applies six unit macro-strains with
@@ -299,6 +305,8 @@ print(f"E_xx {H.young('xx'):.0f} MPa, G_yz {H.shear('yz'):.0f} MPa, nu_xy {H.poi
 * **Convergence.** Refine h until C changes by less than your tolerance (Section 11, GCI).
 
 ---
+
+**ParaView.** `PV.export_mesh(cell, "cell.vtu")` for the periodic cell. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
 
 ## 6. Plasticity
 
@@ -417,6 +425,8 @@ Tutorial: [07_stacking_faults_hcp.md](tutorials/07_stacking_faults_hcp.md).
 
 ---
 
+**ParaView.** `PV.export_model(md, "result.vtu")` includes `PEEQ` per element; stacking-fault and HCP fields per element go in `extra_cell=`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
+
 ## 7. Implants, load cases and fatigue
 
 ISO 7206-4 stem fatigue loading of a lattice-core femoral stem is shown below.
@@ -471,6 +481,8 @@ for corr, sm in (("none", 0.0), ("morrow", 150.0), ("swt", 150.0)):
 
 ---
 
+**ParaView.** `PV.export_model(md, "stem.vtu", extra_cell=dict(life=N_f))` for fatigue lives per element. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
+
 ## 8. Transient heat conduction
 
 `HeatModel` solves transient conduction on the same meshes. It uses the enthalpy method,
@@ -500,6 +512,8 @@ print(f"after {hm.time:.0f} s: T = {hm.T.min():.0f} .. {hm.T.max():.0f} C")
 ```
 
 ---
+
+**ParaView.** `PV.export_heat(hm, path)` per step, collected in a `PV.Series("heat.pvd")`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
 
 ## 9. AM residual stress: inherent strain
 
@@ -532,6 +546,8 @@ Use `mode="nodal"` to match the semantics of an Abaqus or CalculiX deck (Section
 plasticity, pass the elastic-plastic material and `n_inc > 1`.
 
 ---
+
+**ParaView.** `PV.export_model(md, "build.vtu", module="inherent_strain")`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
 
 ## 10. AM residual stress: thermo-mechanical build
 
@@ -573,6 +589,8 @@ The full-scale application, the AM-Bench IN625 bridge, is
 `benchmarks/literature/nist_ambench2018_tm.py`.
 
 ---
+
+**ParaView.** `PV.export_thermomech(tm, "build.vtu")`: stresses, distortion and the temperature `T`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
 
 ## 11. Export and code-to-code benchmarking
 
@@ -657,6 +675,8 @@ print(f"melt pool width {1e3 * w:.0f} um, depth {1e3 * d:.0f} um, peak {res.T_pe
 
 ---
 
+**ParaView.** `PV.export_meltpool(res, "track.vti")`: `T`, `T_peak`, `melted`, `t_melt`, `t_solid`, `cooling_rate`, `G` [K/m], `R` [m/s], `growth_dir`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
+
 ## 13. Scan paths for TPMS layers
 
 `slice_scan_path` slices an implicit part at height z. It returns contour and hatch vectors
@@ -673,6 +693,8 @@ print(stats)
 ```
 
 ---
+
+**ParaView.** `PV.export_scan_path(vectors, "layer.vtu", z=z_layer)`: lines with `speed`, `power`, `t_start`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
 
 ## 14. Solidification conditions and spacing laws
 
@@ -699,6 +721,8 @@ n = S.export_exaca(res, "exaca_track.csv")
 ```
 
 ---
+
+**ParaView.** `PV.export_meltpool(res, ...)` carries G, R and the cooling rate; `PV.export_grains(gr, "grains.vti", meltpool=res)` the grains in IPF colours. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
 
 ## 15. Cells and segregation: phase field
 
@@ -792,6 +816,8 @@ img = stem.overlay(["Nb", "Cr", "Ni"])                      # RGB image, e.g. fo
 
 ---
 
+**ParaView.** `PV.export_phasefield(result, "cells.vti")`, 2-D (`phi`, `c`) or 3-D (`phi` and every element in wt%). (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
+
 ## 16. Grains and texture: 3-D cellular automaton
 
 `process.grain_ca` grows grains in 3-D. It uses SI units.
@@ -854,6 +880,8 @@ print(f"grains in the top layer: {len(np.unique(top[top >= 0]))}")
   2 µm. See [process_models.md](process_models.md) §5.4–§5.5 and §7.4.
 
 ---
+
+**ParaView.** `PV.export_grains(ca.result(), "grains.vti")`: `grain`, `ipf_rgb`, `melted`, `nucleated`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
 
 ## 17. Porosity: lack of fusion and keyholes
 
@@ -926,6 +954,8 @@ print(f"area-weighted Sa of the gyroid cell: {(Sa * area).sum() / area.sum():.1f
 
 ---
 
+**ParaView.** `PV.export_surface(verts, faces, "roughness.vtu", cell_data=dict(Sa=Sa, theta=theta))`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
+
 ## 19. Melt flow with a free surface, powder beds
 
 `FreeSurfaceMeltPool` is a free-surface lattice Boltzmann melt-flow solver (SI units). Its
@@ -971,6 +1001,8 @@ print(f"u_max {out.u_max:.2f} m/s, mass error {out.mass_error:.1e}, energy resid
 Section 20.
 
 ---
+
+**ParaView.** `PV.export_freesurface(result, "flow.vti")`: `fill` (contour 0.5 for the surface), `flag`, `T`, `T_peak`; `PV.export_powder(bed, "powder.vtu")`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
 
 ## 20. Keyholes: depth, dynamics and closed keyholes
 
@@ -1090,6 +1122,8 @@ Tutorials: [18](tutorials/18_porosity_keyhole_maps.md) (laws and maps) and
 
 ---
 
+**ParaView.** `PV.export_freesurface(result, ...)` for the end state; full runs: `tools/lbm/keyhole_to_vtk.py` (sections, 3-D snapshots) and `tools/lbm/paraview_keyhole_3d.py` (movies cut along the track). (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
+
 ## 21. EBSD analysis
 
 `process.ebsd` reads and analyses EBSD maps of cubic phases:
@@ -1115,6 +1149,8 @@ print(labels.max() + 1, "grains")
 compare predicted grains with this map.
 
 ---
+
+**ParaView.** `PV.export_ebsd(map, "map.vti", labels=labels, kam=k)`: `phase`, `euler`, `ipf_rgb`, `grain`, `kam`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
 
 ## 22. Benchmark and study scripts
 
@@ -1169,6 +1205,8 @@ ready-made view (tutorial 24).
 | function | input | arrays |
 |---|---|---|
 | `export_field(field, lo, hi, h, path)` | any geometry `Field` | `value`, `solid` |
+| `export_mesh(mesh, path)` | a `Mesh` without results | its cell data (`material`, ...) |
+| `export_surface(verts, faces, path, cell_data=)` | a triangle surface | per-facet values (e.g. `Sa`, `theta`) |
 | `export_model(model, path, extra_point=, extra_cell=)` | solved `SolidModel` | `U`, `S`, `vonMises`, `RF`; per cell `S`, `vonMises`, `S_principal`, `active`, `PEEQ` |
 | `export_heat(heat, path)` | `HeatModel` | `T`, `active` |
 | `export_thermomech(tm, path)` | `ThermoMechanicalAM` | the FEM fields and `T` |
@@ -1178,6 +1216,7 @@ ready-made view (tutorial 24).
 | `export_phasefield(res, path)` | `PFResult` / `PF3DResult` | `phi`, `c` / every element [wt%] |
 | `export_grains(res, path, meltpool=)` | `CAResult` / `GrainResult` | `grain`, `ipf_rgb`, `melted` |
 | `export_ebsd(map, path, labels=, kam=)` | `EBSDMap` | `phase`, `euler`, `ipf_rgb`, `grain`, `kam` |
+| `export_freesurface(result, path)` | `LBMResult` (free-surface flow, keyhole) | `fill`, `flag`, `T`, `T_peak` |
 
 * **Keyhole runs** keep their own exporter, `tools/lbm/keyhole_to_vtk.py`, with the same tags.
 * **Encoding.** zlib-compressed, base64 inline by default (`base64=False`: raw appended
@@ -1186,4 +1225,10 @@ ready-made view (tutorial 24).
 * **Demo.** `python tools/paraview/demo_exports.py OUT/` runs a small case of every module
   (~30 s) and exports it; `pvpython tools/paraview/tpmssuite_view.py OUT/ --png-dir shots/`
   renders them (`docs/img/paraview_gallery.png`).
+* **Combined scene.** `pvpython tools/paraview/combined_scene.py OUT/ --png scene.png` puts
+  every module in one view, in three rows: the part scale at true size (the TPMS part cut at
+  the layer being printed, with that layer's scan path and the melt pool on it, the lattice
+  under load, the heat model, the build), the track scale magnified (melt pool, grains in the
+  track) and the micro scale magnified (powder, keyhole, grain CA, phase field, EBSD), each
+  labelled with its real size and magnification (`docs/img/paraview_scene.png`).
 

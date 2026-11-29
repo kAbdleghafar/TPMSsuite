@@ -5,7 +5,8 @@ Step-by-step tutorials, one for each calculation TPMSsuite can do. Each one:
 * builds the calculation in small steps, explaining every input;
 * shows the output of a real run, recorded under each code block (`Output (from the test
   run):`). Your numbers should match closely on the NumPy backend;
-* ends with checks, limits, exercises and links to the studies and validation.
+* ends with a step that writes its results for ParaView (`tpmsfem.io.paraview`, Tutorial 24),
+  then checks, limits, exercises and links to the studies and validation.
 
 The tutorials are standalone: each starts from scratch, in its own namespace, and runs in
 seconds to a few minutes on a laptop CPU. All of them are executed by
@@ -37,7 +38,7 @@ recorded outputs. For a compact reference of every function, see the [user manua
 | 21 | [Keyholes](21_keyholes.md) | ray tracing, bubbles and pores, a keyhole run, closed keyholes | 2 min |
 | 22 | [EBSD](22_ebsd.md) | grains, shapes and KAM from an orientation map | 5 s |
 | 23 | [Command line](23_command_line.md) | `tpmsfem info / voxelize / compare` | – |
-| 24 | [ParaView](24_paraview.md) | one export and one viewer for every module, time series | 20 s |
+| 24 | [ParaView](24_paraview.md) | one export and one viewer for every module, time series, all modules in one scene | 20 s |
 
 **Suggested paths.**
 * *Lattice mechanics:* 1 → 2 → 3 → 4 → 5 → 6 → 8.
