@@ -419,7 +419,7 @@ The study's settings are 85 µm hatch, one contour, 0.75 m/s.
 | bubbles pinched off | 42, 58–86 µs after turn-off | 5, while still deep (before −130 µs) |
 | reopened to the gas / refilled | 28 / 14 | 4 / 1 |
 | pores at the end | **0** | **0** |
-| end crater | **56 µm deep** | 11 µm |
+| end crater | **56 µm deep** (56–90 µm over 6 runs, see below) | 11 µm |
 | mass error, energy residual | 6e-12, 0.35 % | 6e-12, 0.18 % |
 
 * **The steady keyhole.**
@@ -451,7 +451,14 @@ The study's settings are 85 µm hatch, one contour, 0.75 m/s.
     are not resolved, so this resolution cannot settle whether they survive. That question
     needs the tip at 2.5 µm or finer.
 * **Reproducibility.** Rerunning both cases reproduces the depth to 1e-10 µm and every
-  bubble event.
+  bubble event: the code is deterministic.
+* **But the crater is a chaotic outcome.** Six runs of the abrupt case, three in float64 and
+  three in float32, two of each started with a 1e-6 perturbation of the melt's lattice
+  populations, leave end craters of 56, 57, 67, 85, 89 and 90 µm (mean 74, std 15 µm). The
+  steady keyhole agrees to a few µm in all six (133–140 µm), the depth 30 µs after the turn-off
+  to 10 µm (98–108 µm), and none traps a pore. How much melt flows back before the keyhole's
+  walls freeze is decided in the last tens of µs and is not repeatable: the crater depth is a
+  distribution (56–90 µm at these settings), not a single number.
 
 **GPU run: Martin's M200 turn (partial)**
 * **Setup.**
@@ -538,6 +545,18 @@ The study's settings are 85 µm hatch, one contour, 0.75 m/s.
   step; the test keyhole's mass error from 1.3e-5 to 5e-9, its depth equal to float64's (24.9
   µm). The CUDA kernel was checked against the CPU version (compiled as C++, one step agrees
   to float32 rounding). Checkpoints record the storage, so older ones still load.
+* **The GPU check (L4, T3).**
+  * Mass error −3e-8 in float32 (−4.4e-3 before the fix).
+  * The ramped case passes every check. The abrupt case passes everything up to 30 µs after
+    the turn-off; the single float32 run's crater (85 µm) failed against the single float64
+    run (56 µm).
+  * Ensemble: float64 by itself spans 56–89 µm (runs perturbed by 1e-6), and every float32
+    value of three runs falls inside that range (67–90 µm), as do the steady depth, the
+    absorption, the depths after the turn-off, the pores (0) and the energy residual
+    (`compare_precision.py --ensemble`: PASS). **float32 is used for the remaining runs.**
+* **Speed on the L4 (M200, 5.6 M cells, float32, first 300 steps).** 119 ms per step (47
+  MLUPS) on the whole domain; 36 ms (155 MLUPS, 3.3×) with `--window`. Early in the run the
+  melt is small; near the turn the box grows, so over a whole turn run expect 2–3×.
 * **Correction.** An earlier CPU check of float32 here (mass error 4e-7) was not a float32
   test: the CPU array version mixed in float64 constants, which silently promoted most of the
   arithmetic to float64. It now computes in the array's precision, and reproduces the GPU drift
