@@ -460,6 +460,10 @@ The study's settings are 85 µm hatch, one contour, 0.75 m/s.
   walls freeze is decided in the last tens of µs and is not repeatable: the crater depth is a
   distribution (56–90 µm at these settings), not a single number.
 
+![float32 / float64 ensemble and the window speed](img/keyhole_ensemble.png)
+
+(`python tools/lbm/ensemble_figure.py`)
+
 **GPU run: Martin's M200 turn (partial)**
 * **Setup.**
   * 200 W, 1.0 m/s, r₀ 25 µm, constant power. Ke 19.9, above Gan's pore threshold of ~16.
