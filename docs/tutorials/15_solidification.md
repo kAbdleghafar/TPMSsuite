@@ -84,5 +84,30 @@ Output (from the test run):
 For realistic 3-D grains and texture use the cellular automaton (Tutorial 17); for the cells
 themselves, the phase field (Tutorial 16).
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_meltpool(res, "track_GR.vti"))                 # G [K/m], R [m/s], cooling rate
+print(PV.export_grains(gr, "track_grains.vti", meltpool=res))  # IPF colours along z
+```
+
+Output (from the test run):
+
+```text
+track_GR.vti
+track_grains.vti
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py track_GR.vti track_grains.vti
+```
+
+Colour the melt pool by `G` or `R`; the grains are shown in inverse-pole-figure colours. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Next
 [Tutorial 16: cells and segregation](16_phase_field.md).

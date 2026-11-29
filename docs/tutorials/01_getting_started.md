@@ -97,6 +97,29 @@ Output (from the test run):
 von Mises [MPa]: max 159.5 MPa, p99 149.1, p95 131.2, mean 49.95
 ```
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_model(model, "first_model_pv.vtu"))      # tagged for the TPMSsuite viewer
+```
+
+Output (from the test run):
+
+```text
+first_model_pv.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py first_model_pv.vtu
+```
+
+The viewer warps the mesh by the displacement (exaggerated) and colours it by von Mises. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Check yourself
 * The effective modulus is about a fifth of the solid's 110 GPa. The 0.5 mm plates add to it;
   the lattice alone (Tutorial 5) gives about 12 % at 32 % density.

@@ -58,6 +58,29 @@ after removal: median 60, p99 293 MPa
 deflection) with `residual.am.calibrate_scale`, then predict everything else. The AM-Bench
 bridge in `benchmarks/literature/nist_ambench2018_*.py` shows the full workflow.
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_model(md, "removed_from_plate.vtu", module="inherent_strain"))
+```
+
+Output (from the test run):
+
+```text
+removed_from_plate.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py removed_from_plate.vtu
+```
+
+The viewer shows the distortion (exaggerated) coloured by von Mises. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Check yourself
 * Stresses scale linearly with ε* (elastic material): doubling it doubles them.
 * `mode="nodal"` matches the semantics of an Abaqus or CalculiX deck (Tutorial 12).

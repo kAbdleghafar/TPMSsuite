@@ -79,6 +79,29 @@ density 0.400: E/E_s = 0.1788
 Gibson-Ashby exponent n = 1.46, C = 0.67
 ```
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_mesh(cell, "periodic_cell.vtu"))             # the periodic unit cell
+```
+
+Output (from the test run):
+
+```text
+periodic_cell.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py periodic_cell.vtu
+```
+
+The homogenised stiffness is a number per load case; the file shows the cell it was computed on. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Check yourself
 * The gyroid sheet is nearly isotropic (Zener close to 1).
 * Refine `h` until C changes less than your tolerance (GCI, Tutorial 4).

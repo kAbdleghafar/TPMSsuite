@@ -86,5 +86,30 @@ Mo: SEM 5 kV resolution 77 nm
 SEM-EDS at 15 kV keeps only ~27 % of the Nb contrast of 0.3 µm cells; 5 kV keeps 85 %, STEM
 96 % (study: [process_models.md](../process_models.md) §5.6).
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_phasefield(r, "cells_2d.vti"))                  # phi, c / c_inf
+print(PV.export_phasefield(r3, "cells_3d.vti"))                 # phi, every element in wt%
+```
+
+Output (from the test run):
+
+```text
+cells_2d.vti
+cells_3d.vti
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py cells_2d.vti cells_3d.vti
+```
+
+The 2-D cells are coloured by solute with the interface in black; in 3-D the solid surface is coloured by the first solute. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Next
 [Tutorial 17: grains and texture](17_grain_ca.md).

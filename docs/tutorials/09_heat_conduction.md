@@ -57,6 +57,29 @@ t =  20.0 s: T =    20 ..    25 C, mean    23 C
 
 `geometric_steps` grows the step: short at first, where temperatures change fast.
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_heat(hm, "lattice_cooling.vtu"))               # the last time step
+```
+
+Output (from the test run):
+
+```text
+lattice_cooling.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py lattice_cooling.vtu
+```
+
+For a time series, write every step with `PV.Series` (Tutorial 24, Step 2). Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Check yourself
 * The top of the lattice stays hottest: the heat leaves through the base and the thin walls
   slow it down.

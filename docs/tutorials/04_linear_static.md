@@ -39,7 +39,7 @@ print(f"E_eff = {E:.0f} MPa ({100 * E / 110e3:.1f} % of the solid)")
 Output (from the test run):
 
 ```text
-converged=True inc=1 newton=[0] krylov_its=357 solver=gmg time=0.49s
+converged=True inc=1 newton=[0] krylov_its=357 solver=gmg time=0.48s
 E_eff = 18996 MPa (17.3 % of the solid)
 ```
 
@@ -117,6 +117,31 @@ Here the result oscillates (the medium grid has the least solid), so the GCI is 
 report the spread of the grids as the uncertainty (here about ±3 %), refine further, or
 compare E divided by the meshed solid fraction. A smooth geometry or a tetrahedral mesh
 converges monotonically and gives a proper GCI (Tutorial 12 shows the output for one).
+
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_model(md, "compression_pv.vtu"))
+print(PV.export_model(md2, "surface_load_pv.vtu"))
+```
+
+Output (from the test run):
+
+```text
+compression_pv.vtu
+surface_load_pv.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py compression_pv.vtu surface_load_pv.vtu
+```
+
+The viewer shows the deformed lattice (displacement exaggerated to a tenth of its size) coloured by von Mises. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
 
 ## Check yourself
 * Doubling the strain doubles the force (linear elasticity).

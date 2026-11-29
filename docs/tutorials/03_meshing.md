@@ -101,6 +101,31 @@ tet = gmsh_tetmesh(verts, faces, size=0.3, order=2)        # tet10
 print(tet.summary(), tet_quality(tet))
 ```
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_mesh(multi, "two_materials.vtu"))             # voxel mesh, cell data: material
+print(PV.export_surface(verts, faces, "gyroid_surface.vtu"))   # the triangulated surface
+```
+
+Output (from the test run):
+
+```text
+two_materials.vtu
+gyroid_surface.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py two_materials.vtu gyroid_surface.vtu
+```
+
+The mesh is shown with its edges, coloured by material. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Check yourself
 * The volume fraction approaches 0.30 as h shrinks.
 * Read meshes from other tools with `tpmsfem.mesh.read_mesh(path)`; voxelise a CAD STL with

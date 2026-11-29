@@ -145,6 +145,30 @@ sigmoidal  : HCP mean 1.53 %, 95th percentile 4.82 %, f(20 % strain) = 28.1 %
 
 `StrainInducedHCP.fit(eps_p, f, f0, shape=...)` fits your own measurements.
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+cap = g_lead.max(axis=-1) if g_lead.ndim > 1 else g_lead         # per element: the best-oriented grain
+print(PV.export_model(md, "faults_hcp.vtu", extra_cell=dict(fault_energy_capacity=cap, hcp_fraction=f)))
+```
+
+Output (from the test run):
+
+```text
+faults_hcp.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py faults_hcp.vtu
+```
+
+Colour by `fault_energy_capacity` [mJ/m^2] or `hcp_fraction` (cell data) to see where faults and HCP can form. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Results so far (full studies)
 
 The full studies use the graded gyroid column of the CoCrFeMnNi study (4 × 4 × 8 mm, walls

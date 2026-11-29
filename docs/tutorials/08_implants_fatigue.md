@@ -86,6 +86,29 @@ morrow (mean 150 MPa): N_f = [6.e+11 3.e+09 8.e+07]
 swt    (mean 150 MPa): N_f = [4.e+09 1.e+07 3.e+05]
 ```
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_model(md, "stem_iso7206.vtu"))
+```
+
+Output (from the test run):
+
+```text
+stem_iso7206.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py stem_iso7206.vtu
+```
+
+The viewer shows the deformed stem coloured by von Mises. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Check yourself
 * The life falls steeply with amplitude; a +150 MPa mean stress cuts it further, most with
   SWT.

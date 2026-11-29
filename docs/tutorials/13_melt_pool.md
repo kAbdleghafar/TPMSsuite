@@ -91,5 +91,32 @@ The absorptivity and absorption depth are the uncertain inputs. Fit them to one 
 cross-section, then predict the others: NIST AM-Bench 2018 case B in
 `benchmarks/literature/nist_ambench2018_tracks.py` (widths of A and C within 5 %).
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_meltpool(res, "track_180W.vti"))
+print(PV.export_meltpool(r2, "track_on_powder.vti"))
+print(PV.export_scan_path(vecs, "raster.vtu"))
+```
+
+Output (from the test run):
+
+```text
+track_180W.vti
+track_on_powder.vti
+raster.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py track_180W.vti raster.vtu
+```
+
+The melt pool is coloured by peak temperature with the fusion boundary; the model is half-symmetric, so its y = 0 face is the track's cross-section. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Next
 [Tutorial 14: scan paths for TPMS layers](14_scan_paths.md).

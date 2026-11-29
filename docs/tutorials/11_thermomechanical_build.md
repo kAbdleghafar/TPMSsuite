@@ -57,7 +57,7 @@ print(f"after cooling and removal:              {s[:, 0].min():.0f} .. {s[:, 0].
 Output (from the test run):
 
 ```text
-cool-down to 20.0 C: vm_max=936  newton=[1] 0.9s
+cool-down to 20.0 C: vm_max=936  newton=[1] 1.3s
 4 layers
 sigma_xx on the plate after the build: -430 .. 905 MPa
 after cooling and removal:              -560 .. 599 MPa
@@ -65,6 +65,29 @@ after cooling and removal:              -560 .. 599 MPa
 
 Each new layer shrinks on cooling while held by the colder layers below: tension at the top
 surface, compression below, the classic AM residual-stress profile.
+
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_thermomech(tm, "thermomech_build.vtu"))        # stresses, distortion and temperature
+```
+
+Output (from the test run):
+
+```text
+thermomech_build.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py thermomech_build.vtu
+```
+
+Colour by `T` to see the temperature of the last state, by `vonMises` for the residual stress. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
 
 ## Check yourself
 * More layers or a colder plate raise the stresses.

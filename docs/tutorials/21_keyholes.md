@@ -186,6 +186,29 @@ Martin-type turn: 200 segments, 2.00 ms
 | `tools/lbm/run_keyhole_gpu.sh`, `run_closed_keyhole_gpu.sh` | the GPU batches |
 | `benchmarks/literature/keyhole_penetration.py` | where the keyhole breaks through the gyroid's walls |
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_freesurface(res, "keyhole_end_state.vti"))
+```
+
+Output (from the test run):
+
+```text
+keyhole_end_state.vti
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py keyhole_end_state.vti
+```
+
+For full runs, `tools/lbm/keyhole_to_vtk.py` writes sections, 3-D snapshots and the end state, and `tools/lbm/paraview_keyhole_3d.py` makes movies cut along the track. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Results so far
 
 * **Solver checks.** A flat plate absorbs exactly A0; a paraboloid keyhole 0.30 → 0.52 → 0.62

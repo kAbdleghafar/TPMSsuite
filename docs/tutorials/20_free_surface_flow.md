@@ -82,5 +82,30 @@ The scripts `tools/lbm/freesurface_caseB.py` (AM-Bench), `freesurface_powder_tra
 `freesurface_animation.py` run production cases; status and limits in
 [freesurface_lbm.md](../freesurface_lbm.md).
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_freesurface(out, "track_on_powder_lbm.vti"))   # fill, flag, T, T_peak
+print(PV.export_powder(bed, "powder_bed.vtu"))
+```
+
+Output (from the test run):
+
+```text
+track_on_powder_lbm.vti
+powder_bed.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py track_on_powder_lbm.vti powder_bed.vtu
+```
+
+The metal surface (fill = 0.5) is coloured by peak temperature; the powder is drawn as spheres. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Next
 [Tutorial 21: keyholes](21_keyholes.md).

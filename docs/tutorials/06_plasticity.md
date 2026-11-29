@@ -87,6 +87,29 @@ T =   500 C: flow stress at eps_p = 0.05: 660 MPa
 
 Add a `TemperatureTable` for E(T), ν(T) and the thermal expansion (Tutorial 11).
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_model(md, "plastic_lattice.vtu"))            # includes PEEQ per element
+```
+
+Output (from the test run):
+
+```text
+plastic_lattice.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py plastic_lattice.vtu
+```
+
+Colour by `PEEQ` (cell data) to see where the lattice yielded. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Check yourself
 * `info.converged` is True at every step; `solve` cuts back failed increments by itself.
 * The first yield sits in the bending hinges of the inclined walls.

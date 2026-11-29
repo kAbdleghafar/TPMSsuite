@@ -88,5 +88,28 @@ ramp-down powers [W]: [260, 234, 182, 130, 78, 26]
 galvo turn: 400 segments over 2002 us, slowest 0.13 m/s
 ```
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_scan_path(path, "gyroid_layer.vtu", z=1.3))    # the layer at z = 1.3 mm
+```
+
+Output (from the test run):
+
+```text
+gyroid_layer.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py gyroid_layer.vtu
+```
+
+The vectors are drawn as tubes coloured by their start time; jumps have `power` 0. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Next
 [Tutorial 15: solidification conditions](15_solidification.md).

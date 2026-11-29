@@ -56,5 +56,28 @@ area-weighted Sa 3.8 um; down-skin share of the area 45 %
 Down-skins dominate: powder sticks to overhangs and the melt sags into the powder below
 (Tutorial 21 shows the keyhole breaking through).
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_surface(v, f, "gyroid_roughness.vtu", cell_data=dict(Sa=Sa, theta=theta)))
+```
+
+Output (from the test run):
+
+```text
+gyroid_roughness.vtu
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py gyroid_roughness.vtu
+```
+
+The surface is coloured by `Sa` [um]; `theta` is the build angle of every facet. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Next
 [Tutorial 20: melt flow](20_free_surface_flow.md).

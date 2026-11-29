@@ -126,6 +126,32 @@ stem bounds [mm]: [-39.7 -15.   -1. ] [ 11.   15.  154.7] head centre [-24.7   0
 cup bounds [mm]: [array([-27.5, -27.5,   0. ]), array([27.5, 27.5, 27.5])]
 ```
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_field(part, (-8, -8, 0), (8, 8, 20), 0.2, "lattice_on_base.vti"))
+lo, hi = stem.bounds()
+print(PV.export_field(stem.field(), lo, hi, 1.0, "stem.vti"))
+```
+
+Output (from the test run):
+
+```text
+lattice_on_base.vti
+stem.vti
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py lattice_on_base.vti stem.vti
+```
+
+Each file holds the implicit function `value` (the surface is its contour at 0) and the `solid` mask. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Check yourself
 * The Monte Carlo density matches the target within about 0.01.
 * The graded Schwarz-P gets denser with height.

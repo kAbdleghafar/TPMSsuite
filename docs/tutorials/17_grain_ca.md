@@ -91,5 +91,28 @@ grains in the top layer: 11
   `solidification.alignment`.
 * Texture needs ≤ 1 µm cells and large blocks ([process_models.md](../process_models.md) §5.5).
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+print(PV.export_grains(out, "two_layers_grains.vti"))
+```
+
+Output (from the test run):
+
+```text
+two_layers_grains.vti
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py two_layers_grains.vti
+```
+
+The solid cells are shown in inverse-pole-figure colours along z; `melted` marks the remelted region. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Next
 [Tutorial 18: porosity and keyhole maps](18_porosity_keyhole_maps.md).

@@ -86,5 +86,29 @@ print(labels.max() + 1, "grains")
 `benchmarks/literature/nist_ambench2018_tracks_ebsd.py` compares predicted grains (Tutorial 17)
 with the NIST map.
 
+## View it in ParaView
+
+```python
+from tpmsfem.io import paraview as PV
+
+synthetic = E.EBSDMap(phase=np.ones((ny, nx), int), euler=eul, step=(step, step), extra={})
+print(PV.export_ebsd(synthetic, "synthetic_map.vti", labels=labels, kam=k))
+```
+
+Output (from the test run):
+
+```text
+synthetic_map.vti
+```
+
+Open them in ParaView (File > Open) or with the TPMSsuite viewer, which sets up the view for each module:
+
+<!-- not run -->
+```bash
+pvpython tools/paraview/tpmssuite_view.py synthetic_map.vti
+```
+
+The map is shown in inverse-pole-figure colours; `grain` and `kam` are there to colour by. Conventions, the other modules and the combined scene: [Tutorial 24](24_paraview.md).
+
 ## Next
 [Tutorial 23: the command line](23_command_line.md).
