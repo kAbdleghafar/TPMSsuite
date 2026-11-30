@@ -7,6 +7,7 @@ same max/min over the middle of their tracks), mean absorbed fraction, mean fron
 
     python tools/lbm/keyhole_figure.py [folder]
     python tools/lbm/keyhole_figure.py check <folder>     # one run: sections, depth, absorption
+    python tools/lbm/keyhole_figure.py validate [--out PNG] RUN.json ...   # the given runs (any tags)
     python tools/lbm/keyhole_figure.py closure [--out PNG] [--sections RUN.json] [--times 0,10,25,60] RUN.json ...
 """
 import glob
@@ -58,15 +59,21 @@ def summarise(path):
                 t=[r["t"] for r in log], depth_series=[r["depth"] for r in log])
 
 
-def figure(folder):
+def figure(folder, paths=None, out=None, summary=None):
+    """The X-ray comparison of the T runs in ``folder`` (T1_dx2.5um.json ...), or of the run files
+    ``paths`` (validate mode: any tags, e.g. *_f32)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     INK, MUTED, GRID, BLUE, ORANGE = "#0b0b0b", "#52514e", "#e4e3df", "#2a78d6", "#eb6834"
-    runs = [s for s in (summarise(p) for p in sorted(glob.glob(os.path.join(folder, "T[0-9]_dx*um.json")))) if s]
+    if paths is None:
+        paths = sorted(glob.glob(os.path.join(folder, "T[0-9]_dx*um.json")))
+    runs = [s for s in (summarise(p) for p in paths) if s]
+    runs.sort(key=lambda r: (r["case"], r["dx_um"]))
+    summary = summary or os.path.join(folder, "keyhole_summary.json")
     json.dump([{k: v for k, v in r.items() if k not in ("t", "depth_series")} for r in runs],
-              open(os.path.join(folder, "keyhole_summary.json"), "w"), indent=1)
+              open(summary, "w"), indent=1)
 
     def style(ax):
         ax.grid(True, color=GRID, lw=0.6)
@@ -143,11 +150,20 @@ def figure(folder):
     fig.suptitle("Keyhole stage 2: Ti-6Al-4V single tracks (free-surface LBM, ray-traced Fresnel laser, bubble "
                  "pressures) against operando X-ray keyholes (Cunningham et al. 2019, via Gan et al. 2021)",
                  fontsize=10.5, x=0.02, ha="left")
-    out = os.path.join(HERE, "..", "..", "docs", "img", "keyhole_ti64.png")
+    out = out or os.path.join(HERE, "..", "..", "docs", "img", "keyhole_ti64.png")
     fig.savefig(out, dpi=140)
-    print("wrote", out)
+    print("wrote", out, "and", summary)
+    print(f"{'case':5s} {'dx':>5s} {'P [W]':>6s} {'v':>4s} {'Ke':>5s} | {'depth [um]: X-ray':>17s} {'sim':>5s} "
+          f"{'(min-max)':>11s} {'error':>6s} | {'absorbed: Gan':>13s} {'sim':>5s} | {'front tan: fit':>14s} {'sim':>5s} "
+          f"| bubbles/mm pores/mm | done")
     for r in runs:
-        print({k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items() if k not in ("t", "depth_series")})
+        m = r["measured_depth_um"]
+        err = f"{100 * (r['depth_um'] / m - 1):+5.0f}%" if m else "   -  "
+        fit = 0.77 * r["aspect"] + 0.49
+        print(f"{r['case']:5s} {r['dx_um']:5.2f} {r['P']:6.0f} {r['v']:4.1f} {r['Ke']:5.1f} | {m or float('nan'):17.0f} "
+              f"{r['depth_um']:5.0f} ({r['depth_min_um']:4.0f}-{r['depth_max_um']:4.0f}) {err} | "
+              f"{r['measured_eta'] or float('nan'):13.2f} {r['absorbed']:5.2f} | {fit:14.2f} {r['front_tan']:5.2f} | "
+              f"{r['formed_per_mm']:10.1f} {r['frozen_per_mm']:8.1f} | {'yes' if r['finished'] else 'NO'}")
 
 
 def centreline_depth(fill_section, z_surface, dx):
@@ -399,6 +415,20 @@ if __name__ == "__main__":
                 kw[key] = conv(args[i + 1])
                 del args[i:i + 2]
         closure_figure(args, **kw)
+        sys.exit()
+    if len(sys.argv) > 2 and sys.argv[1] == "validate":
+        # validate [--out PNG] RUN.json ...: the X-ray comparison of the given runs
+        args = sys.argv[2:]
+        out = os.path.join(HERE, "..", "..", "docs", "img", "keyhole_validation.png")
+        if "--out" in args:
+            i = args.index("--out")
+            out = args[i + 1]
+            del args[i:i + 2]
+        runs = [a for a in args if os.path.exists(a)]
+        if not runs:
+            sys.exit("validate: none of the run files exist yet")
+        figure(os.path.dirname(runs[0]), paths=runs, out=out,
+               summary=os.path.join(os.path.dirname(runs[0]), "keyhole_validation_summary.json"))
         sys.exit()
     if len(sys.argv) > 2 and sys.argv[1] == "check":
         check_figure(sys.argv[2])

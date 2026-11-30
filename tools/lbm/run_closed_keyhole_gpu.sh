@@ -13,6 +13,7 @@
 #   SNAP=0 bash tools/lbm/run_closed_keyhole_gpu.sh                         # no 3-D snapshots
 #   WINDOW=1 DTYPE=float32 bash tools/lbm/run_closed_keyhole_gpu.sh turn     # flow only around the melt
 #   REDO=1 WINDOW=1 DTYPE=float32 bash tools/lbm/run_closed_keyhole_gpu.sh turn   # rerun finished cases
+#   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh validate   # X-ray validation (2.5 um, float32, ~1 day)
 #
 # 3-D snapshots for ParaView movies: every SNAP us (default 10; about 2-3 GB per turn run, 0.2 GB
 # per overhang run) in keyhole_runs/<tag>_snap/. Then:
@@ -26,12 +27,18 @@
 #   overhang CoCrFeMnNi slab over powder at the gyroid settings: 90, 150, 250 um slabs
 #   ensemble T3 abrupt, 2 perturbed runs per precision, judged as ensembles (compare_precision --ensemble)
 #   window   M200 float32 profiled without and with the active window
+#   validate the X-ray validation: Ti-6Al-4V T1-T6 single tracks on bare plate at 2.5 um, in a box
+#            with clear margins (300 um before the start, 150 um of gas, side walls at least
+#            ~100 um beyond the melt pool), float32 and no 3-D snapshots unless DX / DTYPE / SNAP are
+#            given; then keyhole_figure.py validate draws docs/img/keyhole_validation.png
+#            (depth, absorptivity, front wall against the measurements) and prints the table
 #   precision  timing breakdown (300 steps of M200, float64 and float32), then T3 abrupt and
 #            ramped in float32, compared with the float64 runs (compare_precision.py): PASS means
 #            the remaining runs can use DTYPE=float32 (float32 results go to *_f32* files)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export TPMSFEM_BACKEND=cupy
+USER_DX=${DX:-}; USER_DTYPE=${DTYPE:-}; USER_SNAP=${SNAP:-}   # what the caller set (validate has its own defaults)
 DX=${DX:-3.33e-6}
 CKPT=${CKPT:-10}
 DTYPE=${DTYPE:-float64}
@@ -58,6 +65,20 @@ for g in "${SETS[@]}"; do
       ;;
     overhang)
       for t in 90e-6 150e-6 250e-6; do "$PY" tools/lbm/keyhole_overhang.py --slab "$t" --dx "$DX" --checkpoint "$CKPT" --dtype "$DTYPE" --snapshots "$SNAP" $WFLAG; done
+      ;;
+    validate)
+      # case:half-width [m]. Order: T3 (compare with the 3.33 um runs), T6 (the largest gap so far:
+      # 229 um with powder against 351 um on bare plate), then the rest.
+      VDX=${USER_DX:-2.5e-6}; VDT=${USER_DTYPE:-float32}; VSNAP=${USER_SNAP:-0}
+      VRUNS=()
+      for cw in T3:200e-6 T6:250e-6 T5:250e-6 T4:200e-6 T1:150e-6 T2:150e-6; do
+        c=${cw%%:*}; hw=${cw#*:}
+        "$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$VDX" --lead 300e-6 --gas 150e-6 --half-width "$hw" \
+          --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" $WFLAG
+        sfx=""; [ "$VDT" = float32 ] && sfx="_f32"
+        VRUNS+=("tools/lbm/keyhole_runs/${c}_dx$(python3 -c "print(f'{$VDX * 1e6:g}')")um${sfx}.json")
+        "$PY" tools/lbm/keyhole_figure.py validate "${VRUNS[@]}" || true   # updated after every case
+      done
       ;;
     precision)
       for d in float64 float32; do

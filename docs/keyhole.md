@@ -310,6 +310,29 @@ All cases use r₀ = 47.5 µm, a 500 µm track and 100 µs of cooling, dt = 10 n
 T5 and T6 straddle the Ke 16 pore threshold: the bubble model should start trapping pores
 there.
 
+**The validation batch.** `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh validate` runs
+T3, T6, T5, T4, T1 and T2 on bare plate.
+* **Settings.** 2.5 µm cells, float32, no 3-D snapshots (override with DX, DTYPE, SNAP).
+* **Box margins.** The box keeps its walls away from the melt:
+  * 300 µm of plate before the start (`--lead`);
+  * 150 µm of gas (`--gas`);
+  * side walls at least ~100 µm beyond the melt pool (`--half-width` 150–250 µm by case).
+* **Why the margins.** Two box artefacts showed up in the T6 powder runs:
+  * with a 100 µm lead, the melt thrown backwards climbed the start wall up to the ceiling;
+  * with 150 µm half-width, the pool reached the side walls.
+* **Size and time.** 7.5–23.5 M cells; about a day on an L4 in all.
+* **Output.** After each case, `keyhole_figure.py validate RUN.json ...` redraws
+  `docs/img/keyhole_validation.png` (depth, absorbed fraction and front wall against the
+  measurements). It also prints the table: X-ray and simulated depth with the error,
+  absorptivity, front-wall tangent, bubbles and pores per mm.
+* **Before it (for comparison):**
+  * T3 on bare plate at 3.33 µm: 136 µm against 169 µm (−20 %), absorbed 0.68 against Gan's 0.57.
+  * T6 with a 40 µm powder layer: 229 µm against the bare-plate 351 µm (−35 %). Not a like-for-like
+    comparison: the batch's bare-plate T6 separates the solver from the powder.
+* **A pattern to check.** Shallower keyholes while absorbing more point to energy going sideways
+  (wide pools) rather than to the laser.
+* **Box-size studies.** `--label NAME` keeps such runs apart (it is appended to the file names).
+
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
 ## Closed keyholes

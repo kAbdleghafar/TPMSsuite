@@ -225,6 +225,7 @@ def main():
                     help="write the whole 3-D domain every US microseconds to <tag>_snap/ (0: off), for "
                          "ParaView movies; about 10 MB per snapshot for a turn run")
     ap.add_argument("--backend", default=None)
+    ap.add_argument("--label", default="", help="appended to the run's file names (e.g. box-size studies)")
     ap.add_argument("--out", default=os.path.join(HERE, "keyhole_runs"))
     args = ap.parse_args()
     md, path, laser, info = build(args)
@@ -235,6 +236,8 @@ def main():
            else f"{args.case}_{info['scenario']}_dx{args.dx * 1e6:g}um")
     if args.powder_layer:
         tag += f"_powder{args.powder_layer * 1e6:g}um"
+    if args.label:
+        tag += f"_{args.label}"
     if args.perturb:
         tag += f"_p{args.seed}"
         xp = md.xp
