@@ -58,6 +58,7 @@ from tpmsfem.process.freesurface import FreeSurfaceMeltPool  # noqa: E402
 from tpmsfem.process import defects as DF  # noqa: E402
 from tpmsfem.process.keyhole import BubbleModel, RayTracer, keyhole_metrics, melt_diagnostics  # noqa: E402
 from tpmsfem.process.scanpath import ramp_down, turn_point  # noqa: E402
+from runfiles import read_json, resume, savez, write_json  # noqa: E402
 from snapshots import Snapshots  # noqa: E402
 from tpmsfem.process.powder import rain_powder, voxelise  # noqa: E402
 
@@ -269,19 +270,18 @@ def main():
                   open(os.path.join(args.out, f"{tag}{'_window' if args.window else ''}_profile.json"), "w"), indent=1)
         return
     js, npz, ck = (os.path.join(args.out, f"{tag}{s}") for s in (".json", "_sections.npz", "_checkpoint.npz"))
-    if not args.redo and not os.path.exists(ck) and os.path.exists(js) and json.load(open(js)).get("finished"):
+    if not args.redo and not os.path.exists(ck) and read_json(js).get("finished"):
         print(f"{tag}: already finished ({js}); --redo to run it again", flush=True)
         return
     log, sections = [], []
     if os.path.exists(ck) and os.path.exists(js):
-        old = json.load(open(js)).get("shape")
+        old = read_json(js).get("shape")
         if old is not None and list(old) != list(info["shape"]):
             sys.exit(f"{tag}: the checkpoint is for a {old} domain, this script now builds {info['shape']}. "
                      f"Move {ck} away (or delete it) to start again with the new domain.")
-    if os.path.exists(ck):
-        md.load_state(ck)
+    if os.path.exists(ck) and resume(md, ck):
         if os.path.exists(js):
-            log = json.load(open(js)).get("log", [])
+            log = read_json(js).get("log", [])
         if os.path.exists(npz):
             z = np.load(npz)
             sections = [(float(t), z["fill"][i], z["T"][i]) + ((z["fill_return"][i], z["T_return"][i])
@@ -297,12 +297,12 @@ def main():
 
     def save():
         info.update(log=log, finished=False)
-        json.dump(info, open(js, "w"), indent=1)
+        write_json(info, js)
         if sections:
             ret = {}
             if all(len(s) == 5 for s in sections):
                 ret = dict(fill_return=np.stack([s[3] for s in sections]), T_return=np.stack([s[4] for s in sections]))
-            np.savez_compressed(npz, t=np.array([s[0] for s in sections]),
+            savez(npz, t=np.array([s[0] for s in sections]),
                                 fill=np.stack([s[1] for s in sections]), T=np.stack([s[2] for s in sections]), **ret)
 
     last = {}
@@ -354,10 +354,10 @@ def main():
                 energy_residual=res.energy_residual, absorbed_J=res.absorbed, steps=res.steps, seconds=res.seconds, window_stats=dict(md.window_stats),
                 mlups=res.mlups)
     final = dict(flag=res.flag.astype(np.int8), fill=res.fill.astype(np.float16), T_peak=res.T_peak.astype(np.float16))
-    np.savez_compressed(os.path.join(args.out, f"{tag}_final.npz"), **final)
+    savez(os.path.join(args.out, f"{tag}_final.npz"), **final)
     save()
     info["finished"] = True
-    json.dump(info, open(js, "w"), indent=1)
+    write_json(info, js)
     if os.path.exists(ck):
         os.remove(ck)
     print("wrote", js, flush=True)

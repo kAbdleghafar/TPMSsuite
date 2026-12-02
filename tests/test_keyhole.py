@@ -424,3 +424,32 @@ def test_active_window_matches_full_domain():
     cold = make(True)
     r = cold.run(Laser(0.0, 0.4, 10e-6), [], t_extra=2e-6)
     assert cold.window_stats["skipped"] == r.steps and abs(r.mass_error) < 1e-14
+
+
+def test_checkpoint_is_atomic_and_a_broken_one_is_set_aside(tmp_path):
+    """save_state writes a temporary file and renames it (a preempted save keeps the old
+    checkpoint); runfiles.resume sets an unreadable checkpoint aside instead of crashing."""
+    import os
+    import sys
+    import tpmsfem as tf
+    from tpmsfem.fem.materials import ThermalProperties
+    from tpmsfem.process.freesurface import FreeSurfaceMeltPool
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools", "lbm"))
+    from runfiles import read_json, resume, write_json
+
+    th = ThermalProperties.from_si([0.0, 20000.0], [30.0, 30.0], [800.0, 800.0], 4000.0, 2.9e5, 1600.0, 1660.0)
+    metal = np.zeros((10, 8, 10), bool)
+    metal[1:-1, 1:-1, 1:5] = True
+    md = FreeSurfaceMeltPool(tf.Material("c", 1e5, 0.3, thermal=th), 5e-6, metal, dt=2e-8, T0=25.0)
+    ck = str(tmp_path / "run_checkpoint.npz")
+    md.save_state(ck)
+    assert os.path.exists(ck) and not os.path.exists(ck + ".part")
+    assert resume(md, ck)
+    with open(ck, "r+b") as fh:                  # a save cut off half-way (the old, in-place writes)
+        fh.truncate(os.path.getsize(ck) // 2)
+    assert not resume(md, ck)
+    assert not os.path.exists(ck) and len(list(tmp_path.glob("run_checkpoint_broken_*.npz"))) == 1
+    write_json({"a": 1}, tmp_path / "x.json")
+    assert read_json(tmp_path / "x.json") == {"a": 1}
+    (tmp_path / "cut.json").write_text('{"log": [1, 2')
+    assert read_json(tmp_path / "cut.json") == {} and read_json(tmp_path / "missing.json") == {}

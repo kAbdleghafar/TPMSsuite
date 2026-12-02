@@ -1294,7 +1294,16 @@ class FreeSurfaceMeltPool:
             bub = dict(ids=None if b.ids is None else asnumpy(b.ids), content=b.content, next_id=b.next_id,
                        released=b.released, formed=b.formed, hot=getattr(b, "hot", {}))
         arr["meta"] = np.frombuffer(pickle.dumps(dict(meta=meta, bubbles=bub)), dtype=np.uint8)
-        np.savez(path, **arr)
+        # write a temporary file, then rename it over the old checkpoint: a run stopped during
+        # the save (a preempted VM) keeps the previous complete checkpoint
+        import os
+        path = os.fspath(path)
+        tmp = path + ".part"
+        with open(tmp, "wb") as fh:
+            np.savez(fh, **arr)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
 
     def load_state(self, path):
         import pickle

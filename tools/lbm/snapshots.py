@@ -37,8 +37,9 @@ class Snapshots:
         metal = m.metal()
         fill = asnumpy(m.lbm.fill).astype(np.float16)
         T = np.where(asnumpy(metal), asnumpy(m.T), np.nan).astype(np.float16)
-        np.savez_compressed(os.path.join(self.folder, f"snap_{int(round(t * 1e9)):09d}.npz"),
-                            t=np.float64(t), fill=fill, T=T, flag=asnumpy(m.lbm.flag).astype(np.int8))
+        from runfiles import savez                 # atomic: a preempted save leaves no broken frame
+        savez(os.path.join(self.folder, f"snap_{int(round(t * 1e9)):09d}.npz"),
+              t=np.float64(t), fill=fill, T=T, flag=asnumpy(m.lbm.flag).astype(np.int8))
         self.count += 1
         while self.next <= t + 1e-12:
             self.next += self.interval

@@ -293,7 +293,10 @@ are in `tools/lbm/keyhole_runs/cpu_check/`; the figure is drawn by
 runs them in a row on a CUDA GPU (CuPy for the flow, numba for the rays). Each case:
 * writes a diagnostics line every 1 µs and a centreline section to
   `tools/lbm/keyhole_runs/`;
-* checkpoints every 20 minutes, so rerunning the same command resumes;
+* checkpoints every 20 minutes, so rerunning the same command resumes. Checkpoints and run files are
+  written to a temporary file and renamed, so a VM preempted during a save keeps the previous
+  checkpoint. A checkpoint that cannot be read (left by older, in-place saves) is renamed
+  `*_checkpoint_broken_<time>.npz` and the run starts again (`tools/lbm/runfiles.py`);
 * is read by `tools/lbm/keyhole_figure.py`, which compares the second half of each track with
   the X-ray depth, Gan's Eq. 6 absorptivity and the measured front-wall correlation.
 

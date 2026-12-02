@@ -43,6 +43,7 @@ from tpmsfem.process import Evaporation, Laser, ScanVector  # noqa: E402
 from tpmsfem.process.freesurface import FreeSurfaceMeltPool  # noqa: E402
 from tpmsfem.process.keyhole import BubbleModel, RayTracer, keyhole_metrics, melt_diagnostics, open_gas_reaches  # noqa: E402
 from tpmsfem.process.powder import rain_powder, voxelise  # noqa: E402
+from runfiles import read_json, resume, savez, write_json  # noqa: E402
 from snapshots import Snapshots  # noqa: E402
 
 P, V, R0, ETA_M = 200.0, 0.75, 35e-6, 0.33
@@ -140,13 +141,12 @@ def main():
         json.dump(dict(case=tag, **r), open(os.path.join(a.out, f"{tag}_profile.json"), "w"), indent=1)
         return
     js, npz, ck = (os.path.join(a.out, f"{tag}{s}") for s in (".json", "_sections.npz", "_checkpoint.npz"))
-    if not a.redo and not os.path.exists(ck) and os.path.exists(js) and json.load(open(js)).get("finished"):
+    if not a.redo and not os.path.exists(ck) and read_json(js).get("finished"):
         print(f"{tag}: already finished ({js}); --redo to run it again", flush=True)
         return
     log, sections = [], []
-    if os.path.exists(ck):
-        md.load_state(ck)
-        log = json.load(open(js)).get("log", []) if os.path.exists(js) else []
+    if os.path.exists(ck) and resume(md, ck):
+        log = read_json(js).get("log", [])
         if os.path.exists(npz):                  # the sections saved before the interruption
             z = np.load(npz)
             sections = [(float(t), z["fill"][i], z["T"][i]) for i, t in enumerate(z["t"])]
@@ -161,9 +161,9 @@ def main():
 
     def save(finished=False):
         info.update(log=log, finished=finished)
-        json.dump(info, open(js, "w"), indent=1)
+        write_json(info, js)
         if sections:
-            np.savez_compressed(npz, t=np.array([s[0] for s in sections]), fill=np.stack([s[1] for s in sections]),
+            savez(npz, t=np.array([s[0] for s in sections]), fill=np.stack([s[1] for s in sections]),
                                 T=np.stack([s[2] for s in sections]))
 
     def cb(m, t, x_l, y_l):
@@ -208,7 +208,7 @@ def main():
                 dross_um3=float(melted_below.sum() * (dx * 1e6) ** 3),
                 dross_depth_um=float((k_slab - 1 - np.nonzero(melted_below.any(axis=(0, 1)))[0].min()) * dx * 1e6)
                 if melted_below.any() else 0.0)
-    np.savez_compressed(os.path.join(a.out, f"{tag}_final.npz"), flag=res.flag.astype(np.int8),
+    savez(os.path.join(a.out, f"{tag}_final.npz"), flag=res.flag.astype(np.int8),
                         fill=res.fill.astype(np.float16), T_peak=res.T_peak.astype(np.float16))
     save(finished=True)
     if os.path.exists(ck):
