@@ -62,8 +62,11 @@ def build(a):
     z_pow = (nb + 1) * dx                                                     # powder floor
     z_slab = (nb + npw + 1) * dx                                              # slab bottom = powder top
     bed = rain_powder((dx, dx + lx, dx, dx + ly), z_pow, a.powder, seed=a.seed)
-    fill = np.maximum(fill, voxelise(bed, dx, shape))
+    bed_fill, bed_label = voxelise(bed, dx, shape, labels=True)
+    fill = np.maximum(fill, bed_fill)
     fill[1:-1, 1:-1, nb + npw + 1:nb + npw + nsl + 1] = 1.0                   # the slab
+    bed_label[:, :, :nb + 1] = -1                                             # plate and slab: dense metal
+    bed_label[:, :, nb + npw + 1:] = -1
     md = FreeSurfaceMeltPool(CM.material(), dx, fill, dt=a.dt or dx / 250.0, viscosity=MELT["viscosity"],
                              sigma=MELT["sigma"], mushy_C=1e9, T0=a.T0, T_max=9000.0, dsigma_dT=MELT["dsigma_dT"],
                              evaporation=EVAP, recoil_factor=0.54, emissivity=0.4, energy_transport="lbm",
@@ -73,11 +76,17 @@ def build(a):
     md.bubbles = BubbleModel(min_cells=2, open_sides=True)      # the powder's gas is open through the bed
     md.bubble_every = a.bubble_every
     md.lbm.smagorinsky = a.smagorinsky
+    powder_info = {}
+    if a.powder_k > 0:                           # point-like particle contacts (FreeSurfaceMeltPool.set_powder)
+        c, k, k1 = md.set_powder(bed_label, target=a.powder_k)
+        powder_info = dict(powder_k=a.powder_k, powder_contact=c, powder_k_eff=k, powder_k_uncorrected=k1)
+        print(f"powder contacts: factor {c:.4f}, bed conductivity {k:.3f} of the solid (uncorrected {k1:.3f})",
+              flush=True)
     y = dx + 0.5 * ly
     path = [ScanVector(dx + a.lead, y, dx + a.lead + a.track, y, V)]
     info = dict(P=P, v=V, r0=R0, eta_m=ETA_M, dx=dx, dt=md.dt, shape=list(shape), slab=a.slab, powder=a.powder,
                 base=a.base, T0=a.T0, z_slab_bottom=z_slab, z_surface=z_slab + nsl * dx, y=y,
-                powder_packing=float(bed.packing_density), particles=int(len(bed.radii)), melt=MELT)
+                powder_packing=float(bed.packing_density), particles=int(len(bed.radii)), melt=MELT, **powder_info)
     return md, path, Laser(P, 0.0, R0), info
 
 
@@ -99,6 +108,9 @@ def main():
     ap.add_argument("--bubble-every", type=int, default=10)
     ap.add_argument("--smagorinsky", type=float, default=0.15)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--powder-k", type=float, default=0.02, metavar="FRAC",
+                    help="conductivity of the unmelted powder / solid, through point-like particle contacts "
+                         "(0: as before, every touching face conducts like solid metal)")
     ap.add_argument("--checkpoint", type=float, default=20.0)
     ap.add_argument("--redo", action="store_true", help="rerun a case that has already finished")
     ap.add_argument("--dtype", default="float64", choices=["float64", "float32"],
@@ -118,7 +130,8 @@ def main():
     md.window = a.window
     info["window"] = a.window
     os.makedirs(a.out, exist_ok=True)
-    tag = f"overhang_slab{a.slab * 1e6:.0f}um_dx{a.dx * 1e6:g}um" + ("_f32" if a.dtype == "float32" else "")
+    tag = (f"overhang_slab{a.slab * 1e6:.0f}um_dx{a.dx * 1e6:g}um" + (f"_k{100 * a.powder_k:g}" if a.powder_k > 0 else "")
+           + ("_f32" if a.dtype == "float32" else ""))
     info["dtype"] = a.dtype
     if a.profile:
         from lbm_profile import profile, report

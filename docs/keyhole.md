@@ -430,7 +430,20 @@ The study's settings are 85 µm hatch, one contour, 0.75 m/s.
   * Figure: `tools/lbm/keyhole_figure.py closure --out docs/img/keyhole_closure_gpu.png --times 0,10,30,100 <runs>`.
   * ParaView: `tools/lbm/keyhole_to_vtk.py <run>.json` writes the centreline sections as a time series and the 3-D end state.
   * 3-D movies: run with `--snapshots 10` (the GPU batch does by default; `SNAP=0` turns it off) to save the whole domain every 10 µs. `keyhole_to_vtk.py <run>.json --parts 3d` writes `<tag>_3d.pvd` (compressed). `pvpython tools/lbm/paraview_keyhole_3d.py <tag>_3d.pvd --movie <tag>.avi` cuts the domain along the track, keeps the metal (plate, powder, melt) and colours it by temperature in kelvin (300–4000 K, Cool to Warm, white background), with the text "Grid … Time … N closed gas pockets (hollows)". `--view side` (default) looks square on at the cut face with the laser moving left to right; `--view oblique` from above in perspective; `--frame N` writes one frame. Without a display: `xvfb-run -a pvpython …`. It also runs from the ParaView GUI: View > Python Shell > Run Script.
-  * A powder layer on the plate: `keyhole_ti64.py … --powder-layer 40e-6 [--seed N]` (Ti-6Al-4V powder, 15–45 µm; results go to `*_powder40um*`; depths stay measured from the plate surface).
+  * A powder layer on the plate: `keyhole_ti64.py … --powder-layer 40e-6 [--seed N]` (Ti-6Al-4V powder, 15–45 µm; results go to `*_powder40um_k2*`; depths stay measured from the plate surface).
+  * Powder conduction (`--powder-k`, default 0.02):
+    * **The problem.** On the grid, touching particles share whole cell faces of solid metal,
+      so the voxelised bed conducted 0.35 of the solid at 2.5 µm (0.51 at 5 µm). A loose
+      powder in argon conducts of order 0.01–0.05.
+    * **Effect on the earlier runs.** In the T6 powder runs (`*_powder40um_f32`, before the
+      fix), heat leaked sideways through the bed. Powder melted 280–300 µm wide, as far as the
+      side walls.
+    * **The fix.** Faces between different particles, and between a particle and the plate,
+      now conduct through a contact factor until the cell reaches the solidus.
+    * **The factor.** It is calibrated per run, so the bed conducts `--powder-k` × the solid
+      (`FreeSurfaceMeltPool.set_powder`, `powder.contact_factor`). It is about 0.008 at
+      2.5 µm, printed at the start and stored in the run's JSON.
+    * **Old behaviour.** `--powder-k 0` (file names without `_k`).
   * If ParaView reports "not well-formed (invalid token)" on opening the files, export with `--base64`. Builds whose VTK is older than 9.3 but use the system XML parser expat 2.6 or newer (Ubuntu 24.04's ParaView 5.11) cannot read raw appended data in files over 4 kB, their own included; base64 is a third larger and read by every version.
 
 ![closure on the GPU](img/keyhole_closure_gpu.png)

@@ -887,6 +887,40 @@ class FreeSurfaceMeltPool:
         # heat-capacity floor of nearly empty interface cells: low enough to hold their heat,
         # high enough for the explicit conduction step to stay stable (6 alpha dt / dx^2 / cap < 1)
         self.eps_min = max(0.1, 1.25 * 6.0 * float(alpha.max()) * self.dt / dx ** 2)
+        # powder contacts (set_powder): particle label per cell (-1: dense metal, melted, gas)
+        self.powder_label = None
+        self.powder_contact = 1.0
+
+    # ------------------------------------------------------------------ powder
+    def set_powder(self, label, contact=None, target=0.02):
+        """Give the powder particles point-like contacts. ``label``: the particle of each cell
+        (``powder.voxelise(..., labels=True)``; -1 for dense metal and gas). Until a cell melts,
+        the conduction across a face between different particles, or between a particle and
+        dense metal, is scaled by ``contact``. Without it, the factor is chosen so that the bed
+        conducts ``target`` x the solid (``powder.contact_factor``, with this model's face rule;
+        loose metal powder in argon: of order 0.01-0.05). On a grid a contact is at least one
+        cell face of solid metal, so a voxelised bed would otherwise conduct about a third of
+        the solid. Returns (contact, k_eff / k_solid with it, without it)."""
+        from .powder import contact_factor
+        lab = np.asarray(label, np.int32)
+        if contact is None:
+            contact, k, k1 = contact_factor(asnumpy(self.lbm.fill), lab, target, self.eps_min)
+        else:
+            k = k1 = None
+        self.powder_label = self.xp.asarray(lab)
+        self.powder_contact = float(contact)
+        return self.powder_contact, k, k1
+
+    def _contact_scale(self, a_, b_):
+        """Conductance factor of the faces between the slices a_ and b_ (powder contacts)."""
+        la, lb = self.powder_label[a_], self.powder_label[b_]
+        cross = (la != lb) & ((la >= 0) | (lb >= 0))
+        return self.xp.where(cross, self.powder_contact, 1.0).astype(self.dtype)
+
+    def _melt_powder(self):
+        """Cells that reach the solidus stop being powder: their faces conduct fully from then on."""
+        if self.powder_label is not None:
+            self.powder_label = self.xp.where(self.T >= self.Ts, -1, self.powder_label).astype(np.int32)
 
     # ------------------------------------------------------------------ active window
     def _window_box(self, xl, yl, radius):
@@ -1090,7 +1124,9 @@ class FreeSurfaceMeltPool:
             from .freesurface_cuda import heat_step
             self.H, self.T, e_in, e_out = heat_step(
                 self.lbm.flag, self.T, self.H, self._weight(), self.lbm.u, q, loss, self.energy_transport != "lbm",
-                dx, dt, self.eps_min, self._tt, self._kT, self._HH, self.dtype)
+                dx, dt, self.eps_min, self._tt, self._kT, self._HH, self.dtype,
+                label=self.powder_label, contact=self.powder_contact)
+            self._melt_powder()
             return e_in, e_out
         T, H = self.T, self.H
         m = self.metal()
@@ -1107,6 +1143,8 @@ class FreeSurfaceMeltPool:
             both = m[a_] & m[b_]
             ka, kb = k[a_], k[b_]
             kf = 2.0 * ka * kb / (ka + kb)
+            if self.powder_label is not None:
+                kf = kf * self._contact_scale(a_, b_)
             flux = xp.where(both, kf * (T[b_] - T[a_]) / dx, 0.0)              # W/m^2 into a
             if self.energy_transport != "lbm":
                 # advection (upwind), face velocity = mean of the two cells
@@ -1126,6 +1164,7 @@ class FreeSurfaceMeltPool:
         frac = xp.where(live, mass / cap, 0.0)
         e_in = float(xp.sum(frac * q)) * dx ** 3 * dt if not np.isscalar(q) else 0.0
         e_out = float(xp.sum(frac * loss)) * dx ** 3 * dt if loss is not None else 0.0
+        self._melt_powder()
         return e_in, e_out
 
     def _surface_terms(self):
@@ -1245,6 +1284,8 @@ class FreeSurfaceMeltPool:
         import pickle
         arr = {f"lbm_{k}": asnumpy(getattr(self.lbm, k)) for k in self._STATE_LBM}
         arr.update(H=asnumpy(self.H), T=asnumpy(self.T))
+        if self.powder_label is not None:                 # melted particles have left the powder
+            arr.update(powder_label=asnumpy(self.powder_label))
         meta = dict(t=self.t, lost=self.lost, lbm_steps=self.lbm.steps, lbm_lost_mass=self.lbm.lost_mass,
                     recoil_clipped=self.recoil_clipped, limited=self.lbm.limited, f_shifted=self.lbm.shifted)
         bub = None
@@ -1262,6 +1303,8 @@ class FreeSurfaceMeltPool:
         for k in self._STATE_LBM:
             setattr(self.lbm, k, xp.asarray(d[f"lbm_{k}"]))
         self.H, self.T = xp.asarray(d["H"]), xp.asarray(d["T"])
+        if "powder_label" in d.files and self.powder_label is not None:
+            self.powder_label = xp.asarray(d["powder_label"])
         m = pickle.loads(d["meta"].tobytes())
         # populations stored as f or as f - w (checkpoints before the shifted storage: f)
         want = self.lbm.shifted

@@ -309,6 +309,7 @@ __global__ void fs_heat(const REAL* __restrict__ T, const REAL* __restrict__ H, 
                         const int advect, const REAL dx, const REAL dt, const REAL udx, const REAL eps_min,
                         const REAL* __restrict__ HH, const REAL* __restrict__ tt, const int ntab,
                         REAL* __restrict__ H_out, REAL* __restrict__ T_out, REAL* __restrict__ e_in, REAL* __restrict__ e_out,
+                        const int* __restrict__ plab, const int has_lab, const REAL contact,
                         const int nx, const int ny, const int nz)
 {
     CELL_IJK
@@ -333,7 +334,11 @@ __global__ void fs_heat(const REAL* __restrict__ T, const REAL* __restrict__ H, 
             if (fs_ != INTERFACE && fs_ != LIQUID) continue;
             const REAL kb = kc[s];
             const REAL lo = ka < kb ? ka : kb, hi = ka < kb ? kb : ka;
-            const REAL kf = (REAL)2.0 * lo * hi / (lo + hi);
+            REAL kf = (REAL)2.0 * lo * hi / (lo + hi);
+            if (has_lab) {                                     // powder contacts (set_powder)
+                const int pa = plab[c], pb = plab[s];
+                if (pa != pb && (pa >= 0 || pb >= 0)) kf = kf * contact;
+            }
             const REAL mb = w[s] > (REAL)0.0 ? w[s] : (REAL)0.0;
             REAL sb = mb / eps_min;
             sb = sb < (REAL)0.0 ? (REAL)0.0 : (sb > (REAL)1.0 ? (REAL)1.0 : sb);
@@ -510,9 +515,10 @@ def normal_curvature(flag, eps, smooth, dtype):
     return n, kap
 
 
-def heat_step(flag, T, H, weight, u, q, loss, advect, dx, dt, eps_min, tt, kT, HH, dtype):
+def heat_step(flag, T, H, weight, u, q, loss, advect, dx, dt, eps_min, tt, kT, HH, dtype, label=None, contact=1.0):
     """One explicit enthalpy step of ``FreeSurfaceMeltPool._heat_step`` in two kernels.
-    ``tt`` must be uniform. Returns (H, T, e_in, e_out) with the energies [J] as floats."""
+    ``tt`` must be uniform. ``label``/``contact``: powder contacts (int32 particle per cell).
+    Returns (H, T, e_in, e_out) with the energies [J] as floats."""
     import cupy as cp
     d = np.dtype(dtype)
     R = d.type
@@ -530,9 +536,11 @@ def heat_step(flag, T, H, weight, u, q, loss, advect, dx, dt, eps_min, tt, kT, H
     la = cp.ascontiguousarray(loss, dtype=d) if has_loss else cp.empty(1, d)
     ua = cp.ascontiguousarray(u, dtype=d) if advect else cp.empty(1, d)
     H_out, T_out, e_in, e_out = cp.empty(sh, d), cp.empty(sh, d), cp.empty(sh, d), cp.empty(sh, d)
+    lab = cp.ascontiguousarray(label, dtype=cp.int32) if label is not None else cp.empty(1, cp.int32)
     K["fs_heat"](*_grid(N), (T, H, kc, cp.ascontiguousarray(weight, dtype=d), cp.ascontiguousarray(flag, dtype=cp.int8),
                              ua, qa, la, np.int32(has_q), np.int32(has_loss), np.int32(advect), R(dx), R(dt), R(dx / dt),
                              R(eps_min), HH, tt, np.int32(len(tt)), H_out, T_out, e_in, e_out,
+                             lab, np.int32(label is not None), R(contact),
                              np.int32(sh[0]), np.int32(sh[1]), np.int32(sh[2])))
     vol = dx ** 3 * dt
     ein = float(e_in.sum()) * vol if has_q else 0.0

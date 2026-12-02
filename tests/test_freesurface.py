@@ -329,3 +329,85 @@ def test_shifted_populations_same_flow_in_float64():
     assert np.abs(asnumpy(b.populations()) - asnumpy(a.f))[:, fl].max() < 1e-12
     b.set_shift(False)
     assert np.abs(asnumpy(b.f) - asnumpy(a.f))[:, fl].max() < 1e-12
+
+
+def _two_particles():
+    """A plate (z 1-3) with two block 'particles' side by side on it: A (x 3-8, label 0) and
+    B (x 9-14, label 1), touching along a whole face, as voxelised particles do."""
+    metal = np.zeros((20, 10, 12), bool)
+    metal[1:-1, 1:-1, 1:4] = True
+    lab = np.full(metal.shape, -1, np.int32)
+    for p, (x0, x1) in enumerate(((3, 9), (9, 15))):
+        metal[x0:x1, 3:7, 4:9] = True
+        lab[x0:x1, 3:7, 4:9] = p
+    return metal, lab
+
+
+def test_powder_contacts_slow_conduction_between_particles(tmp_path):
+    """set_powder: heat put into particle A reaches particle B and the plate only through the
+    contact factor; energy stays exact; cells that reach the solidus stop being powder; the
+    labels survive a checkpoint."""
+    h = 10e-6
+    metal, lab = _two_particles()
+    laser = Laser(4.0, 1.0, 20e-6, depth=5e-6)
+    path = [ScanVector(h * 5.5, h * 5.0, h * 6.5, h * 5.0, 0.2)]              # 50 us on top of A
+    rise = {}
+    for c in (1.0, 0.01):
+        md = FreeSurfaceMeltPool(_const_material(), h, metal, dt=1e-6, T0=25.0, T_max=20000.0)
+        if c < 1.0:
+            md.set_powder(lab, contact=c)
+        res = md.run(laser, path, frozen_flow=True)
+        assert abs(res.energy_balance) < 1e-10
+        T = asnumpy(md.T)
+        rise[c] = (T[3:9, 3:7, 4:9].mean() - 25.0, T[9:15, 3:7, 4:9].mean() - 25.0, T[1:-1, 1:-1, 1:4].mean() - 25.0)
+    (a1, b1, p1), (a2, b2, p2) = rise[1.0], rise[0.01]
+    assert a2 > a1 and p2 < p1                   # the heat stays in A (the plate also takes the beam's edge directly)
+    assert b2 < 0.1 * b1                         # and hardly reaches B (12 K -> 0.6 K)
+    # melting: a hot laser melts the top of A; those cells leave the powder, B's stay
+    md = FreeSurfaceMeltPool(_const_material(), h, metal, dt=1e-6, T0=25.0, T_max=20000.0)
+    md.set_powder(lab, contact=0.01)
+    md.run(Laser(40.0, 1.0, 20e-6, depth=5e-6), path, frozen_flow=True)
+    L, T = asnumpy(md.powder_label), asnumpy(md.T)
+    hot = (T >= md.Ts) & (lab >= 0)
+    assert hot.any() and (L[hot] == -1).all()
+    assert (L[9:15, 3:7, 4:9][T[9:15, 3:7, 4:9] < md.Ts] == 1).all()
+    md.save_state(tmp_path / "ck.npz")
+    md2 = FreeSurfaceMeltPool(_const_material(), h, metal, dt=1e-6, T0=25.0, T_max=20000.0)
+    md2.set_powder(lab, contact=0.01)
+    md2.load_state(tmp_path / "ck.npz")
+    assert (asnumpy(md2.powder_label) == L).all()
+
+
+def test_powder_contact_factor_hits_the_target():
+    """A voxelised powder layer conducts about a third of the solid; contact_factor brings it
+    to the target with the heat step's own face rule."""
+    from tpmsfem.process.powder import contact_factor, effective_conductivity, rain_powder, voxelise
+    dx = 2.5e-6
+    bed = rain_powder((0.0, 150e-6, 0.0, 150e-6), 0.0, 40e-6, seed=3)
+    fill, lab = voxelise(bed, dx, (60, 60, 20), labels=True)
+    assert (lab[fill == 0] == -1).all() and (lab[fill > 0.5] >= 0).all()
+    c, k, k1 = contact_factor(fill, lab, target=0.02, size=40)
+    assert k1 > 0.2
+    assert k == pytest.approx(0.02, rel=0.05)
+    assert 1e-4 < c < 0.1
+    # a solid block conducts 1 whatever the factor (no particles)
+    assert effective_conductivity(np.ones((8, 6, 6)), np.full((8, 6, 6), -1), 0.01) == pytest.approx(1.0, rel=1e-9)
+
+
+def test_cuda_heat_step_with_powder_contacts_matches_array_version():
+    """The CUDA heat step applies the same contact factor as the array version."""
+    if not on_gpu():
+        pytest.skip("the CUDA kernels run on the CuPy backend only")
+    h = 10e-6
+    metal, lab = _two_particles()
+    out = {}
+    for kern in ("array", "cuda"):
+        md = FreeSurfaceMeltPool(_const_material(), h, metal, dt=1e-6, T0=25.0, T_max=20000.0)
+        md.lbm.kernel = kern
+        md.set_powder(lab, contact=0.01)
+        r = md.run(Laser(40.0, 1.0, 20e-6, depth=5e-6), [ScanVector(h * 5.5, h * 5.0, h * 6.5, h * 5.0, 0.2)],
+                   frozen_flow=True)
+        out[kern] = (asnumpy(md.T), asnumpy(md.powder_label), r.absorbed)
+    np.testing.assert_allclose(out["cuda"][0], out["array"][0], rtol=1e-12, atol=1e-9)
+    assert (out["cuda"][1] == out["array"][1]).all()
+    assert out["cuda"][2] == pytest.approx(out["array"][2], rel=1e-12)

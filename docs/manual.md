@@ -995,6 +995,17 @@ print(f"u_max {out.u_max:.2f} m/s, mass error {out.mass_error:.1e}, energy resid
 * **Case B.** `tools/lbm/freesurface_caseB.py`.
 * **Track on powder.** `tools/lbm/freesurface_powder_track.py`.
 * **Animation.** `tools/lbm/freesurface_animation.py`.
+* **Powder contacts.** On a grid, touching particles share at least one whole cell face of
+  solid metal. A voxelised bed therefore conducts a third to a half of the solid; a loose metal
+  powder in argon conducts of order 1–5 %.
+  * Fix: `bed_fill, label = voxelise(bed, dx, shape, labels=True)`, then
+    `fs.set_powder(label, target=0.02)`.
+  * Until a cell reaches the solidus, faces between different particles, or between a particle
+    and dense metal, are scaled by a contact factor.
+  * The factor is chosen so that the bed conducts `target` × the solid, computed with the heat
+    step's own face rule (`powder.contact_factor`; about 0.008 at 2.5 µm).
+  * `keyhole_ti64.py` and `keyhole_overhang.py` do this by default (`--powder-k 0.02`; `0` for
+    the old behaviour; results go to `*_k2*` files).
 * **Status and limits.** See [freesurface_lbm.md](freesurface_lbm.md).
 
 **Keyholes**: the ray-traced laser, bubbles and pores, and the closed-keyhole tools are in

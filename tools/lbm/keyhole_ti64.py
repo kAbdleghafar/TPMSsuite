@@ -126,7 +126,9 @@ def build(args):
     bed = None
     if layer > 0.0:                              # a powder layer on the plate (Ti-6Al-4V, 15-45 um)
         bed = rain_powder((dx, dx + lx, dx, dx + ly), (npl + 1) * dx, layer, seed=args.seed)
-        metal = np.maximum(metal, voxelise(bed, dx, n))
+        bed_fill, bed_label = voxelise(bed, dx, n, labels=True)
+        bed_label[:, :, :npl + 1] = -1           # the plate is dense metal
+        metal = np.maximum(metal, bed_fill)
     d = TM.GAN2021
     dt = args.dt or dx / 250.0
     md = FreeSurfaceMeltPool(TM.material(), dx, metal, dt=dt, viscosity=d["viscosity_Pa_s"], sigma=d["sigma_N_m"],
@@ -141,6 +143,12 @@ def build(args):
     if args.recoil_cap is not None:
         md.recoil_cap = args.recoil_cap
     md.lbm.smagorinsky = args.smagorinsky
+    powder_info = {}
+    if bed is not None and args.powder_k > 0:    # point-like particle contacts (see FreeSurfaceMeltPool.set_powder)
+        c, k, k1 = md.set_powder(bed_label, target=args.powder_k)
+        powder_info = dict(powder_k=args.powder_k, powder_contact=c, powder_k_eff=k, powder_k_uncorrected=k1)
+        print(f"powder contacts: factor {c:.4f}, bed conductivity {k:.3f} of the solid (uncorrected {k1:.3f})",
+              flush=True)
     y = dx + 0.5 * ly
     x0 = dx + args.lead
     extra = {}
@@ -172,7 +180,7 @@ def build(args):
                 measured_eta=meas["eta"] if meas else None, Ke=ke_steady(P, v, r0)[0], dtype=args.dtype, **extra)
     if bed is not None:                          # depths stay measured from the plate surface
         info.update(powder_layer=layer, particles=int(len(bed.radii)), powder_packing=float(bed.packing_density),
-                    seed=args.seed)
+                    seed=args.seed, **powder_info)
     return md, path, Laser(P, 0.0, r0), info
 
 
@@ -198,6 +206,9 @@ def main():
     ap.add_argument("--plate", type=float, default=None)
     ap.add_argument("--powder-layer", type=float, default=0.0, metavar="M",
                     help="a powder layer of this thickness [m] on the plate (0: bare plate)")
+    ap.add_argument("--powder-k", type=float, default=0.02, metavar="FRAC",
+                    help="conductivity of the unmelted powder bed / solid, set through point-like particle "
+                         "contacts (0: every touching face conducts like solid metal, as before)")
     ap.add_argument("--seed", type=int, default=1, help="random seed of the powder layer and of --perturb")
     ap.add_argument("--perturb", type=float, default=0.0, metavar="EPS",
                     help="add random noise of this size to the metal's lattice populations at the start (seeded "
@@ -236,6 +247,8 @@ def main():
            else f"{args.case}_{info['scenario']}_dx{args.dx * 1e6:g}um")
     if args.powder_layer:
         tag += f"_powder{args.powder_layer * 1e6:g}um"
+        if args.powder_k > 0:                    # with point-like contacts (runs before them: no suffix)
+            tag += f"_k{100 * args.powder_k:g}"
     if args.label:
         tag += f"_{args.label}"
     if args.perturb:
