@@ -71,7 +71,7 @@ def test_heat_matches_conduction_model():
     mp = MeltPoolModel(_const_material(), h * 1e3, length=nx * h * 1e3, width=ny * h * 1e3, depth=nz * h * 1e3,
                        symmetric_y=False, T0=25.0, emissivity=0.0, h_conv=0.0, T_max=20000.0)
     r2 = mp.run(Laser(150.0, 0.35, 0.04, depth=0.015), [ScanVector(0.05, 0.0, 0.25, 0.0, 800.0)])
-    T_lbm, T_fd = res.T[1:-1, 1:-1, 1:nz + 1], np.asarray(r2.T)
+    T_lbm, T_fd = res.T[1:-1, 1:-1, 1:nz + 1], asnumpy(r2.T)
     hot = T_fd > 200.0
     # different time steps (1e-6 vs the conduction model's own): agree to a few percent
     assert np.sqrt(np.mean((T_lbm - T_fd)[hot] ** 2)) / np.mean(T_fd[hot] - 25.0) < 0.03
@@ -173,7 +173,7 @@ def test_numba_kernel_matches_array_version(cs):
             s.step()
         out[kern] = s
     a, b = out["array"], out["numba"]
-    assert (np.asarray(a.flag) == np.asarray(b.flag)).all()
+    assert (asnumpy(a.flag) == asnumpy(b.flag)).all()
     np.testing.assert_allclose(b.mass, a.mass, atol=1e-10)
     np.testing.assert_allclose(b.u, a.u, atol=1e-12)
     np.testing.assert_allclose(b.h, a.h, atol=1e-9)

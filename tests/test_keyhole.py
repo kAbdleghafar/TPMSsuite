@@ -347,7 +347,7 @@ def test_float32_checkpoint_restart(tmp_path):
     a.save_state(tmp_path / "ck.npz")
     b = make()
     b.load_state(tmp_path / "ck.npz")
-    assert b.lbm.shifted and np.array_equal(np.asarray(a.lbm.f), np.asarray(b.lbm.f))
+    assert b.lbm.shifted and np.array_equal(asnumpy(a.lbm.f), asnumpy(b.lbm.f))
     # the same checkpoint written the old way (populations stored whole) converts back
     a.lbm.set_shift(False)
     a.save_state(tmp_path / "old.npz")
@@ -355,7 +355,7 @@ def test_float32_checkpoint_restart(tmp_path):
     c.load_state(tmp_path / "old.npz")
     a.lbm.set_shift(True)
     assert c.lbm.shifted
-    assert np.abs(np.asarray(c.lbm.populations()) - np.asarray(b.lbm.populations())).max() < 1e-7
+    assert np.abs(asnumpy(c.lbm.populations()) - asnumpy(b.lbm.populations())).max() < 1e-7
     assert abs(c.lbm.total_mass() - b.lbm.total_mass()) < 1e-5 * b.lbm.total_mass()
 
 
