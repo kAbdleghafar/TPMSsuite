@@ -1,0 +1,10 @@
+T2_dx2.5um_sTx_f32: already finished (/home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T2_dx2.5um_sTx_f32.json); --redo to run it again
+          T2  X-ray    79 um   base    33 um (-58 %)  variant    38 um (-52 %)   absorbed 0.31 -> 0.35   front tan 0.91 -> 1.01
+T4_dx2.5um_sTx_f32: already finished (/home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T4_dx2.5um_sTx_f32.json); --redo to run it again
+          T2  X-ray    79 um   base    33 um (-58 %)  variant    38 um (-52 %)   absorbed 0.31 -> 0.35   front tan 0.91 -> 1.01
+          T4  X-ray   172 um   base   105 um (-39 %)  variant   121 um (-30 %)   absorbed 0.56 -> 0.59   front tan 1.50 -> 1.71
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
+{'path': 'tools/lbm/keyhole_runs/T3_dx3.33um.json', 'case': 'T3', 'scenario': 'track', 'P': 260.174, 'v': 0.6, 'events': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 42, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
+{'path': 'tools/lbm/keyhole_runs/T3_ramp_dx3.33um.json', 'case': 'T3', 'scenario': 'ramp', 'P': 260.174, 'v': 0.6, 'events': [-0.0, -0.0, -0.0, -0.0], 'formed': 5, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
+{'path': 'tools/lbm/keyhole_runs/M200_turn_dx3.33um.json', 'case': 'M200', 'scenario': 'turn', 'P': 200.0, 'v': 1.0, 'events': [-0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 154, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': False, 'dx': 3.33e-06, 'z_surface': 0.00040292999999999997}
+SURFACET_EXIT=0

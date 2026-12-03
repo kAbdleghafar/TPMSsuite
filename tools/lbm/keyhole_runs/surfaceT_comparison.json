@@ -1,0 +1,32 @@
+[
+ {
+  "case": "T2",
+  "base": "T2_dx2.5um_f32.json",
+  "variant": "T2_dx2.5um_sTx_f32.json",
+  "variant_finished": true,
+  "measured_um": 79.4804,
+  "base_depth_um": 33.18665220396513,
+  "base_error_pct": -58.24548919738057,
+  "base_absorbed": 0.3121925173539903,
+  "base_front_tan": 0.9070949462458776,
+  "variant_depth_um": 38.489184093718514,
+  "variant_error_pct": -51.57399296717365,
+  "variant_absorbed": 0.3511668725913754,
+  "variant_front_tan": 1.0053363474382992
+ },
+ {
+  "case": "T4",
+  "base": "T4_dx2.5um_f32.json",
+  "variant": "T4_dx2.5um_sTx_f32.json",
+  "variant_finished": true,
+  "measured_um": 171.72199999999998,
+  "base_depth_um": 105.16391364528536,
+  "base_error_pct": -38.75920753002797,
+  "base_absorbed": 0.5551159234700266,
+  "base_front_tan": 1.4996860280891984,
+  "variant_depth_um": 120.64517315179505,
+  "variant_error_pct": -29.743904012418287,
+  "variant_absorbed": 0.5902500436307851,
+  "variant_front_tan": 1.708895851315728
+ }
+]
