@@ -1,0 +1,349 @@
+"""Keyhole v1.1 diagnosis, step 2d: the front-wall drilling check.
+
+The validation keyholes (docs/keyhole.md) absorb at least the measured power yet drill 19-58 %
+too shallow, their front walls are flatter than the X-ray fits, and the deficit grows with the
+scan speed. That is what a wall that drills too slowly for the intensity it absorbs would do.
+This check asks how fast the solver's melt surface drills under a known absorbed intensity, and
+whether the melt leaves at the speed its own recoil pressure sets.
+
+A stationary top-hat beam of radius a, absorbed entirely in the top metal of each column (the
+solver's column deposit, no rays, no reflections), drills a Ti-6Al-4V plate. The physics is that
+of keyhole_ti64.py: flow, Marangoni, recoil, evaporation, radiation, the sub-grid viscosity, and
+the surface temperature (default "extrapolated", the v1.1 candidate). Logged every half
+microsecond:
+  depth   deepest point within a of the axis, below the original surface (keyhole_metrics)
+  T_s     extrapolated surface temperature of the interface cells within a / 2 of the axis
+          (median); T_cell their cell temperature
+  p_r     recoil pressure at T_s (0.54 p_sat, as the solver applies it)
+  u_B     Bernoulli speed of that pressure, sqrt(2 p_r / rho)
+  u_melt  molten cells within 2 a of the axis, from a below the bottom to a above the original
+          surface: fastest, and 95th percentile of the speed
+  evap    energy carried off by evaporation and radiation, as a fraction of the absorbed energy
+
+Summary over the drilling window (depth from 0.5 a to 2 a, or what is reached):
+  v_d     drilling speed, a straight-line fit of depth(t)
+  v_ref_Ts    a Semak-Matsunawa type estimate at the solver's own T_s (median over the window):
+              the melt at the bottom is pushed out through the rim of the cylinder of radius a
+              at u_B, in a layer as thick as the steady thermal layer above the melting point,
+              h = (alpha / v) ln((T_s - T0) / (T_m - T0)). Mass: v pi a^2 = 2 pi a h u_B, so
+              v_ej = sqrt(2 alpha u_B ln(...) / a), plus the evaporative recession j_v / rho.
+              v_d / v_ref_Ts < 1: the solver moves less melt than its own recoil would push out.
+  v_ref, T_ref    the same model closed by the energy balance at the bottom,
+              I = (v_ej + v_ev) (e(T_s) - e(T0)) + q_evap(T_s): an independent estimate of the
+              drilling speed and the surface temperature for intensity I.
+The model ignores viscous losses, the melt's inertia, lateral conduction and surface tension
+(the capillary pressure 2 sigma / a, reported with p_r, opposes the recoil): a yardstick, not an
+exact solution. The grid series (the same run at several cell sizes) is the other test.
+
+    python tools/lbm/keyhole_drill_check.py reference                          # the model alone
+    python tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9          # one run (CPU: ~30 min)
+    python tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9 --surface-T cell
+    python tools/lbm/keyhole_drill_check.py table                              # all runs in --out
+Results: tools/lbm/keyhole_runs/drill/drill_I<GW>_dx<um>um[_cell][_h2][_f32].json and
+drill_summary.json.
+"""
+import argparse
+import glob
+import json
+import math
+import os
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "benchmarks", "literature"))
+import ti64_material as TM  # noqa: E402
+
+from tpmsfem.backend import asnumpy  # noqa: E402
+from tpmsfem.process import Laser, ScanVector  # noqa: E402
+from tpmsfem.process.freesurface import INTERFACE, LIQUID, FreeSurfaceMeltPool  # noqa: E402
+from tpmsfem.process.keyhole import keyhole_metrics  # noqa: E402
+
+D = TM.GAN2021
+RHO = D["rho_liquid"]
+ALPHA = 33.4 / (RHO * 830.0)                       # liquid Ti-6Al-4V [m^2/s]
+K0 = 273.15
+T_MELT = D["T_liquidus_K"] - K0                    # degC
+OUT = os.path.join(HERE, "keyhole_runs", "drill")
+
+
+class Done(Exception):
+    pass
+
+
+class TopHatPool(FreeSurfaceMeltPool):
+    """The production melt pool with a top-hat beam: intensity power / (pi a^2) inside radius
+    a (columns cut by the rim take their area share, from 8 x 8 sub-samples), deposited by the
+    solver's own column rule (Beer-Lambert over the metal of each column)."""
+
+    def _laser_source(self, x_l, y_l, power, absorptivity, radius, depth):
+        xp, dx = self.xp, self.dx
+        key = (x_l, y_l, radius)
+        if getattr(self, "_tophat_key", None) != key:
+            s = (np.arange(8) + 0.5) / 8 - 0.5
+            X = asnumpy(self.x)[:, None, None, None] + dx * s[None, None, :, None]
+            Y = asnumpy(self.y)[None, :, None, None] + dx * s[None, None, None, :]
+            frac = (((X - x_l) ** 2 + (Y - y_l) ** 2) < radius ** 2).mean(axis=(2, 3))
+            self._tophat = xp.asarray(frac / (frac.sum() * dx * dx), dtype=self.dtype)
+            self._tophat_key = key
+        qs = absorptivity * power * self._tophat
+        eps = xp.where(self.metal(), self.lbm.fill, 0.0)
+        d = depth if depth > 0 else 0.25 * dx
+        below_top = xp.cumsum(eps[:, :, ::-1], axis=2)[:, :, ::-1] * dx
+        above = below_top - eps * dx
+        wz = (xp.exp(-above / d) - xp.exp(-below_top / d)) / dx
+        norm = wz.sum(axis=2, keepdims=True) * dx
+        wz = xp.where(norm > 0, wz / xp.maximum(norm, 1e-30), 0.0)
+        return qs[:, :, None] * wz
+
+
+def tophat_area(shape, dx, xc, yc, a):
+    """Discrete area [m^2] the top-hat covers (the beam power is I times this)."""
+    s = (np.arange(8) + 0.5) / 8 - 0.5
+    x = (np.arange(shape[0]) + 0.5) * dx
+    y = (np.arange(shape[1]) + 0.5) * dx
+    X = x[:, None, None, None] + dx * s[None, None, :, None]
+    Y = y[None, :, None, None] + dx * s[None, None, None, :]
+    return float((((X - xc) ** 2 + (Y - yc) ** 2) < a ** 2).mean(axis=(2, 3)).sum()) * dx * dx
+
+
+def recoil(Ts, factor=0.54):
+    ev = TM.evaporation()
+    Tk = max(Ts + K0, 300.0)
+    return factor * ev.p0 * math.exp(min(ev.L_v * ev.M / 8.314462618 * (1.0 / (ev.T_boil + K0) - 1.0 / Tk), 50.0))
+
+
+def q_evap(Ts):
+    """Evaporative heat flux [W/m^2] of the solver's model at T_s [degC]."""
+    return float(TM.evaporation().flux(np.asarray(Ts, float))) * 1e3
+
+
+def reference(Ts, a, e_of_T, T0=25.0):
+    """Semak-Matsunawa type drilling speed at surface temperature Ts [degC] (see the module
+    docstring): (v_ej + v_ev, v_ej, v_ev, u_B, absorbed intensity this balance needs)."""
+    if Ts <= T_MELT + 1.0:
+        return 0.0, 0.0, 0.0, 0.0, 0.0
+    uB = math.sqrt(2.0 * recoil(Ts) / RHO)
+    v_ej = math.sqrt(2.0 * ALPHA * uB * math.log((Ts - T0) / (T_MELT - T0)) / a)
+    qv = q_evap(Ts)
+    v_ev = qv / (TM.evaporation().L_v * RHO)
+    v = v_ej + v_ev
+    return v, v_ej, v_ev, uB, v * (e_of_T(Ts) - e_of_T(T0)) + qv
+
+
+def solve_reference(I, a, e_of_T):
+    """T_s [degC] where the model's energy balance takes intensity I, and its drilling speed."""
+    lo, hi = T_MELT + 1.0, 8000.0
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        if reference(mid, a, e_of_T)[4] < I:
+            lo = mid
+        else:
+            hi = mid
+    T = 0.5 * (lo + hi)
+    return T, reference(T, a, e_of_T)
+
+
+def build(args):
+    dx = args.dx
+    a = args.radius
+    half = args.margin + a
+    nxy = 2 * int(round(half / dx)) + 2
+    nmet = int(round(args.metal / dx))
+    ngas = int(round(args.gas / dx))
+    shape = (nxy, nxy, nmet + ngas + 2)
+    metal = np.zeros(shape, bool)
+    metal[1:-1, 1:-1, 1:1 + nmet] = True
+    dt = args.dt or dx / 250.0
+    md = TopHatPool(TM.material(), dx, metal, dt=dt, viscosity=D["viscosity_Pa_s"], sigma=D["sigma_N_m"],
+                    mushy_C=1e9, T0=25.0, T_max=9000.0, dsigma_dT=D["dsigma_dT"], evaporation=TM.evaporation(),
+                    recoil_factor=0.54, emissivity=D["emissivity"], energy_transport="lbm",
+                    dtype=np.dtype(args.dtype).type)
+    md.lbm.smagorinsky = args.smagorinsky
+    md.surface_T = args.surface_T
+    md.lbm.h_order = args.h_order
+    z_surf = (1 + nmet) * dx
+    xc = yc = 0.5 * nxy * dx
+    return md, shape, z_surf, xc, yc
+
+
+def tag_of(args):
+    t = f"drill_I{args.I / 1e9:g}_dx{args.dx * 1e6:g}um"
+    if args.radius != 30e-6:
+        t += f"_a{args.radius * 1e6:g}"
+    if args.surface_T == "cell":
+        t += "_cell"
+    if args.h_order == 2:
+        t += "_h2"
+    if args.dtype == "float32":
+        t += "_f32"
+    return t
+
+
+def run(args):
+    md, shape, z_surf, xc, yc = build(args)
+    xp, dx, dt, a = md.xp, md.dx, md.dt, args.radius
+    area = tophat_area(shape, dx, xc, yc, a)
+    P = args.I * area                              # W absorbed: intensity exactly I inside a
+    every = max(1, int(round(args.log_every / dt)))
+    X, Y, Z = np.meshgrid(*[(np.arange(n) + 0.5) * dx for n in shape], indexing="ij")
+    R = np.sqrt((X - xc) ** 2 + (Y - yc) ** 2)
+    axis = xp.asarray(R < 0.5 * a)
+    near = R < 2.0 * a
+    Zd = xp.asarray(Z)
+    log = []
+    m0 = md.lbm.total_mass()
+    t_wall = time.time()
+    tag = tag_of(args)
+    print(f"{tag}: {shape} cells ({np.prod(shape) / 1e6:.2f} M), dt {dt * 1e9:.3g} ns, a {a * 1e6:g} um, "
+          f"P_abs {P:.2f} W, surface_T {args.surface_T}, h_order {args.h_order}", flush=True)
+
+    def record(m, t, x_l, y_l):
+        km = keyhole_metrics(m, xc, yc, a, z_surf, window=1.0)
+        depth = km["depth"]
+        n, _ = m.lbm.normal_curvature(1)
+        Ts_f = m._surface_temperature(n)
+        itf = (m.lbm.flag == INTERFACE) & axis
+        Ts = asnumpy(Ts_f[itf])
+        Tc = asnumpy(m.T[itf])
+        Ts_med = float(np.median(Ts)) if Ts.size else float("nan")
+        Tc_med = float(np.median(Tc)) if Tc.size else float("nan")
+        fl = m.lbm.flag
+        molten = ((fl == LIQUID) | (fl == INTERFACE)) & (m.T > T_MELT)
+        zlo, zhi = z_surf - depth - a, z_surf + a
+        box = molten & xp.asarray(near) & (Zd > zlo) & (Zd < zhi)
+        sp = asnumpy(xp.sqrt((m.lbm.u ** 2).sum(axis=0))[box]) * dx / dt
+        absorbed = m._acc.get("absorbed", 0.0)
+        p_r = recoil(Ts_med) if np.isfinite(Ts_med) else float("nan")
+        rec = dict(t=t, depth=depth, Ts=Ts_med, T_cell=Tc_med, T_s_max=float(Ts.max()) if Ts.size else float("nan"),
+                   p_r=p_r, u_B=math.sqrt(2.0 * p_r / RHO) if np.isfinite(p_r) else float("nan"),
+                   u_melt_max=float(sp.max()) if sp.size else 0.0,
+                   u_melt_p95=float(np.quantile(sp, 0.95)) if sp.size else 0.0,
+                   absorbed_J=absorbed, lost_J=m.lost, evap_fraction=m.lost / absorbed if absorbed > 0 else 0.0,
+                   limited=int(m.lbm.limited), recoil_clipped=int(m.recoil_clipped))
+        log.append(rec)
+        if len(log) % 10 == 0:
+            print(f"t {t * 1e6:6.1f} us  depth {depth * 1e6:6.1f} um  T_s {Ts_med:6.0f} C (cell {Tc_med:6.0f})  "
+                  f"p_r {p_r / 1e5:5.2f} bar  u_B {rec['u_B']:5.1f}  u_melt {rec['u_melt_p95']:5.1f} / "
+                  f"{rec['u_melt_max']:5.1f} m/s  evap {rec['evap_fraction']:.2f}  ({time.time() - t_wall:.0f} s)",
+                  flush=True)
+        if depth >= args.stop_depth:
+            raise Done
+
+    laser = Laser(P, 1.0, a, profile="tophat", depth=0.0)
+    path = [ScanVector(xc, yc, xc + 1e-12, yc, 1e-12 / args.t_end)]
+    finished = "t_end"
+    try:
+        md.run(laser, path, callback=record, callback_every=every)
+    except Done:
+        finished = "stop_depth"
+    info = dict(tag=tag, I=args.I, dx=dx, dt=dt, radius=a, P_abs=P, shape=list(shape), z_surface=z_surf,
+                surface_T=args.surface_T, h_order=args.h_order, dtype=args.dtype, smagorinsky=args.smagorinsky,
+                stop_depth=args.stop_depth, t_end=args.t_end, ended=finished, seconds=time.time() - t_wall,
+                mass_error=(md.lbm.total_mass() - m0) / m0,
+                energy_residual=md.lbm.h_residual * dx ** 3 / max(md._acc.get("absorbed", 0.0), 1e-30),
+                log=log)
+    info["summary"] = summarise(info)
+    os.makedirs(args.out, exist_ok=True)
+    path = os.path.join(args.out, tag + ".json")
+    with open(path, "w") as fh:
+        json.dump(info, fh, indent=1)
+    print(json.dumps(info["summary"], indent=1))
+    print(f"wrote {path}")
+
+
+def e_table():
+    th = TM.thermal_properties()
+    md = FreeSurfaceMeltPool(TM.material(), 1e-5, np.ones((3, 3, 3), bool), dt=1e-8, T0=25.0, T_max=9000.0)
+    tt, HH = asnumpy(md._tt), asnumpy(md._HH)
+    del th
+    return lambda T: float(np.interp(T, tt, HH))
+
+
+def summarise(info, e_of_T=None):
+    e_of_T = e_of_T or e_table()
+    a = info["radius"]
+    log = info["log"]
+    t = np.array([r["t"] for r in log])
+    d = np.array([r["depth"] for r in log])
+    lo, hi = 0.5 * a, 2.0 * a
+    w = (d >= lo) & (d <= hi)
+    if w.sum() < 5:                       # not deep enough: the last half of the run
+        w = t >= 0.5 * t.max()
+    v_d = float(np.polyfit(t[w], d[w], 1)[0]) if w.sum() >= 3 else float("nan")
+    g = lambda k: np.array([r[k] for r in log], float)[w]          # noqa: E731
+    Ts = float(np.nanmedian(g("Ts")))
+    v_ts, v_ej, v_ev, uB, I_need = reference(Ts, a, e_of_T)
+    T_ref, (v_ref, *_rest) = solve_reference(info["I"], a, e_of_T)
+    return dict(I_GW=info["I"] / 1e9, dx_um=info["dx"] * 1e6, radius_um=a * 1e6, surface_T=info["surface_T"],
+                h_order=info["h_order"], window_um=[float(d[w].min() * 1e6), float(d[w].max() * 1e6)],
+                window_us=[float(t[w].min() * 1e6), float(t[w].max() * 1e6)], v_d=v_d, T_s=Ts,
+                T_cell=float(np.nanmedian(g("T_cell"))), p_r_bar=recoil(Ts) / 1e5, u_B=uB,
+                u_melt_p95=float(np.median(g("u_melt_p95"))), u_melt_max=float(np.median(g("u_melt_max"))),
+                u_melt_over_u_B=float(np.median(g("u_melt_p95"))) / uB if uB > 0 else float("nan"),
+                v_ref_Ts=v_ts, v_ref_Ts_ejection=v_ej, v_ref_Ts_evaporation=v_ev, v_d_over_v_ref_Ts=v_d / v_ts if v_ts else float("nan"),
+                I_needed_by_model_at_T_s_GW=I_need / 1e9, v_ref=v_ref, T_ref=T_ref,
+                capillary_bar=2.0 * D["sigma_N_m"] / a / 1e5,
+                evap_fraction=float(log[-1]["evap_fraction"]), limited=int(log[-1]["limited"]),
+                recoil_clipped=int(log[-1]["recoil_clipped"]), mass_error=info["mass_error"],
+                energy_residual=info["energy_residual"], ended=info["ended"], seconds=info["seconds"])
+
+
+def table(out):
+    rows = []
+    e_of_T = e_table()
+    for p in sorted(glob.glob(os.path.join(out, "drill_*.json"))):
+        if p.endswith("drill_summary.json"):
+            continue
+        info = json.load(open(p))
+        s = summarise(info, e_of_T)
+        s["file"] = os.path.basename(p)
+        rows.append(s)
+    rows.sort(key=lambda r: (r["I_GW"], r["surface_T"], r["h_order"], -r["dx_um"]))
+    print(f"{'run':34s} {'v_d':>6s} {'v_ref(Ts)':>9s} {'ratio':>6s} {'v_ref':>6s} {'T_s':>6s} {'T_ref':>6s} "
+          f"{'T_cell':>6s} {'p_r':>6s} {'u_B':>5s} {'u_melt':>6s} {'evap':>5s}")
+    for r in rows:
+        print(f"{r['file'][:-5]:34s} {r['v_d']:6.2f} {r['v_ref_Ts']:9.2f} {r['v_d_over_v_ref_Ts']:6.2f} {r['v_ref']:6.2f} "
+              f"{r['T_s']:6.0f} {r['T_ref']:6.0f} {r['T_cell']:6.0f} {r['p_r_bar']:6.2f} {r['u_B']:5.1f} "
+              f"{r['u_melt_p95']:6.1f} {r['evap_fraction']:5.2f}")
+    with open(os.path.join(out, "drill_summary.json"), "w") as fh:
+        json.dump(rows, fh, indent=1)
+    return rows
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("what", choices=["run", "table", "reference"])
+    ap.add_argument("--dx", type=float, default=2.5e-6)
+    ap.add_argument("--dt", type=float, default=None)
+    ap.add_argument("--I", type=float, default=10e9, help="absorbed intensity inside the top-hat [W/m^2]")
+    ap.add_argument("--radius", type=float, default=30e-6, help="top-hat radius a [m]")
+    ap.add_argument("--margin", type=float, default=35e-6, help="metal beyond the beam on each side [m]")
+    ap.add_argument("--metal", type=float, default=110e-6, help="plate thickness [m]")
+    ap.add_argument("--gas", type=float, default=30e-6, help="gas above the plate [m]")
+    ap.add_argument("--t-end", type=float, default=80e-6)
+    ap.add_argument("--stop-depth", type=float, default=60e-6, help="stop once the hole is this deep [m]")
+    ap.add_argument("--log-every", type=float, default=0.5e-6)
+    ap.add_argument("--surface-T", default="extrapolated", choices=["cell", "extrapolated"])
+    ap.add_argument("--h-order", type=int, default=1, choices=[1, 2])
+    ap.add_argument("--smagorinsky", type=float, default=0.15)
+    ap.add_argument("--dtype", default="float64", choices=["float64", "float32"])
+    ap.add_argument("--out", default=OUT)
+    args = ap.parse_args()
+    if args.what == "run":
+        run(args)
+    elif args.what == "table":
+        table(args.out)
+    else:                                  # the model alone, for the intensities of the runs
+        e_of_T = e_table()
+        for I in (10e9, 20e9, 40e9):
+            T, (v, v_ej, v_ev, uB, _) = solve_reference(I, args.radius, e_of_T)
+            print(f"I {I / 1e9:4.0f} GW/m^2, a {args.radius * 1e6:g} um: T_s {T:6.0f} C  p_r {recoil(T) / 1e5:6.2f} bar  "
+                  f"u_B {uB:5.1f} m/s  v {v:5.2f} m/s (ejection {v_ej:.2f}, evaporation {v_ev:.3f})  "
+                  f"evaporation {q_evap(T) / I:.2f} of I; capillary 2 sigma / a {2 * D['sigma_N_m'] / args.radius / 1e5:.2f} bar")
+
+
+if __name__ == "__main__":
+    main()

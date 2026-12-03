@@ -19,6 +19,7 @@
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh order2     # v1.1 diagnosis 2b: T2, T4 (~6-8 h)
 #   SURFACE_T=extrapolated WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh order2   # 2a and 2b together
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid       # v1.1 grid check: T2 at 1.67 um (~5-6 h)
+#   bash tools/lbm/run_closed_keyhole_gpu.sh drill               # v1.1 drilling check, finer cells (< 1 h)
 #
 # 3-D snapshots for ParaView movies: every SNAP us (default 10; about 2-3 GB per turn run, 0.2 GB
 # per overhang run) in keyhole_runs/<tag>_snap/. Then:
@@ -49,6 +50,10 @@
 #   grid     v1.1 grid check: T2 (GRID_CASES to change) at 1.67 um (GRID_DX), float32, in the
 #            validation box, surface temperature as SURFACE_T (default extrapolated); compared with
 #            the same case at 2.5 um in keyhole_runs/grid_comparison.json. About 25 M cells for T2
+#   drill    v1.1 front-wall drilling check (keyhole_drill_check.py): a stationary top-hat beam,
+#            20 GW/m^2 absorbed (DRILL_I), drills a plate at 2.5, 1.67, 1.25 and 0.833 um (DRILL_DX),
+#            float64 unless DTYPE is given; results and drill_summary.json in keyhole_runs/drill_gpu/
+#            (the CPU runs are in keyhole_runs/drill/)
 #   precision  timing breakdown (300 steps of M200, float64 and float32), then T3 abrupt and
 #            ramped in float32, compared with the float64 runs (compare_precision.py): PASS means
 #            the remaining runs can use DTYPE=float32 (float32 results go to *_f32* files)
@@ -162,6 +167,16 @@ for g in "${SETS[@]}"; do
           || echo "grid: $c failed (exit $?)"
         PAIRS+=("tools/lbm/keyhole_runs/${c}_dx2.5um${vt}${sfx}.json" "tools/lbm/keyhole_runs/${c}_dx${um}um${vt}${sfx}.json")
         "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/grid_comparison.json "${PAIRS[@]}" || true
+      done
+      ;;
+    drill)
+      DOUT=tools/lbm/keyhole_runs/drill_gpu
+      for I in ${DRILL_I:-20e9}; do
+        for d in ${DRILL_DX:-2.5e-6 1.67e-6 1.25e-6 0.833e-6}; do
+          "$PY" tools/lbm/keyhole_drill_check.py run --dx "$d" --I "$I" --dtype "${USER_DTYPE:-float64}" --out "$DOUT" \
+            || echo "drill: dx $d, I $I failed (exit $?)"
+          "$PY" tools/lbm/keyhole_drill_check.py table --out "$DOUT" || true
+        done
       done
       ;;
     precision)
