@@ -10,7 +10,11 @@ keyhole depths and applied to IN625 and the CoCrFeMnNi gyroid.
    * route "predictive": the absorptivity from Eq. 6 with the flat-melt absorptivity eta_m of
      their Supplementary Table 1, i.e. the chain used for a new alloy (P, v, r0 -> eta -> Ke -> e);
    * leave-one-material-out: e* = a (Ke - b) fitted to Al6061 + SS316 only, tested on Ti-6Al-4V;
-   * the IN625 AM-Bench 2018 tracks (conduction pools, D/W = 0.28-0.29) as a regime check.
+   * the IN625 AM-Bench 2018 tracks (conduction pools, D/W = 0.28-0.29) as a regime check;
+   * sensitivity to eta_m: the predictive route rescored with eta_m scaled by 0.5-2 for each alloy,
+     the ratio of the Eq. 6 absorptivity to the measured one, and (diagnosis only, fitted to the
+     test tracks themselves) the eta_m that zeroes the mean depth error. It shows why Al6061
+     (eta_m 0.01, one significant figure) misses while the depth law itself holds for it.
 2. IN625 maps. Locatelli et al. (2026) machine (30 um layers, 50 um hatch, 80 C plate): reported
    keyhole pores at 250-300 W / 0.5 m/s and dense parts at 150-300 W / 1.0-1.5 m/s. The spot
    radius is not reported; it is scanned (20-60 um) for the radius that reproduces the report
@@ -77,6 +81,60 @@ def metrics(meas, pred, r0):
                 r2_aspect=float(1.0 - np.sum(res ** 2) / np.sum((meas - meas.mean()) ** 2)))
 
 
+ETA_M_SCALES = (0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0)
+
+
+def predictive_depths(rows, eta_m):
+    """Depths [um] on the predictive route (P, v, r0 -> Eq. 6 eta -> Ke -> e) for one eta_m."""
+    out = []
+    for r in rows:
+        args = dict(rho=r["rho_kg_m3"], cp=r["cp_J_kgK"], T_l=r["Tl_minus_T0_K"], T0=0.0)
+        eta = DF.keyhole_absorptivity(r["P_W"], r["v_m_s"], r["r0_m"], eta_m, **args)
+        ke = DF.keyhole_number(r["P_W"], r["v_m_s"], eta, r["r0_m"], alpha=r["alpha_m2_s"], **args)
+        out.append(1e6 * r["r0_m"] * float(DF.keyhole_aspect_ratio(ke)))
+    return np.array(out)
+
+
+def eta_m_sensitivity(d):
+    """Per alloy: depth error against eta_m scaled around the listed value, the Eq. 6 / measured
+    absorptivity ratio, and the eta_m that makes the mean depth error zero. The last is fitted to
+    the same tracks it is scored on, so it is a diagnosis, not a validation."""
+    out = {}
+    for m, props in d["table_S1"].items():
+        rows = [r for r in d["rows"] if r["material"] == m]
+        if not rows:
+            continue
+        meas = np.array([1e6 * r["e_m"] for r in rows])
+        em0 = props["eta_min"]
+
+        def score(em, rows=rows, meas=meas):
+            res = predictive_depths(rows, em) - meas
+            return float(res.mean()), float(np.sqrt(np.mean(res ** 2)))
+
+        scan = []
+        for f in ETA_M_SCALES:
+            bias, rmse = score(f * em0)
+            scan.append(dict(scale=f, eta_m=f * em0, bias_um=bias, rmse_um=rmse))
+        ratio = []
+        for r in rows:
+            args = dict(rho=r["rho_kg_m3"], cp=r["cp_J_kgK"], T_l=r["Tl_minus_T0_K"], T0=0.0)
+            ratio.append(float(DF.keyhole_absorptivity(r["P_W"], r["v_m_s"], r["r0_m"], em0, **args)) / r["eta"])
+        lo, hi = 0.25 * em0, 4.0 * em0                          # bias rises with eta_m: bisect
+        if score(lo)[0] < 0 < score(hi)[0]:
+            for _ in range(60):
+                mid = 0.5 * (lo + hi)
+                lo, hi = (mid, hi) if score(mid)[0] < 0 else (lo, mid)
+            em_fit = 0.5 * (lo + hi)
+            fit = dict(eta_m=em_fit, rmse_um=score(em_fit)[1])
+        else:
+            fit = None
+        b_lo, b_hi = score(0.9 * em0)[0], score(1.1 * em0)[0]
+        out[m] = dict(eta_m=em0, n=len(rows), scan=scan, eta_ratio_min=float(min(ratio)), eta_ratio_max=float(max(ratio)),
+                      eta_ratio_mean=float(np.mean(ratio)), bias_shift_per_10pct_um=0.5 * (b_hi - b_lo),
+                      zero_bias_fit=fit)
+    return out
+
+
 def validate():
     d = json.load(open(DATA))
     rows, props = d["rows"], d["table_S1"]
@@ -133,6 +191,7 @@ def validate():
                       regime={str(e): str(st[e]["regime"]) for e in ETA_M},
                       keyhole_depth_um={str(e): float(1e6 * st[e]["depth"]) for e in ETA_M})
     out["ambench2018_in625"] = amb
+    out["eta_m_sensitivity"] = eta_m_sensitivity(d)
     return out
 
 
@@ -189,6 +248,13 @@ def run():
     for k, f in v["fits"].items():
         print(" fit", k, {kk: round(vv, 3) for kk, vv in f.items()})
     print(" transition rows", v["transition_rows"], "keyhole rows", v["keyhole_rows"], "front", v["front_angle_fit"])
+    for m, d in v["eta_m_sensitivity"].items():
+        f = d["zero_bias_fit"]
+        print(f" eta_m sensitivity {m:9s} (eta_m {d['eta_m']}): +-10 % eta_m moves the mean depth error by "
+              f"+-{d['bias_shift_per_10pct_um']:.0f} um; Eq. 6 / measured absorptivity {d['eta_ratio_min']:.2f}-"
+              f"{d['eta_ratio_max']:.2f} (mean {d['eta_ratio_mean']:.2f}); zero-bias eta_m "
+              + (f"{f['eta_m']:.4f} (RMSE {f['rmse_um']:.0f} um; fitted to the test tracks, diagnosis only)" if f else "n/a"))
+        print("   " + ", ".join(f"x{s['scale']}: {s['bias_um']:+.0f}/{s['rmse_um']:.0f} um" for s in d["scan"]))
     for k, a in v["ambench2018_in625"].items():
         print(f" AM-Bench {k}: Ke {a['Ke']}, regime {a['regime']}, D/W {a['D_over_W']:.2f}")
     for e, d in out["locatelli"].items():

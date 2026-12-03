@@ -82,8 +82,13 @@ synchrotron X-ray imaging of bare plates under argon (APS 32-ID-B):
 * **The absorptivity column is Eq. 6 with a slightly different η_m.** It is reproduced exactly
   with η_m = 0.242 (Ti-6Al-4V), 0.256 (SS316) and 0.0075 (Al6061), floored at the table values.
   * Using the table values instead costs nothing for Ti-6Al-4V and SS316.
-  * For Al6061 it overestimates the depth by 80 µm. With η_m near 0.01, a 33 % change moves η
-    and Ke steeply.
+  * For Al6061 it overestimates the depth by 80 µm. The table gives η_m = 0.01 to one significant
+    figure, and the depth is steeply sensitive to it: ±10 % in η_m moves the mean depth error by
+    ±24 µm (Ti-6Al-4V ±7 µm, SS316 ±8 µm). With 0.01, Eq. 6 gives an absorptivity 22–30 % above
+    the data set's on every Al6061 track.
+  * The η_m that zeroes the Al6061 mean error is 0.0069 (RMSE 19 µm), close to the 0.0075 that
+    reproduces the absorptivity column. It is fitted to the test tracks, so it is a diagnosis,
+    not a validation (`keyhole_maps.py`, `eta_m_sensitivity`).
   * Our alloys have η_m near the steels, so they are in the well-behaved range.
 * **Front-wall angle, for stage 2.** tan θ = 0.77 e* + 0.49 (r = 0.988, n = 87). A flow
   solver with ray tracing has to reproduce this wall angle, not only the depth.

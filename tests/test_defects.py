@@ -102,3 +102,27 @@ def test_keyhole_power_inverts_ke():
     P_slow = keyhole_power(float(st["Ke"]), 0.25, 25e-6, **kw)
     assert P_slow < 200.0 * np.sqrt(0.25) * 1.05
     assert float(keyhole_state(P_slow, 0.25, 25e-6, **kw)["Ke"]) == pytest.approx(float(st["Ke"]), rel=1e-9)
+
+
+def test_al6061_miss_is_the_flat_melt_absorptivity():
+    """Gan et al. data: on the predictive route Al6061 misses because its depth is far more
+    sensitive to eta_m (listed as 0.01) than Ti-6Al-4V's or SS316's, while the law holds for it."""
+    import importlib.util
+    import json
+    import os
+    import sys
+    here = os.path.join(os.path.dirname(__file__), "..", "benchmarks", "literature")
+    sys.path.insert(0, here)
+    try:
+        spec = importlib.util.spec_from_file_location("keyhole_maps", os.path.join(here, "keyhole_maps.py"))
+        km = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(km)
+        s = km.eta_m_sensitivity(json.load(open(km.DATA)))
+    finally:
+        sys.path.remove(here)
+    al, ti, ss = s["Al6061"], s["Ti-6Al-4V"], s["SS316"]
+    assert al["bias_shift_per_10pct_um"] > 20
+    assert max(ti["bias_shift_per_10pct_um"], ss["bias_shift_per_10pct_um"]) < 10
+    assert 1.2 < al["eta_ratio_min"] and al["eta_ratio_max"] < 1.35        # Eq. 6 absorptivity 22-30 % high
+    assert ti["eta_ratio_mean"] < 1.05
+    assert al["zero_bias_fit"]["rmse_um"] < 25                             # the law itself fits Al6061

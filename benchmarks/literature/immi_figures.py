@@ -64,8 +64,8 @@ def pct(x):
 def save(fig, name):
     os.makedirs(OUT, exist_ok=True)
     base = os.path.join(OUT, name)
-    fig.savefig(base + ".pdf")
-    fig.savefig(base + ".eps")
+    fig.savefig(base + ".pdf", metadata={"CreationDate": None})          # no date stamp: reruns give identical files
+    fig.savefig(base + ".eps", metadata={"CreationDate": None})
     import io
 
     from PIL import Image
