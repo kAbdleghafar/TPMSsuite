@@ -477,3 +477,50 @@ def test_validation_pass_rule():
     part = {c: e for c, e in flat.items() if c in ("T3", "T6", "T5")}
     assert kf.verdict(runs(part))["verdict"] == "INCOMPLETE"
     assert kf.verdict(runs(flat, finished=False))["verdict"] == "INCOMPLETE"
+
+
+def test_resumed_run_keeps_its_energy_balance(tmp_path):
+    """A run stopped after a checkpoint and resumed reports the balances of the whole run:
+    the same absorbed energy, energy balance, mass error and peak temperature as a run
+    that was never stopped (before: they restarted from zero, and a resume during cooling
+    divided by zero absorbed energy)."""
+    import tpmsfem as tf
+    from tpmsfem.fem.materials import ThermalProperties
+    from tpmsfem.process import Laser, ScanVector
+    from tpmsfem.process.freesurface import FreeSurfaceMeltPool
+
+    th = ThermalProperties.from_si([0.0, 20000.0], [30.0, 30.0], [800.0, 800.0], 4000.0, 2.9e5, 1600.0, 1660.0)
+    mat = tf.Material("const", 110_000.0, 0.3, thermal=th)
+    h = 5e-6
+
+    def make():
+        metal = np.zeros((18, 12, 18), bool)
+        metal[1:-1, 1:-1, 1:10] = True
+        return FreeSurfaceMeltPool(mat, h, metal, dt=h / 250, viscosity=3e-3, sigma=1.6, T0=25.0)
+
+    path = [ScanVector(h + 20e-6, 6 * h, h + 50e-6, 6 * h, 2.0)]
+    laser = Laser(150.0, 0.3, 15e-6)
+    full = make().run(laser, path, t_extra=10e-6)
+
+    class Stop(Exception):
+        pass
+
+    ck = tmp_path / "ck.npz"
+
+    def stop_in_cooling(md, t, xl, yl):
+        if xl is None:                      # laser off: the worst case, nothing absorbed after
+            md.save_state(ck)
+            raise Stop
+
+    try:
+        make().run(laser, path, t_extra=10e-6, callback=stop_in_cooling, callback_every=5)
+    except Stop:
+        pass
+    b = make()
+    b.load_state(ck)
+    rest = b.run(laser, path, t_extra=10e-6)
+    assert rest.absorbed == pytest.approx(full.absorbed, rel=1e-9) and full.absorbed > 0
+    assert rest.steps == full.steps
+    assert rest.energy_balance == pytest.approx(full.energy_balance, abs=1e-9)
+    assert rest.mass_error == pytest.approx(full.mass_error, abs=1e-9)
+    assert np.array_equal(rest.T_peak, full.T_peak)

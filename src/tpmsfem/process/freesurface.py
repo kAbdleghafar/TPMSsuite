@@ -1288,6 +1288,9 @@ class FreeSurfaceMeltPool:
             arr.update(powder_label=asnumpy(self.powder_label))
         meta = dict(t=self.t, lost=self.lost, lbm_steps=self.lbm.steps, lbm_lost_mass=self.lbm.lost_mass,
                     recoil_clipped=self.recoil_clipped, limited=self.lbm.limited, f_shifted=self.lbm.shifted)
+        if getattr(self, "_acc", None) is not None:      # saved during run(): its running balances
+            meta["run_acc"] = dict(self._acc, h_residual=self.lbm.h_residual)
+            arr.update(run_T_peak=asnumpy(self._T_peak))
         bub = None
         if self.bubbles is not None:
             b = self.bubbles
@@ -1322,6 +1325,9 @@ class FreeSurfaceMeltPool:
         self.t, self.lost = m["meta"]["t"], m["meta"]["lost"]
         self.lbm.steps, self.lbm.lost_mass = m["meta"]["lbm_steps"], m["meta"]["lbm_lost_mass"]
         self.recoil_clipped, self.lbm.limited = m["meta"]["recoil_clipped"], m["meta"]["limited"]
+        acc = m["meta"].get("run_acc")       # the next run() continues these balances
+        self._resume_acc = None if acc is None else dict(
+            acc, T_peak=xp.asarray(d["run_T_peak"]) if "run_T_peak" in d.files else None)
         if m["bubbles"] is not None and self.bubbles is not None:
             b, s = self.bubbles, m["bubbles"]
             b.ids = None if s["ids"] is None else xp.asarray(s["ids"])
@@ -1346,14 +1352,22 @@ class FreeSurfaceMeltPool:
             seg.append((tc, tc + L / v.speed, v))
             tc += L / v.speed
         t_end = tc + t_extra
-        m0 = self.lbm.total_mass()
-        self.lost = 0.0
-        self.lbm.h_residual = 0.0
-        E0 = self.energy()
-        absorbed = 0.0
-        T_peak = self.T.copy()
+        acc, self._resume_acc = getattr(self, "_resume_acc", None), None
+        if acc is None:
+            m0 = self.lbm.total_mass()
+            self.lost = 0.0
+            self.lbm.h_residual = 0.0
+            E0 = self.energy()
+            absorbed, n = 0.0, 0
+            T_peak = self.T.copy()
+        else:       # resumed from a checkpoint: the balances and the peak cover the whole run
+            m0, E0, absorbed, n = acc["m0"], acc["E0"], acc["absorbed"], acc["n"]
+            self.lbm.h_residual = acc["h_residual"]
+            T_peak = acc["T_peak"] if acc["T_peak"] is not None else self.T.copy()
+        self._acc = dict(m0=m0, E0=E0, absorbed=absorbed, n=n)
+        self._T_peak = T_peak
         t_start = time.perf_counter()
-        n = 0
+        n0 = n
         snaps = []
         q_rays, P_rays, iseg = None, None, 0
         while self.t < t_end - 1e-15:
@@ -1411,6 +1425,7 @@ class FreeSurfaceMeltPool:
             T_peak = xp.maximum(T_peak, xp.where(self.metal(), self.T, -1e9))
             self.t += dt
             n += 1
+            self._acc["absorbed"], self._acc["n"], self._T_peak = absorbed, n, T_peak
             if callback is not None and callback_every and n % callback_every == 0:
                 callback(self, self.t, xl, yl)
             if snapshot_every and n % snapshot_every == 0:
@@ -1426,7 +1441,7 @@ class FreeSurfaceMeltPool:
         res = LBMResult(dx, dt, asnumpy(self.T), asnumpy(T_peak), asnumpy(self.lbm.flag), asnumpy(self.lbm.fill),
                         asnumpy(self.surface_height()), um, (self.lbm.total_mass() - m0) / m0,
                         ((E1 - E0) - absorbed + self.lost) / max(absorbed, 1e-30), absorbed, n, secs,
-                        n * np.prod(self.shape) / secs / 1e6,
+                        (n - n0) * np.prod(self.shape) / secs / 1e6,
                         self.lbm.h_residual * dx ** 3 / max(absorbed, 1e-30))
         res.snapshots = snaps
         return res

@@ -351,6 +351,41 @@ FAIL, or INCOMPLETE while cases are missing). The rule is not to be changed afte
 If it fails, the solver stays out of the v1.0 paper and the energy-partition and grid-convergence
 studies come first.
 
+**Verdict: FAIL** (`tools/lbm/keyhole_runs/keyhole_validation_verdict.json`, `validate.log`). The flow
+solver is not part of the v1.0 claims.
+
+| case | P, v | Ke | X-ray depth | simulated | error | absorbed: Gan → sim |
+|---|---|---|---|---|---|---|
+| T2 | 209 W, 1.1 m/s | 4.4 | 79 µm | 33 µm | −58 % | |
+| T4 | 312 W, 0.9 m/s | 10.1 | 172 µm | 105 µm | −39 % | 0.52 → 0.56 |
+| T3 | 260 W, 0.6 m/s | 11.2 | 169 µm | 138 µm | −19 % | 0.57 → 0.66 |
+| T5 | 365 W, 0.7 m/s | 15.5 | 257 µm | 179 µm | −30 % | 0.61 → 0.70 |
+| T6 | 468 W, 0.7 m/s | 21.0 | 351 µm | 243 µm | −31 % | 0.65 → 0.76 |
+| T1 (stopped at 895 µs) | 129 W, 0.4 m/s | 6.1 | 85 µm | ~25 µm | −71 % | |
+
+* **Both conditions fail.** Five of six cases are outside ±20 %; the fitted error changes by 37
+  points across Ke (allowed: 20).
+* **Not resolution.** T3 gave −20 % at 3.33 µm and −19 % at 2.5 µm.
+* **Not an unfinished keyhole.** In every finished case the depth is flat across the averaging
+  window (first, middle and last third within 3 µm; T6 244 / 245 / 241 µm).
+* **Not the recoil cap.** At most 21 interface cells were clipped in any one step (T6), none in T2.
+* **The deficit follows scan speed.** Across the five finished cases the error correlates with
+  the speed at r = −0.98 and hardly with Ke: T3 and T4 have nearly the same Ke and X-ray depth
+  (169, 172 µm) but give 138 and 105 µm. A straight-line fit of the simulated e/r₀ gives about
+  0.27 (Ke − 1.4), against Gan's 0.4 (Ke − 1.4): the same onset, two-thirds of the slope.
+* **Energy goes sideways.** The runs absorb more than Gan's absorptivity yet drill less, and the
+  front wall is flatter than the X-ray fit at the same depth (T3: tan 1.82 against 2.72).
+* **The melt-velocity limit is reached.** The fastest cell hits the 0.25 lattice-speed limit
+  (62.5 m/s at 2.5 µm) in 11–18 % of the logged steps of T3–T6, but in only 0.4 % of T2, the worst
+  finished case, so the limit alone does not explain the deficit.
+* **A bookkeeping bug, now fixed.** T4 was resumed from a checkpoint during cooling. `run()`
+  restarted its energy balance, mass balance and peak temperature from zero on resuming, so its
+  JSON reports an energy balance of −4.5e23 and its `T_peak` covers only the cooling part.
+  The depths come from the run log and are not affected. Checkpoints now carry these balances
+  (`test_resumed_run_keeps_its_energy_balance`).
+
+The next study (v1.1) gets its own pass rule, written down before it runs.
+
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
 ## Closed keyholes
