@@ -1,6 +1,6 @@
 # TPMSsuite user manual
 
-Contributors: Khaled Abdelghafar and Claude (Anthropic).
+Author: Khaled Abdelghafar. Co-developer: Claude (Anthropic's AI assistant).
 
 TPMSsuite is a Python package for triply periodic minimal surface (TPMS) structures. It covers
 the whole chain:

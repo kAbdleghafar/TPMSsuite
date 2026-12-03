@@ -264,7 +264,7 @@ am.remove_from_plate()   # spring-back, final residual stress
 
 ## Contributors
 
-* **Khaled Abdelghafar**: project lead
+* **Khaled Abdelghafar** ([ORCID 0000-0003-3989-4382](https://orcid.org/0000-0003-3989-4382)): author and project lead
 * **Claude** (Anthropic's AI assistant): co-developer, working with Khaled in Claude Code
 
 License: Apache-2.0
