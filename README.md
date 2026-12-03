@@ -266,10 +266,11 @@ am.remove_from_plate()   # spring-back, final residual stress
 
 ## Citing TPMSsuite
 
-Version 1.0.0 is archived on Zenodo: [doi:10.5281/zenodo.24789447](https://doi.org/10.5281/zenodo.24789447).
+Each release is archived on Zenodo; [docs/release.md](docs/release.md) lists the version DOIs.
 To cite whichever version is newest, use [doi:10.5281/zenodo.24789446](https://doi.org/10.5281/zenodo.24789446).
 GitHub's "Cite this repository" button gives the reference in APA and BibTeX, from `CITATION.cff`.
-`benchmarks/literature/reproduce_v1.sh` reproduces the validated results of version 1.0.0.
+`benchmarks/literature/reproduce_v1.sh` reproduces every validated result in the v1.0 paper
+(version 1.0.1 and later; 1.0.0 lacks the Al6061 absorptivity check quoted there).
 
 ## Contributors
 

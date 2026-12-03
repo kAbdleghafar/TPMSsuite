@@ -5,7 +5,7 @@ message: "If you use TPMSsuite, please cite it as below."
 title: "TPMSsuite: TPMS lattices from design to laser-process defects"
 type: software
 doi: 10.5281/zenodo.24789446
-version: "1.0.0"
+version: "1.0.1"
 date-released: "2026-12-03"
 authors:
   - family-names: Abdelghafar

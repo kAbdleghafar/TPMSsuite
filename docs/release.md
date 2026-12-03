@@ -16,12 +16,12 @@ Zenodo only archives releases published *after* this switch, so do it before ste
    `benchmarks/literature/reproduce_v1.sh` (CPU parts) and, if it passed its rule
    (`docs/keyhole.md`, "Pass rule"), the GPU keyhole batch. Rerun what changed since the last run.
 2. **Tests pass** on GitHub Actions (CPU) and, for GPU code, `pytest -q` on a GPU machine.
-3. **Bump the version** in `pyproject.toml` (`1.0.0` for the paper) and add `version` and
-   `date-released` to `CITATION.cff`.
-4. **Merge into `main`** (no force-push) and tag it: `git tag -a v1.0.0 -m "TPMSsuite 1.0.0"`, then
-   `git push origin v1.0.0`.
-5. **Publish a GitHub release** from the tag (Releases → Draft a new release → v1.0.0). Zenodo
-   archives it within minutes.
+3. **Bump the version** in `pyproject.toml` and `src/tpmsfem/__init__.py`, and set `version`
+   and `date-released` in `CITATION.cff`.
+4. **Merge into `main`** (no force-push).
+5. **Publish a GitHub release** (Releases → Draft a new release), creating the tag `vX.Y.Z` on
+   `main` as it publishes. Zenodo archives it within minutes. (Claude Code cloud sessions cannot
+   push tags or create releases; the owner does this step.)
 6. **Record the DOI.** Zenodo gives two: the *concept* DOI (all versions) and the *version* DOI
    (this release). Cite the version DOI in the paper; add the concept DOI to `CITATION.cff`
    (`doi:`) and a badge to the README.
@@ -31,6 +31,12 @@ Zenodo only archives releases published *after* this switch, so do it before ste
 | version | date | version DOI | concept DOI (all versions) |
 |---|---|---|---|
 | 1.0.0 | 2026-12-03 | [10.5281/zenodo.24789447](https://doi.org/10.5281/zenodo.24789447) | [10.5281/zenodo.24789446](https://doi.org/10.5281/zenodo.24789446) |
+| 1.0.1 | 2026-12-03 | (added after release) | same |
+
+1.0.1 is the version the v1.0 paper cites. Against 1.0.0 it adds, without changing any result:
+the flat-melt absorptivity sensitivity in `keyhole_maps.py` (the Al6061 numbers quoted in the
+paper), figure PDFs without a creation date (so a rerun gives identical files), and the DOI
+records.
 
 The 1.0.0 release was first published before Zenodo had picked up the renamed repository and was
 not archived; it was deleted and published again from the same tag (same commit, `59eb1dd`).

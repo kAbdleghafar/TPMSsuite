@@ -5,4 +5,4 @@ from .mesh.mesh import Mesh, read_mesh  # noqa: F401
 from .fem.materials import Material  # noqa: F401
 from .fem.model import SolidModel  # noqa: F401
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"

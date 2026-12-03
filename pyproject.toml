@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tpmsfem"
-version = "1.0.0"
+version = "1.0.1"
 description = "TPMSsuite: open-source, GPU-ready suite for TPMS structures - design, meshing, FE mechanics and homogenisation, heat transfer, AM residual stress, laser process and microstructure simulation"
 readme = "README.md"
 authors = [{name = "Khaled Abdelghafar"}]
