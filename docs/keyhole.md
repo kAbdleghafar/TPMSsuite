@@ -519,6 +519,72 @@ results in `tools/lbm/keyhole_wall_checks.json`) asks where the wall heat goes:
     `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh surfaceT`, compared with their
     validation runs in `keyhole_runs/surfaceT_comparison.json`.
 
+### v1.1 diagnosis, step 2b: second-order heat carried by the melt
+
+**What changed.** `FreeSurfaceLBM.h_order` is a new option for `energy_transport="lbm"`.
+* `1` is the default: upwind, the v1.0 physics, and every result above. Each link of the lattice
+  carries its mass flux times the donor cell's enthalpy.
+* `2` carries the donor's value plus half its van Leer limited slope (`_face`).
+  * *The three cells.* The value is built from the donor, the receiver and the cell beyond the
+    donor. Both cells of a link compute it from the same three values, so heat is conserved
+    exactly.
+  * *Fallback.* Where the cell beyond the donor is not metal (gas, wall, the window's halo), the
+    link carries the donor's own value.
+  * *Bound.* The new value (`_mix2`) is the exact balance divided by the new mass, kept within
+    the values of the cell and its active link partners. What the bound removes, and what an
+    emptied cell cannot hold, is booked in `h_residual` (reported as `energy_residual`).
+* It runs in the array step, the numba kernel and the CUDA kernel.
+* In the run script: `tools/lbm/keyhole_ti64.py --h-order 2`. It adds `_h2` to the file names.
+
+**Checks.**
+* *Numerical spreading* (`keyhole_wall_checks.py transport`, liquid Ti-6Al-4V at 2.5 µm): extra
+  diffusivity in units of the melt's own:
+
+  | | 5 m/s | 10 m/s | 20 m/s |
+  |---|---|---|---|
+  | upwind (`lbm`, v1.0) | 0.60 | 1.17 | 2.23 |
+  | second order | 0.004 | −0.016 | −0.12 |
+  | `fv` | 0.60 | 1.18 | 2.33 |
+
+  The small negative value at 20 m/s is the explicit time step's u²·dt/2.
+* *Periodic pulse* (`test_second_order_carry_cuts_the_numerical_diffusion`). A Gaussian pulse at
+  lattice speed 0.05 spreads by 0.12 cells² in 200 steps, against 9.5 with upwind. Σ(mass·h) is
+  exact and no new extrema appear.
+* *Kernels.*
+  * The numba kernel equals the array version bit for bit.
+  * The CUDA kernel source, compiled for the CPU, equals numba bit for bit over a droplet run.
+    Both orders were tested, with damping, a solid mask, a body force and the sub-grid viscosity.
+  * The CuPy tests (`test_cuda_kernel_matches_array_version`,
+    `test_cuda_melt_pool_matches_array_version`) now cover order 2 too; they run on a GPU only.
+* *Conservation with flow, rays and bubbles.*
+  `test_energy_conserved_with_flow_and_mass_carried_heat` and
+  `test_melt_pool_with_rays_and_bubbles` run with order 2 as well: mass is conserved and the
+  energy balance closes on the booked residual. On the Marangoni track that residual is 2.4e-4
+  of the absorbed energy, against 4.3e-4 upwind.
+
+**CPU pilot: T3 at 5 µm.** Same box and settings as the 2a pilot; logs in
+`tools/lbm/keyhole_runs/order2_pilot/`.
+* *Depth.*
+
+  | | 40–80 µs | 80–120 µs | 100–120 µs | fastest cell, median, 60–120 µs | droplets at 120 µs |
+  |---|---|---|---|---|---|
+  | v1.0 (cell, upwind) | 57.0 µm | 86.4 µm | 91.9 µm | 19.3 m/s | 12 |
+  | 2a: extrapolated surface temperature | 58.4 µm | 93.6 µm | 100.0 µm | 9.7 m/s | 4 |
+  | 2b: second order | 53.1 µm | 84.0 µm | 89.8 µm | 27.5 m/s | 17 |
+  | 2a + 2b | running | | | | |
+
+* *Conservation.* Mass error 7e-13; energy residual (booked) 0.49 % with second order, against
+  0.45 % upwind.
+* *Reading (2b alone).*
+  * Second order does not deepen the keyhole at 5 µm: it is 2–3 µm (3 %) shallower. Each pilot
+    is a single run, so a difference this small may be scatter.
+  * The melt moves faster (median fastest cell 27.5 against 19.3 m/s) and throws off more
+    droplets. A likely cause, not tested: with less numerical diffusion the temperature
+    differences along the surface stay sharper and drive stronger Marangoni and recoil flows.
+  * A likely reason the depth does not change, not tested: upwind spreads heat along the flow,
+    and the melt flows mostly along the keyhole wall rather than through it. Step 1's extra
+    conductivity then draws less heat out of the wall than its size suggested.
+
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
 ## Closed keyholes
