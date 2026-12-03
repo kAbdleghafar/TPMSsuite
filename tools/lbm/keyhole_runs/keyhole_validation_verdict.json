@@ -1,0 +1,30 @@
+{
+ "rule": "every case within +-20 %; fitted error change across the Ke range < 20 points",
+ "error_pct": {
+  "T1": -71.41228752857437,
+  "T2": -58.24548919738057,
+  "T3": -18.696745530778436,
+  "T4": -38.75920753002797,
+  "T5": -30.320537766941147,
+  "T6": -30.74815505111085
+ },
+ "within_tolerance": {
+  "T1": false,
+  "T2": false,
+  "T3": true,
+  "T4": false,
+  "T5": false,
+  "T6": false
+ },
+ "missing_or_unfinished": [
+  "T1"
+ ],
+ "trend_slope_pct_per_Ke": 2.220293460675332,
+ "trend_change_pct": 36.9568556137865,
+ "Ke_range": [
+  4.364350713735658,
+  21.00938267385573
+ ],
+ "no_drift": false,
+ "verdict": "FAIL"
+}

@@ -1,0 +1,140 @@
+resumed at t = 657.0 us
+T3_dx2.5um_f32: 260.174 W, 0.6 m/s, cells [382, 162, 196] (12.13 M), dt 10 ns, tau 0.5033
+t   660.0 us  depth  133.5 um  absorbed 0.63  bubbles 0 (pores 0)  T_max   4048 C  u_max  52.9 m/s  drops 1021 (u 62.0 m/s)  lim 12 clip 3  (26 s)
+t   670.0 us  depth  135.2 um  absorbed 0.63  bubbles 0 (pores 0)  T_max   4018 C  u_max  34.4 m/s  drops 998 (u 51.0 m/s)  lim 12 clip 3  (109 s)
+t   680.0 us  depth  135.1 um  absorbed 0.68  bubbles 0 (pores 0)  T_max   4001 C  u_max  35.4 m/s  drops 951 (u 62.5 m/s)  lim 12 clip 3  (192 s)
+t   690.0 us  depth  136.2 um  absorbed 0.62  bubbles 0 (pores 0)  T_max   3928 C  u_max  41.2 m/s  drops 1006 (u 62.5 m/s)  lim 12 clip 3  (278 s)
+t   700.0 us  depth  135.0 um  absorbed 0.66  bubbles 0 (pores 0)  T_max   3950 C  u_max  48.1 m/s  drops 1001 (u 62.5 m/s)  lim 12 clip 3  (363 s)
+t   710.0 us  depth  139.6 um  absorbed 0.64  bubbles 0 (pores 0)  T_max   4364 C  u_max  62.5 m/s  drops 1023 (u 52.7 m/s)  lim 12 clip 3  (449 s)
+t   720.0 us  depth  138.4 um  absorbed 0.61  bubbles 0 (pores 0)  T_max   3783 C  u_max  37.6 m/s  drops 1010 (u 56.8 m/s)  lim 12 clip 3  (534 s)
+t   730.0 us  depth  133.0 um  absorbed 0.63  bubbles 0 (pores 0)  T_max   3870 C  u_max  40.3 m/s  drops 921 (u 58.7 m/s)  lim 12 clip 3  (633 s)
+t   740.0 us  depth  141.0 um  absorbed 0.69  bubbles 0 (pores 0)  T_max   4150 C  u_max  42.1 m/s  drops 877 (u 61.9 m/s)  lim 12 clip 3  (719 s)
+t   750.0 us  depth  140.3 um  absorbed 0.64  bubbles 0 (pores 0)  T_max   3904 C  u_max  37.1 m/s  drops 919 (u 60.9 m/s)  lim 12 clip 3  (806 s)
+t   760.0 us  depth  136.6 um  absorbed 0.65  bubbles 0 (pores 0)  T_max   4025 C  u_max  62.5 m/s  drops 996 (u 50.6 m/s)  lim 12 clip 3  (893 s)
+t   770.0 us  depth  140.0 um  absorbed 0.65  bubbles 0 (pores 0)  T_max   3884 C  u_max  62.5 m/s  drops 1027 (u 58.6 m/s)  lim 12 clip 3  (980 s)
+t   780.0 us  depth  143.9 um  absorbed 0.66  bubbles 0 (pores 0)  T_max   4282 C  u_max  37.3 m/s  drops 969 (u 59.4 m/s)  lim 12 clip 3  (1068 s)
+t   790.0 us  depth  136.5 um  absorbed 0.62  bubbles 0 (pores 0)  T_max   3950 C  u_max  45.0 m/s  drops 1032 (u 60.9 m/s)  lim 12 clip 3  (1156 s)
+t   800.0 us  depth  140.3 um  absorbed 0.63  bubbles 0 (pores 0)  T_max   4032 C  u_max  31.8 m/s  drops 1056 (u 61.9 m/s)  lim 12 clip 3  (1256 s)
+t   810.0 us  depth  140.9 um  absorbed 0.63  bubbles 0 (pores 0)  T_max   3939 C  u_max  40.2 m/s  drops 1058 (u 61.1 m/s)  lim 12 clip 3  (1344 s)
+t   820.0 us  depth  134.7 um  absorbed 0.68  bubbles 0 (pores 0)  T_max   3847 C  u_max  32.7 m/s  drops 943 (u 59.6 m/s)  lim 12 clip 3  (1432 s)
+t   830.0 us  depth  138.8 um  absorbed 0.62  bubbles 0 (pores 0)  T_max   3914 C  u_max  25.0 m/s  drops 958 (u 51.7 m/s)  lim 12 clip 3  (1520 s)
+t   840.0 us  depth  135.2 um  absorbed nan  bubbles 0 (pores 0)  T_max   2929 C  u_max  26.5 m/s  drops 959 (u 55.3 m/s)  lim 12 clip 3  (1589 s)
+t   850.0 us  depth  103.9 um  absorbed nan  bubbles 0 (pores 0)  T_max   2670 C  u_max  19.2 m/s  drops 784 (u 62.2 m/s)  lim 12 clip 3  (1649 s)
+t   860.0 us  depth   80.5 um  absorbed nan  bubbles 0 (pores 0)  T_max   2513 C  u_max  10.8 m/s  drops 559 (u 62.5 m/s)  lim 12 clip 3  (1707 s)
+t   870.0 us  depth   69.9 um  absorbed nan  bubbles 0 (pores 0)  T_max   2435 C  u_max  16.0 m/s  drops 482 (u 55.9 m/s)  lim 12 clip 3  (1764 s)
+t   880.0 us  depth   60.2 um  absorbed nan  bubbles 1 (pores 0)  T_max   2397 C  u_max  22.2 m/s  drops 253 (u 46.0 m/s)  lim 12 clip 3  (1821 s)
+t   890.0 us  depth   43.8 um  absorbed nan  bubbles 3 (pores 0)  T_max   2292 C  u_max  16.6 m/s  drops 69 (u 49.8 m/s)  lim 12 clip 3  (1897 s)
+t   900.0 us  depth   34.2 um  absorbed nan  bubbles 3 (pores 3)  T_max   2221 C  u_max  22.3 m/s  drops 28 (u 56.2 m/s)  lim 12 clip 3  (1961 s)
+t   910.0 us  depth   31.9 um  absorbed nan  bubbles 3 (pores 2)  T_max   2208 C  u_max   4.1 m/s  drops 17 (u 62.5 m/s)  lim 12 clip 3  (2026 s)
+t   920.0 us  depth   30.8 um  absorbed nan  bubbles 3 (pores 1)  T_max   2197 C  u_max   7.6 m/s  drops 17 (u 62.1 m/s)  lim 12 clip 3  (2090 s)
+t   930.0 us  depth   30.1 um  absorbed nan  bubbles 3 (pores 1)  T_max   2188 C  u_max   3.2 m/s  drops 16 (u 52.9 m/s)  lim 12 clip 3  (2154 s)
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T3_dx2.5um_f32.json
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
+T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
+resumed at t = 488.0 us
+T6_dx2.5um_f32: 468.023 W, 0.7 m/s, cells [382, 202, 305] (23.54 M), dt 10 ns, tau 0.5033
+t   490.0 us  depth  247.4 um  absorbed 0.81  bubbles 0 (pores 0)  T_max   4727 C  u_max  43.7 m/s  drops 1001 (u 51.6 m/s)  lim 9 clip 21  (27 s)
+t   500.0 us  depth  251.8 um  absorbed 0.79  bubbles 0 (pores 0)  T_max   4823 C  u_max  62.5 m/s  drops 982 (u 56.3 m/s)  lim 9 clip 21  (153 s)
+t   510.0 us  depth  245.2 um  absorbed 0.78  bubbles 0 (pores 0)  T_max   4352 C  u_max  62.5 m/s  drops 1001 (u 59.9 m/s)  lim 9 clip 21  (283 s)
+t   520.0 us  depth  244.4 um  absorbed 0.69  bubbles 0 (pores 0)  T_max   4273 C  u_max  49.0 m/s  drops 1079 (u 53.8 m/s)  lim 9 clip 21  (410 s)
+t   530.0 us  depth  233.0 um  absorbed 0.71  bubbles 0 (pores 0)  T_max   5015 C  u_max  47.8 m/s  drops 1068 (u 50.2 m/s)  lim 9 clip 21  (535 s)
+t   540.0 us  depth  253.1 um  absorbed 0.75  bubbles 0 (pores 0)  T_max   4654 C  u_max  62.5 m/s  drops 1014 (u 58.5 m/s)  lim 9 clip 21  (682 s)
+t   550.0 us  depth  237.2 um  absorbed 0.84  bubbles 0 (pores 0)  T_max   4504 C  u_max  23.7 m/s  drops 1022 (u 57.5 m/s)  lim 9 clip 21  (816 s)
+t   560.0 us  depth  244.9 um  absorbed 0.76  bubbles 0 (pores 0)  T_max   5086 C  u_max  62.5 m/s  drops 1047 (u 62.5 m/s)  lim 9 clip 21  (947 s)
+t   570.0 us  depth  245.3 um  absorbed 0.77  bubbles 0 (pores 0)  T_max   4203 C  u_max  62.5 m/s  drops 1140 (u 62.5 m/s)  lim 10 clip 21  (1079 s)
+t   580.0 us  depth  243.6 um  absorbed 0.73  bubbles 0 (pores 0)  T_max   4707 C  u_max  46.9 m/s  drops 1168 (u 62.5 m/s)  lim 10 clip 21  (1214 s)
+t   590.0 us  depth  244.0 um  absorbed 0.73  bubbles 0 (pores 0)  T_max   4785 C  u_max  29.5 m/s  drops 1191 (u 57.4 m/s)  lim 10 clip 21  (1365 s)
+t   600.0 us  depth  255.1 um  absorbed 0.82  bubbles 0 (pores 0)  T_max   4560 C  u_max  44.7 m/s  drops 1192 (u 60.6 m/s)  lim 10 clip 21  (1495 s)
+t   610.0 us  depth  246.4 um  absorbed 0.81  bubbles 0 (pores 0)  T_max   4563 C  u_max  29.6 m/s  drops 1217 (u 57.8 m/s)  lim 10 clip 21  (1631 s)
+t   620.0 us  depth  235.3 um  absorbed 0.72  bubbles 0 (pores 0)  T_max   4698 C  u_max  29.3 m/s  drops 1273 (u 60.3 m/s)  lim 10 clip 21  (1760 s)
+t   630.0 us  depth  240.8 um  absorbed 0.74  bubbles 0 (pores 0)  T_max   4463 C  u_max  62.5 m/s  drops 1230 (u 60.1 m/s)  lim 10 clip 21  (1913 s)
+t   640.0 us  depth  234.5 um  absorbed 0.75  bubbles 0 (pores 0)  T_max   5344 C  u_max  38.1 m/s  drops 1306 (u 62.1 m/s)  lim 10 clip 21  (2045 s)
+t   650.0 us  depth  239.7 um  absorbed 0.73  bubbles 0 (pores 0)  T_max   4362 C  u_max  25.6 m/s  drops 1372 (u 56.6 m/s)  lim 10 clip 21  (2175 s)
+t   660.0 us  depth  240.8 um  absorbed 0.79  bubbles 0 (pores 0)  T_max   4527 C  u_max  60.0 m/s  drops 1396 (u 61.4 m/s)  lim 10 clip 21  (2310 s)
+t   670.0 us  depth  237.6 um  absorbed 0.68  bubbles 0 (pores 0)  T_max   4135 C  u_max  62.5 m/s  drops 1387 (u 62.5 m/s)  lim 10 clip 21  (2441 s)
+t   680.0 us  depth  240.6 um  absorbed 0.75  bubbles 0 (pores 0)  T_max   4827 C  u_max  57.5 m/s  drops 1375 (u 62.4 m/s)  lim 10 clip 21  (2596 s)
+t   690.0 us  depth  234.5 um  absorbed 0.77  bubbles 0 (pores 0)  T_max   4433 C  u_max  62.5 m/s  drops 1506 (u 61.8 m/s)  lim 10 clip 21  (2732 s)
+t   700.0 us  depth  241.9 um  absorbed 0.75  bubbles 0 (pores 0)  T_max   4119 C  u_max  60.0 m/s  drops 1584 (u 62.2 m/s)  lim 10 clip 21  (2866 s)
+t   710.0 us  depth  236.2 um  absorbed 0.72  bubbles 0 (pores 0)  T_max   4099 C  u_max  49.0 m/s  drops 1582 (u 57.7 m/s)  lim 10 clip 21  (2998 s)
+t   720.0 us  depth  230.1 um  absorbed nan  bubbles 0 (pores 0)  T_max   3121 C  u_max  29.5 m/s  drops 1609 (u 62.4 m/s)  lim 10 clip 21  (3106 s)
+t   730.0 us  depth  222.8 um  absorbed nan  bubbles 0 (pores 0)  T_max   2894 C  u_max  20.8 m/s  drops 1532 (u 60.5 m/s)  lim 10 clip 21  (3220 s)
+t   740.0 us  depth  210.8 um  absorbed nan  bubbles 0 (pores 0)  T_max   2777 C  u_max  18.7 m/s  drops 1488 (u 62.5 m/s)  lim 10 clip 21  (3311 s)
+t   750.0 us  depth  200.6 um  absorbed nan  bubbles 0 (pores 0)  T_max   2687 C  u_max  14.7 m/s  drops 1421 (u 59.4 m/s)  lim 10 clip 21  (3400 s)
+t   760.0 us  depth  151.5 um  absorbed nan  bubbles 0 (pores 0)  T_max   2612 C  u_max  20.6 m/s  drops 1336 (u 61.9 m/s)  lim 10 clip 21  (3488 s)
+t   770.0 us  depth  122.3 um  absorbed nan  bubbles 1 (pores 1)  T_max   2548 C  u_max  26.1 m/s  drops 1236 (u 56.1 m/s)  lim 10 clip 21  (3586 s)
+t   780.0 us  depth   94.3 um  absorbed nan  bubbles 0 (pores 0)  T_max   2491 C  u_max  34.2 m/s  drops 962 (u 62.2 m/s)  lim 10 clip 21  (3674 s)
+t   790.0 us  depth   75.3 um  absorbed nan  bubbles 0 (pores 0)  T_max   2440 C  u_max  23.3 m/s  drops 559 (u 55.0 m/s)  lim 10 clip 21  (3795 s)
+t   800.0 us  depth   64.3 um  absorbed nan  bubbles 3 (pores 0)  T_max   2392 C  u_max  16.2 m/s  drops 221 (u 48.4 m/s)  lim 10 clip 21  (3894 s)
+t   810.0 us  depth   50.5 um  absorbed nan  bubbles 2 (pores 2)  T_max   2349 C  u_max  41.8 m/s  drops 80 (u 44.2 m/s)  lim 10 clip 21  (3997 s)
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T6_dx2.5um_f32.json
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
+T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
+T6     2.50    468  0.7  21.0 |               351   243 ( 229- 256)   -31% |          0.65  0.76 |           4.44  3.48 |      555.0      2.0 | yes
+resumed at t = 550.0 us
+T5_dx2.5um_f32: 364.826 W, 0.7 m/s, cells [382, 202, 248] (19.14 M), dt 10 ns, tau 0.5033
+t   560.0 us  depth  174.9 um  absorbed 0.65  bubbles 0 (pores 0)  T_max   4701 C  u_max  27.7 m/s  drops 1406 (u 56.5 m/s)  lim 6 clip 9  (99 s)
+t   570.0 us  depth  183.5 um  absorbed 0.65  bubbles 0 (pores 0)  T_max   4984 C  u_max  45.7 m/s  drops 1439 (u 59.4 m/s)  lim 6 clip 9  (197 s)
+t   580.0 us  depth  179.6 um  absorbed 0.72  bubbles 0 (pores 0)  T_max   4377 C  u_max  49.9 m/s  drops 1362 (u 59.4 m/s)  lim 6 clip 9  (295 s)
+t   590.0 us  depth  177.7 um  absorbed 0.68  bubbles 0 (pores 0)  T_max   4035 C  u_max  24.8 m/s  drops 1323 (u 62.5 m/s)  lim 6 clip 9  (394 s)
+t   600.0 us  depth  184.9 um  absorbed 0.69  bubbles 0 (pores 0)  T_max   4038 C  u_max  51.3 m/s  drops 1390 (u 52.4 m/s)  lim 6 clip 9  (495 s)
+t   610.0 us  depth  182.9 um  absorbed 0.69  bubbles 0 (pores 0)  T_max   4429 C  u_max  40.5 m/s  drops 1412 (u 57.6 m/s)  lim 6 clip 9  (595 s)
+t   620.0 us  depth  178.2 um  absorbed 0.70  bubbles 0 (pores 0)  T_max   4439 C  u_max  30.0 m/s  drops 1299 (u 60.8 m/s)  lim 6 clip 9  (715 s)
+t   630.0 us  depth  174.3 um  absorbed 0.70  bubbles 0 (pores 0)  T_max   4770 C  u_max  45.1 m/s  drops 1355 (u 62.4 m/s)  lim 6 clip 9  (815 s)
+t   640.0 us  depth  179.1 um  absorbed 0.67  bubbles 0 (pores 0)  T_max   3887 C  u_max  38.7 m/s  drops 1480 (u 54.3 m/s)  lim 6 clip 9  (915 s)
+t   650.0 us  depth  178.2 um  absorbed 0.69  bubbles 0 (pores 0)  T_max   4566 C  u_max  47.6 m/s  drops 1488 (u 55.7 m/s)  lim 6 clip 9  (1015 s)
+t   660.0 us  depth  182.3 um  absorbed 0.68  bubbles 0 (pores 0)  T_max   4553 C  u_max  62.5 m/s  drops 1532 (u 61.8 m/s)  lim 6 clip 9  (1117 s)
+t   670.0 us  depth  175.4 um  absorbed 0.67  bubbles 0 (pores 0)  T_max   4322 C  u_max  52.9 m/s  drops 1497 (u 61.8 m/s)  lim 6 clip 9  (1219 s)
+t   680.0 us  depth  178.1 um  absorbed 0.66  bubbles 0 (pores 0)  T_max   3938 C  u_max  35.4 m/s  drops 1525 (u 56.5 m/s)  lim 6 clip 9  (1343 s)
+t   690.0 us  depth  177.0 um  absorbed 0.69  bubbles 0 (pores 0)  T_max   4060 C  u_max  26.1 m/s  drops 1480 (u 54.3 m/s)  lim 6 clip 9  (1445 s)
+t   700.0 us  depth  179.7 um  absorbed 0.70  bubbles 0 (pores 0)  T_max   4362 C  u_max  25.9 m/s  drops 1516 (u 62.4 m/s)  lim 6 clip 9  (1549 s)
+t   710.0 us  depth  176.3 um  absorbed 0.66  bubbles 0 (pores 0)  T_max   3979 C  u_max  41.7 m/s  drops 1573 (u 60.7 m/s)  lim 6 clip 9  (1656 s)
+t   720.0 us  depth  183.6 um  absorbed nan  bubbles 0 (pores 0)  T_max   2933 C  u_max  20.0 m/s  drops 1613 (u 57.9 m/s)  lim 6 clip 9  (1746 s)
+t   730.0 us  depth  166.2 um  absorbed nan  bubbles 0 (pores 0)  T_max   2740 C  u_max  17.7 m/s  drops 1410 (u 53.6 m/s)  lim 6 clip 9  (1822 s)
+t   740.0 us  depth  146.8 um  absorbed nan  bubbles 0 (pores 0)  T_max   2631 C  u_max  17.3 m/s  drops 1306 (u 55.1 m/s)  lim 6 clip 9  (1917 s)
+t   750.0 us  depth  122.4 um  absorbed nan  bubbles 0 (pores 0)  T_max   2544 C  u_max  16.8 m/s  drops 1302 (u 53.4 m/s)  lim 6 clip 9  (1991 s)
+t   760.0 us  depth  107.7 um  absorbed nan  bubbles 0 (pores 0)  T_max   2461 C  u_max  15.2 m/s  drops 1232 (u 50.3 m/s)  lim 6 clip 9  (2065 s)
+t   770.0 us  depth   87.0 um  absorbed nan  bubbles 0 (pores 0)  T_max   2426 C  u_max  20.2 m/s  drops 908 (u 47.1 m/s)  lim 7 clip 9  (2139 s)
+t   780.0 us  depth   62.8 um  absorbed nan  bubbles 0 (pores 0)  T_max   2376 C  u_max  25.3 m/s  drops 571 (u 50.9 m/s)  lim 7 clip 9  (2213 s)
+t   790.0 us  depth   53.4 um  absorbed nan  bubbles 0 (pores 0)  T_max   2353 C  u_max  16.2 m/s  drops 299 (u 38.2 m/s)  lim 7 clip 9  (2286 s)
+t   800.0 us  depth   44.0 um  absorbed nan  bubbles 0 (pores 0)  T_max   2334 C  u_max  18.0 m/s  drops 125 (u 39.7 m/s)  lim 7 clip 9  (2359 s)
+t   810.0 us  depth   44.4 um  absorbed nan  bubbles 0 (pores 0)  T_max   2315 C  u_max   8.9 m/s  drops 82 (u 45.1 m/s)  lim 7 clip 9  (2431 s)
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T5_dx2.5um_f32.json
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
+T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
+T5     2.50    365  0.7  15.5 |               257   179 ( 170- 191)   -30% |          0.61  0.70 |           3.39  2.59 |       92.2      0.0 | yes
+T6     2.50    468  0.7  21.0 |               351   243 ( 229- 256)   -31% |          0.65  0.76 |           4.44  3.48 |      555.0      2.0 | yes
+resumed at t = 644.0 us
+T4_dx2.5um_f32: 312.5 W, 0.9 m/s, cells [382, 162, 197] (12.19 M), dt 10 ns, tau 0.5033
+t   650.0 us  depth    nan um  absorbed nan  bubbles 0 (pores 0)  T_max   2346 C  u_max  12.8 m/s  drops 260 (u 53.2 m/s)  lim 5 clip 2  (36 s)
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T4_dx2.5um_f32.json
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
+T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
+T4     2.50    312  0.9  10.1 |               172   105 ( 100- 111)   -39% |          0.52  0.56 |           2.19  1.50 |       44.1      0.0 | yes
+T5     2.50    365  0.7  15.5 |               257   179 ( 170- 191)   -30% |          0.61  0.70 |           3.39  2.59 |       92.2      0.0 | yes
+T6     2.50    468  0.7  21.0 |               351   243 ( 229- 256)   -31% |          0.65  0.76 |           4.44  3.48 |      555.0      2.0 | yes
+tools/lbm/run_closed_keyhole_gpu.sh: line 84:  6212 Killed                  "${cmd[@]}"
+validate: T1 failed (exit 137)
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
+T1     2.50    129  0.4   6.1 |                85    24 (  20-  27)   -71% |          0.50  0.26 |           0.89  0.59 |        5.6      0.0 | NO
+T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
+T4     2.50    312  0.9  10.1 |               172   105 ( 100- 111)   -39% |          0.52  0.56 |           2.19  1.50 |       44.1      0.0 | yes
+T5     2.50    365  0.7  15.5 |               257   179 ( 170- 191)   -30% |          0.61  0.70 |           3.39  2.59 |       92.2      0.0 | yes
+T6     2.50    468  0.7  21.0 |               351   243 ( 229- 256)   -31% |          0.65  0.76 |           4.44  3.48 |      555.0      2.0 | yes
+T2_dx2.5um_f32: already finished (/home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T2_dx2.5um_f32.json); --redo to run it again
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
+T1     2.50    129  0.4   6.1 |                85    24 (  20-  27)   -71% |          0.50  0.26 |           0.89  0.59 |        5.6      0.0 | NO
+T2     2.50    209  1.1   4.4 |                79    33 (  31-  35)   -58% |          0.36  0.31 |           1.03  0.91 |        0.0      0.0 | yes
+T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
+T4     2.50    312  0.9  10.1 |               172   105 ( 100- 111)   -39% |          0.52  0.56 |           2.19  1.50 |       44.1      0.0 | yes
+T5     2.50    365  0.7  15.5 |               257   179 ( 170- 191)   -30% |          0.61  0.70 |           3.39  2.59 |       92.2      0.0 | yes
+T6     2.50    468  0.7  21.0 |               351   243 ( 229- 256)   -31% |          0.65  0.76 |           4.44  3.48 |      555.0      2.0 | yes
+wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
+{'path': 'tools/lbm/keyhole_runs/T3_dx3.33um.json', 'case': 'T3', 'scenario': 'track', 'P': 260.174, 'v': 0.6, 'events': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 42, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
+{'path': 'tools/lbm/keyhole_runs/T3_ramp_dx3.33um.json', 'case': 'T3', 'scenario': 'ramp', 'P': 260.174, 'v': 0.6, 'events': [-0.0, -0.0, -0.0, -0.0], 'formed': 5, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
+{'path': 'tools/lbm/keyhole_runs/M200_turn_dx3.33um.json', 'case': 'M200', 'scenario': 'turn', 'P': 200.0, 'v': 1.0, 'events': [-0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 154, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': False, 'dx': 3.33e-06, 'z_surface': 0.00040292999999999997}
