@@ -60,6 +60,17 @@ def _nb(xp, a, c):
     return xp.roll(a, shift=(-int(c[0]), -int(c[1]), -int(c[2])), axis=(0, 1, 2))
 
 
+def _face(xp, h2, h1, h0):
+    """Value carried through a link from h1 (donor) to h0 (receiver), h2 the cell beyond the
+    donor: the donor's value plus half its van Leer limited slope. It lies between h1 and h0,
+    and is h1 where the profile has an extremum at the donor. Both cells of a link evaluate it
+    from the same three values (exactly conservative)."""
+    a, b = h1 - h2, h0 - h1
+    ab = a * b
+    pos = ab > 0.0
+    return h1 + 0.5 * xp.where(pos, 2.0 * ab / xp.where(pos, a + b, 1.0), 0.0)
+
+
 class FreeSurfaceLBM:
     """Free-surface D3Q19 TRT lattice Boltzmann solver in lattice units.
 
@@ -111,7 +122,11 @@ class FreeSurfaceLBM:
         self.smooth = 1                # smoothing passes for the normal and curvature
         self.u_limit = 0.25            # lattice speed limit (Mach ~0.43); 0 or None: off
         self.h = None                  # optional scalar carried with the mass (e.g. enthalpy per mass):
-                                       # moved along every link with the mass flux, upwind
+                                       # moved along every link with the mass flux
+        self.h_order = 1               # 1: the donor's value (upwind); 2: the donor's value plus half
+                                       # its van Leer limited slope (_face), the new value bounded by
+                                       # the cell's and its link partners' values (h_residual books
+                                       # what the bound removes)
         self.h_residual = 0.0          # carried quantity (x mass) the bounded update could not place
         from . import freesurface_kernels as _k
         # fused numba kernels on the CPU (float64), fused CUDA kernels on CuPy; "array" (the
@@ -370,6 +385,10 @@ class FreeSurfaceLBM:
             E_in = xp.zeros(self.shape, dtype=self.dtype)
             M_in = xp.zeros(self.shape, dtype=self.dtype)
             M_out = xp.zeros(self.shape, dtype=self.dtype)
+            order2 = self.h_order == 2
+            if order2:
+                E_out = xp.zeros(self.shape, dtype=self.dtype)
+                H_lo, H_hi = self.h.copy(), self.h.copy()
         for i in range(Q):
             c = C[i]
             fi = _roll(xp, f[i], c)
@@ -407,8 +426,22 @@ class FreeSurfaceLBM:
                 J = xp.where(itf, wgt * ex_itf, xp.where(liq & ((src == LIQUID) | (src == INTERFACE)), ex, 0.0))
                 Jp = xp.maximum(J, 0.0)
                 M_in += Jp
-                E_in += Jp * _roll(xp, self.h, c)
-                M_out -= xp.minimum(J, 0.0)
+                if order2:
+                    # inflow from n = x - c: (x - 2c, n, x); outflow to n: (x + c, x, n); a third
+                    # cell that is not metal gives the donor's own value
+                    h, hn = self.h, _roll(xp, self.h, c)
+                    f_in = xp.where(_roll(xp, fluid, 2 * c), _face(xp, _roll(xp, h, 2 * c), hn, h), hn)
+                    f_out = xp.where(_nb(xp, fluid, c), _face(xp, _nb(xp, h, c), h, hn), h)
+                    Jm = -xp.minimum(J, 0.0)
+                    E_in += Jp * f_in
+                    E_out += Jm * f_out
+                    M_out += Jm
+                    act = J != 0.0
+                    H_lo = xp.where(act, xp.minimum(H_lo, hn), H_lo)
+                    H_hi = xp.where(act, xp.maximum(H_hi, hn), H_hi)
+                else:
+                    E_in += Jp * _roll(xp, self.h, c)
+                    M_out -= xp.minimum(J, 0.0)
         self.mass = xp.where(itf, self.mass + dm, self.mass)
         # macroscopic fields
         if self.shifted:
@@ -471,7 +504,9 @@ class FreeSurfaceLBM:
         self.f = xp.where(fluid[None], out, fs)
         self.rho, self.u = rho, u
         self.mass = xp.where(flag == LIQUID, rho, self.mass)
-        if carry:
+        if carry and order2:
+            self._mix2(fluid, m_old, M_in, E_in, M_out, E_out, H_lo, H_hi)
+        elif carry:
             self._mix(fluid, m_old, M_in, E_in, M_out)
         self._convert()
         self.steps += 1
@@ -500,15 +535,19 @@ class FreeSurfaceLBM:
         force = self.force if self.force is not None else np.zeros((3,) + sh)
         damp = self.damping if isinstance(self.damping, np.ndarray) else np.full(sh, float(self.damping or 0.0))
         h = self.h if carry else np.zeros((1, 1, 1))
+        order = 2 if (carry and self.h_order == 2) else 1
+        E_out, H_lo, H_hi = (np.empty(sh), np.empty(sh), np.empty(sh)) if order == 2 else (np.empty((1, 1, 1)),) * 3
         n_lim = stream_collide(self.f, np.ascontiguousarray(flag), self.mass, np.ascontiguousarray(self.fill),
                                np.ascontiguousarray(rho_g), self.u, h, np.ascontiguousarray(solid),
                                np.ascontiguousarray(force), np.ascontiguousarray(damp), self.g.astype(np.float64),
                                self.w_plus, self.w_minus, float(self.u_limit or 0.0), carry, C, W, OPP,
                                f_out, rho, u, mass, E_in, M_in, M_out, np.ascontiguousarray(self._itype(flag, itf)),
-                               self.tau, self.magic, float(self.smagorinsky))
+                               self.tau, self.magic, float(self.smagorinsky), order, E_out, H_lo, H_hi)
         self.limited = max(self.limited, int(n_lim))
         self.f, self.rho, self.u, self.mass = f_out, rho, u, mass
-        if carry:
+        if carry and order == 2:
+            self._mix2(fluid, m_old, M_in, E_in, M_out, E_out, H_lo, H_hi)
+        elif carry:
             self._mix(fluid, m_old, M_in, E_in, M_out)
         self._convert()
         self.steps += 1
@@ -520,11 +559,13 @@ class FreeSurfaceLBM:
         carry = self.h is not None
         if carry:
             m_old = xp.where(itf, self.mass, xp.where(flag == LIQUID, self.rho, 0.0))
-        f_out, rho, u, mass, E_in, M_in, M_out, n_lim = stream_collide(self, flag, self._itype(flag, itf), rho_g,
-                                                                       self.fill)
+        f_out, rho, u, mass, E_in, M_in, M_out, n_lim, order2 = stream_collide(self, flag, self._itype(flag, itf),
+                                                                               rho_g, self.fill)
         self.limited = max(self.limited, n_lim)
         self.f, self.rho, self.u, self.mass = f_out, rho, u, mass
-        if carry:
+        if carry and order2 is not None:
+            self._mix2(fluid, m_old, M_in, E_in, M_out, *order2)
+        elif carry:
             self._mix(fluid, m_old, M_in, E_in, M_out)
         self._convert()
         self.steps += 1
@@ -592,6 +633,20 @@ class FreeSurfaceLBM:
         exact = m_before * h + E_in - m_out * h
         if extra_true is not None:
             exact = exact + extra_true
+        self.h_residual += float(xp.sum(xp.where(mask, exact - m_after * h_new, 0.0)))
+        self.h = xp.where(mask, h_new, h)
+
+    def _mix2(self, mask, m_before, m_in, E_in, m_out, E_out, lo, hi):
+        """The second-order update (h_order 2): mass ``m_out`` leaves carrying ``E_out`` (its link
+        values, not the cell's own h). The new h is the exact balance divided by the new mass,
+        bounded to [lo, hi] (the cell's and its active link partners' values); what the bound
+        removes, and what an emptied cell cannot hold, is added to ``h_residual``."""
+        xp = self.xp
+        h = self.h
+        m_after = m_before + m_in - m_out
+        exact = m_before * h + E_in - E_out
+        h_new = xp.where(m_after > 1e-12, exact / xp.maximum(m_after, 1e-12), h)
+        h_new = xp.minimum(xp.maximum(h_new, lo), hi)
         self.h_residual += float(xp.sum(xp.where(mask, exact - m_after * h_new, 0.0)))
         self.h = xp.where(mask, h_new, h)
 

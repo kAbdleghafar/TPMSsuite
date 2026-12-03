@@ -16,6 +16,8 @@
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh validate   # X-ray validation (2.5 um, float32, ~1 day)
 #   JOBS=3 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh validate   # 3 cases at once on the GPU
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh surfaceT   # v1.1 diagnosis 2a: T2, T4 (~6-8 h)
+#   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh order2     # v1.1 diagnosis 2b: T2, T4 (~6-8 h)
+#   SURFACE_T=extrapolated WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh order2   # 2a and 2b together
 #
 # 3-D snapshots for ParaView movies: every SNAP us (default 10; about 2-3 GB per turn run, 0.2 GB
 # per overhang run) in keyhole_runs/<tag>_snap/. Then:
@@ -39,6 +41,10 @@
 #            the interface (--surface-T extrapolated, files *_sTx*); then keyhole_figure.py compare
 #            against the validation runs (keyhole_runs/surfaceT_comparison.json). A diagnosis on
 #            cases already used, not a validation
+#   order2   v1.1 diagnosis, step 2b: the same cases with the enthalpy carried by the melt at second
+#            order (--h-order 2, files *_h2*), the surface temperature as SURFACE_T (default cell;
+#            extrapolated: files *_sTx_h2*); compared with the validation runs in
+#            keyhole_runs/order2_comparison.json (order2_sTx_comparison.json)
 #   precision  timing breakdown (300 steps of M200, float64 and float32), then T3 abrupt and
 #            ramped in float32, compared with the float64 runs (compare_precision.py): PASS means
 #            the remaining runs can use DTYPE=float32 (float32 results go to *_f32* files)
@@ -121,6 +127,22 @@ for g in "${SETS[@]}"; do
           || echo "surfaceT: $c failed (exit $?)"
         PAIRS+=("tools/lbm/keyhole_runs/${c}_dx${um}um${sfx}.json" "tools/lbm/keyhole_runs/${c}_dx${um}um_sTx${sfx}.json")
         "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/surfaceT_comparison.json "${PAIRS[@]}" || true
+      done
+      ;;
+    order2)
+      VDX=${USER_DX:-2.5e-6}; VDT=${USER_DTYPE:-float32}; VSNAP=${USER_SNAP:-0}
+      sfx=""; [ "$VDT" = float32 ] && sfx="_f32"
+      um=$(python3 -c "print(f'{$VDX * 1e6:g}')")
+      ST=${SURFACE_T:-cell}; vt="_h2"; cmpf=order2_comparison.json
+      [ "$ST" = extrapolated ] && vt="_sTx_h2" && cmpf=order2_sTx_comparison.json
+      PAIRS=()
+      for cw in ${SURFACE_CASES:-T2:150e-6 T4:200e-6}; do      # case:half-width as in validate
+        c=${cw%%:*}; hw=${cw#*:}
+        "$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$VDX" --lead 300e-6 --gas 150e-6 --half-width "$hw" \
+          --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T "$ST" --h-order 2 $WFLAG \
+          || echo "order2: $c failed (exit $?)"
+        PAIRS+=("tools/lbm/keyhole_runs/${c}_dx${um}um${sfx}.json" "tools/lbm/keyhole_runs/${c}_dx${um}um${vt}${sfx}.json")
+        "$PY" tools/lbm/keyhole_figure.py compare --out "tools/lbm/keyhole_runs/$cmpf" "${PAIRS[@]}" || true
       done
       ;;
     precision)

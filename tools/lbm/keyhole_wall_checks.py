@@ -24,7 +24,8 @@ ti64      Gan et al.'s Ti-6Al-4V with evaporation and radiation, 10 GW/m^2 absor
           temperature of a 1-D enthalpy solution on a 0.1 um grid.
 transport a Gaussian temperature pulse in a uniform flow of liquid Ti-6Al-4V (all cells liquid):
           its variance grows as 2 D t; D - alpha is the numerical diffusion of the enthalpy
-          transport ("lbm" and "fv"), against the first-order upwind value u dx / 2 (1 - u dt / dx).
+          transport ("lbm" with h_order 1 and 2, and "fv"), against the first-order upwind value
+          u dx / 2 (1 - u dt / dx).
 
     python tools/lbm/keyhole_wall_checks.py              # all, writes keyhole_wall_checks.json
     python tools/lbm/keyhole_wall_checks.py ti64 transport
@@ -306,11 +307,12 @@ def check_transport(dx=2.5e-6, steps=200):
         return c, (w * (x[win] - c) ** 2).sum() / w.sum()
     c0, v0 = moments(T0[win] - 2000.0)
     rows = []
-    for transport in ("lbm", "fv"):
+    for transport, order in (("lbm", 1), ("lbm", 2), ("fv", 1)):
         for u_ms in (0.0, 5.0, 10.0, 20.0):
             md = FreeSurfaceMeltPool(TM.material(), dx, metal, dt=dt, viscosity=d["viscosity_Pa_s"],
                                      sigma=d["sigma_N_m"], T0=25.0, T_max=9000.0, gravity=(0.0, 0.0, 0.0),
                                      energy_transport=transport)
+            md.lbm.h_order = order
             xp = md.xp
             md.T = xp.asarray(np.where(metal, np.broadcast_to(T0[:, None, None], shape), 25.0))
             md.H = xp.interp(md.T, md._tt, md._HH)
@@ -322,7 +324,7 @@ def check_transport(dx=2.5e-6, steps=200):
             res = md.run(Laser(0.0, 0.3, 10e-6), [ScanVector(0.0, 0.0, 1e-9, 0.0, 1e-9 / t_end, power=0.0)])
             c1, v1 = moments(res.T[win, 8:16, 8:16].mean(axis=(1, 2)) - 2000.0)
             D = (v1 - v0) * dx ** 2 / (2 * t_end)
-            rows.append(dict(transport=transport, u_ms=u_ms, shift_cells=round(c1 - c0, 2),
+            rows.append(dict(transport=transport, h_order=order, u_ms=u_ms, shift_cells=round(c1 - c0, 2),
                              expected_shift=round(u_ms * t_end / dx, 2),
                              numerical_over_alpha=round((D - alpha) / alpha, 3),
                              upwind_over_alpha=round(u_ms * dx / 2 * (1 - u_ms * dt / dx) / alpha, 3)))

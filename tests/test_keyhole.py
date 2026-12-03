@@ -247,12 +247,12 @@ def test_extrapolated_surface_temperature_closes_the_half_cell_lag():
     assert lost["extrapolated"] > 1.1 * lost["cell"]
 
 
-@pytest.mark.parametrize("surface_T", ["cell", "extrapolated"])
-def test_melt_pool_with_rays_and_bubbles(surface_T):
+@pytest.mark.parametrize("surface_T,h_order", [("cell", 1), ("extrapolated", 1), ("cell", 2)])
+def test_melt_pool_with_rays_and_bubbles(surface_T, h_order):
     """The free-surface melt pool with the ray tracer and the bubble model: mass conserved,
     the energy balance closes on the booked residual, a flat plate absorbs A0 at first, and
     the diagnostics run; with the cell temperature or the extrapolated surface temperature for
-    evaporation and recoil."""
+    evaporation and recoil, and with the enthalpy carried at first or second order."""
     import tpmsfem as tf
     from tpmsfem.fem.materials import ThermalProperties
     from tpmsfem.process import Evaporation, Laser, ScanVector
@@ -271,6 +271,7 @@ def test_melt_pool_with_rays_and_bubbles(surface_T):
     md.ray_every = 5
     md.bubbles = BubbleModel()
     md.surface_T = surface_T
+    md.lbm.h_order = h_order
     q = md._ray_source(15 * h, 10 * h, 300.0, 25e-6)
     assert md.ray_stats["absorbed"] == pytest.approx(0.26, abs=1e-3)       # the flat plate
     assert float(q.sum()) * h ** 3 == pytest.approx(0.26 * 300.0, rel=1e-3)

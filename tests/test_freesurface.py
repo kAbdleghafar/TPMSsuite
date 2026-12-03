@@ -137,14 +137,17 @@ def test_sahoo_surface_tension():
     assert m.dsigma_dT(np.array(Tc - 100.0)) > 0.0 > m.dsigma_dT(np.array(Tc + 100.0))
 
 
-def test_energy_conserved_with_flow_and_mass_carried_heat():
-    """Marangoni flow with the enthalpy carried by the lattice mass flux: the energy error is
-    exactly the residual booked by the bounded transport, and that residual is small."""
+@pytest.mark.parametrize("h_order", [1, 2])
+def test_energy_conserved_with_flow_and_mass_carried_heat(h_order):
+    """Marangoni flow with the enthalpy carried by the lattice mass flux (upwind and second
+    order): the energy error is exactly the residual booked by the bounded transport, and that
+    residual is small."""
     h = 10e-6
     metal = np.zeros((24, 14, 12), bool)
     metal[1:-1, 1:-1, 1:7] = True
     md = FreeSurfaceMeltPool(_const_material(), h, metal, dt=2e-7, T0=25.0, T_max=8000.0, dsigma_dT=-1.1e-4,
                              energy_transport="lbm")
+    md.lbm.h_order = h_order
     y = h + 6 * h
     res = md.run(Laser(100.0, 0.35, 60e-6, depth=5e-6), [ScanVector(h + 40e-6, y, h + 180e-6, y, 0.8)])
     assert abs(res.mass_error) < 1e-12
@@ -152,10 +155,54 @@ def test_energy_conserved_with_flow_and_mass_carried_heat():
     assert abs(res.energy_residual) < 1e-2
 
 
+def _pulse_in_uniform_flow(h_order, kernel=None, u0=0.05, n=64, steps=200):
+    """A Gaussian pulse of h (sigma 3 cells) carried by a uniform flow along x, periodic, all
+    liquid: (shift, variance growth, peak, min, change of sum(rho h))."""
+    flag = np.full((n, 4, 4), LIQUID, np.int8)
+    s = FreeSurfaceLBM(flag, np.ones(flag.shape), tau=0.8, sigma=0.0, gravity=(0.0, 0.0, 0.0))
+    if kernel is not None:
+        s.kernel = kernel
+    s.h_order = h_order
+    u = np.zeros((3,) + flag.shape)
+    u[0] = u0
+    s.u = to_device(u)
+    s.f = s._feq(s.rho, s.u)
+    x = np.arange(n) + 0.5
+    s.h = to_device(np.broadcast_to((1.0 + np.exp(-(x - 20.0) ** 2 / 18.0))[:, None, None], flag.shape).copy())
+
+    def moments():
+        w = asnumpy(s.h)[:, 0, 0] - 1.0
+        c = (w * x).sum() / w.sum()
+        return c, (w * (x - c) ** 2).sum() / w.sum()
+    c0, v0 = moments()
+    E0 = float((s.rho * s.h).sum())
+    for _ in range(steps):
+        s.step()
+    c1, v1 = moments()
+    h = asnumpy(s.h)
+    return c1 - c0, v1 - v0, float(h.max()), float(h.min()), float((s.rho * s.h).sum()) - E0, s.h_residual
+
+
+def test_second_order_carry_cuts_the_numerical_diffusion():
+    """h_order 2 moves a pulse with the flow at a hundredth of the upwind scheme's numerical
+    diffusion (u dx / 2 (1 - u dt / dx)), conserves sum(mass h) exactly and makes no new
+    extrema."""
+    u0, steps = 0.05, 200
+    upwind = 2.0 * 0.5 * u0 * (1.0 - u0) * steps          # variance growth of the upwind scheme
+    sh1, dv1, *_ = _pulse_in_uniform_flow(1, u0=u0, steps=steps)
+    sh2, dv2, top, bottom, dE, res = _pulse_in_uniform_flow(2, u0=u0, steps=steps)
+    assert sh1 == pytest.approx(u0 * steps, abs=0.02) and sh2 == pytest.approx(u0 * steps, abs=0.05)
+    assert dv1 == pytest.approx(upwind, rel=0.02)
+    assert dv2 < 0.02 * upwind
+    assert top <= 2.0 and bottom >= 1.0 - 1e-12 and top > 1.9
+    assert abs(dE) < 1e-10 * 64 * 16 and abs(res) < 1e-10
+
+
+@pytest.mark.parametrize("h_order", [1, 2])
 @pytest.mark.parametrize("cs", [0.0, 0.15])
-def test_numba_kernel_matches_array_version(cs):
+def test_numba_kernel_matches_array_version(cs, h_order):
     """The fused numba step gives the array version's result (to round-off), with and without
-    the Smagorinsky sub-grid viscosity."""
+    the Smagorinsky sub-grid viscosity, for the upwind and the second-order carried value."""
     from tpmsfem.process import freesurface_kernels as K
 
     if not K.available():
@@ -168,6 +215,7 @@ def test_numba_kernel_matches_array_version(cs):
         s = FreeSurfaceLBM(flag, fill, tau=0.7 if cs == 0 else 0.502, sigma=0.01, gravity=(0.0, 0.0, -1e-4))
         s.smagorinsky = cs
         s.kernel = kern
+        s.h_order = h_order
         s.h = np.where(fill > 0, 1.0 + np.arange(fill.size).reshape(fill.shape) % 7, 0.0)
         for _ in range(60):
             s.step()
@@ -179,11 +227,12 @@ def test_numba_kernel_matches_array_version(cs):
     np.testing.assert_allclose(b.h, a.h, atol=1e-9)
 
 
+@pytest.mark.parametrize("h_order", [1, 2])
 @pytest.mark.parametrize("cs", [0.0, 0.15])
-def test_cuda_kernel_matches_array_version(cs):
+def test_cuda_kernel_matches_array_version(cs, h_order):
     """The fused CUDA step (CuPy) gives the array version's result to round-off, with and
-    without the sub-grid viscosity, the carried enthalpy, Darcy damping, a solid mask and a
-    body force."""
+    without the sub-grid viscosity, the carried enthalpy (upwind and second order), Darcy
+    damping, a solid mask and a body force."""
     if not on_gpu():
         pytest.skip("the CUDA kernel runs on the CuPy backend only")
     flag, fill = _droplet(n=20, r=5.0)
@@ -192,6 +241,7 @@ def test_cuda_kernel_matches_array_version(cs):
         s = FreeSurfaceLBM(flag, fill, tau=0.7 if cs == 0 else 0.502, sigma=0.01, gravity=(0.0, 0.0, -1e-4))
         s.smagorinsky = cs
         s.kernel = kern
+        s.h_order = h_order
         s.h = to_device(np.where(fill > 0, 1.0 + np.arange(fill.size).reshape(fill.shape) % 7, 0.0))
         x = np.arange(20)[:, None, None] + 0.0 * np.arange(20)[None, :, None] + 0.0 * np.arange(20)[None, None, :]
         s.damping = to_device(np.where(x < 4, 0.3, 0.0))
@@ -224,7 +274,7 @@ def test_cuda_normal_curvature_matches_array_version():
         np.testing.assert_allclose(b, a, rtol=0, atol=1e-12)
 
 
-@pytest.mark.parametrize("transport", ["lbm", "fv"])
+@pytest.mark.parametrize("transport", ["lbm", "lbm2", "fv"])
 def test_cuda_melt_pool_matches_array_version(transport):
     """A short laser track with Marangoni flow, recoil, evaporation and radiation: the fused
     CUDA path (stream-collide, normals, heat step) follows the array version to round-off.
@@ -238,8 +288,10 @@ def test_cuda_melt_pool_matches_array_version(transport):
     res = {}
     for kern in ("array", "cuda"):
         md = FreeSurfaceMeltPool(_const_material(), h, metal, dt=2e-7, T0=25.0, T_max=8000.0, dsigma_dT=-1.1e-4,
-                                 energy_transport=transport, evaporation=Evaporation(T_boil=3000.0), emissivity=0.3)
+                                 energy_transport=transport[:3], evaporation=Evaporation(T_boil=3000.0),
+                                 emissivity=0.3)
         md.lbm.kernel = kern
+        md.lbm.h_order = 2 if transport == "lbm2" else 1
         md.lbm.smagorinsky = 0.1
         y = h + 6 * h
         r = md.run(Laser(150.0, 0.35, 60e-6, depth=5e-6), [ScanVector(h + 40e-6, y, h + 100e-6, y, 0.8)])

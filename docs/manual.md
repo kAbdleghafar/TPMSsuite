@@ -1090,6 +1090,14 @@ print(f"keyhole depth {[round(1e6 * d) for d in kh]} um, absorbed {md.ray_stats[
   cells. `md.surface_T = "extrapolated"` reads the near-surface profile extrapolated to the
   interface instead (`tools/lbm/keyhole_ti64.py --surface-T extrapolated`). See
   [keyhole.md](keyhole.md), v1.1 diagnosis.
+* **Heat carried by the melt (v1.1 diagnosis, not validated).** With `energy_transport="lbm"`
+  each link of the lattice carries its mass flux times the donor cell's enthalpy (upwind,
+  `md.lbm.h_order = 1`, the v1.0 physics). Upwind spreads heat like an extra diffusivity of
+  u·dx/2, more than the melt's own at 10–20 m/s and 2.5 µm. `md.lbm.h_order = 2` carries the
+  donor's value plus half its van Leer limited slope: still conservative and free of new
+  extrema, with about 1 % of the upwind spreading on a smooth profile; the new value is bounded
+  by the cell's link partners, and what the bound removes is booked in `energy_residual`
+  (`tools/lbm/keyhole_ti64.py --h-order 2`). See [keyhole.md](keyhole.md), v1.1 diagnosis.
 * **Long runs.** `md.save_state(path)` / `md.load_state(path)` checkpoint; `run` resumes from
   `md.t` along the same path.
 

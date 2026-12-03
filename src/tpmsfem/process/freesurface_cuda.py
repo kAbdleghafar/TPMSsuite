@@ -28,6 +28,16 @@ __constant__ double WD[19] = {1.0/3.0,
 
 __device__ __forceinline__ int wrap(int a, int n) { return a < 0 ? a + n : (a >= n ? a - n : a); }
 
+// FreeSurfaceLBM's _face: the donor's value h1 plus half its van Leer limited slope (h2 the cell
+// beyond the donor, h0 the receiver); both cells of a link call it with the same three values
+template<typename REAL>
+__device__ __forceinline__ REAL link_face(const REAL h2, const REAL h1, const REAL h0)
+{
+    const REAL a = h1 - h2, b = h0 - h1;
+    const REAL ab = a * b;
+    return ab > (REAL)0.0 ? h1 + (REAL)0.5 * ((REAL)2.0 * ab / (a + b)) : h1;
+}
+
 template<typename REAL>
 __global__ void fs_stream_collide(
     const REAL* __restrict__ f, const signed char* __restrict__ flag, const REAL* __restrict__ mass,
@@ -39,7 +49,8 @@ __global__ void fs_stream_collide(
     const REAL tau0, const REAL magic, const REAL cs, const int shifted,
     REAL* __restrict__ f_out, REAL* __restrict__ rho_out, REAL* __restrict__ u_out,
     REAL* __restrict__ mass_out, REAL* __restrict__ E_in, REAL* __restrict__ M_in, REAL* __restrict__ M_out,
-    unsigned long long* limited, const int nx, const int ny, const int nz)
+    unsigned long long* limited, const int nx, const int ny, const int nz,
+    const int order, REAL* __restrict__ E_out, REAL* __restrict__ H_lo, REAL* __restrict__ H_hi)
 {
     const long long N = (long long)nx * ny * nz;
     const long long c = (long long)blockDim.x * blockIdx.x + threadIdx.x;
@@ -54,13 +65,16 @@ __global__ void fs_stream_collide(
         u_out[c] = (REAL)0.0; u_out[N + c] = (REAL)0.0; u_out[2 * N + c] = (REAL)0.0;
         mass_out[c] = mass[c];
         if (carry) { E_in[c] = (REAL)0.0; M_in[c] = (REAL)0.0; M_out[c] = (REAL)0.0; }
+        if (carry && order == 2) { E_out[c] = (REAL)0.0; H_lo[c] = h[c]; H_hi[c] = h[c]; }
         return;
     }
     const bool itf = fl == INTERFACE;
     const REAL rg = rho_g[c];
     const REAL ux0 = u_prev[c], uy0 = u_prev[N + c], uz0 = u_prev[2 * N + c];
     const REAL usq0 = ux0 * ux0 + uy0 * uy0 + uz0 * uz0;
-    REAL dm = 0.0, ein = 0.0, min_ = 0.0, mout = 0.0;
+    REAL dm = 0.0, ein = 0.0, min_ = 0.0, mout = 0.0, eout = 0.0;
+    const REAL hc = carry ? h[c] : (REAL)0.0;
+    REAL lo = hc, hi = hc;
     const REAL ex_ = eps[c];
     const bool sol = has_solid ? (solid[c] != 0) : false;
     const signed char a_t = itype[c];
@@ -106,7 +120,26 @@ __global__ void fs_stream_collide(
         } else {
             if (sf == LIQUID || sf == INTERFACE) J = ex;
         }
-        if (carry) {
+        if (carry && order == 2) {
+            if (J != (REAL)0.0) {
+                const REAL hn = h[s];
+                lo = hn < lo ? hn : lo;
+                hi = hn > hi ? hn : hi;
+                if (J > (REAL)0.0) {          // from n = x - c; the cell beyond is x - 2c
+                    const long long s2 = ((long long)wrap(ii - CX[q], nx) * ny + wrap(jj - CY[q], ny)) * nz
+                                         + wrap(kk - CZ[q], nz);
+                    const signed char f2 = flag[s2];
+                    const REAL fv = (f2 == LIQUID || f2 == INTERFACE) ? link_face<REAL>(h[s2], hn, hc) : hn;
+                    min_ += J; ein += J * fv;
+                } else {                      // to n; the cell beyond the donor x is x + c
+                    const long long s2 = ((long long)wrap(i + CX[q], nx) * ny + wrap(j + CY[q], ny)) * nz
+                                         + wrap(k + CZ[q], nz);
+                    const signed char f2 = flag[s2];
+                    const REAL fv = (f2 == LIQUID || f2 == INTERFACE) ? link_face<REAL>(h[s2], hc, hn) : hc;
+                    mout -= J; eout -= J * fv;
+                }
+            }
+        } else if (carry) {
             if (J > (REAL)0.0) { min_ += J; ein += J * h[s]; }
             else { mout -= J; }
         }
@@ -184,6 +217,7 @@ __global__ void fs_stream_collide(
     u_out[c] = ux; u_out[N + c] = uy; u_out[2 * N + c] = uz;
     mass_out[c] = itf ? mass[c] + dm : rho;
     if (carry) { E_in[c] = ein; M_in[c] = min_; M_out[c] = mout; }
+    if (carry && order == 2) { E_out[c] = eout; H_lo[c] = lo; H_hi[c] = hi; }
 }
 
 // sums over the 18 neighbours x + c of nf stacked fields A (nf, N)
@@ -413,8 +447,8 @@ def _grid(n):
 
 def stream_collide(lbm, flag, itype, rho_g, eps):
     """One fused stream-collide pass of ``lbm`` (a FreeSurfaceLBM on CuPy). Returns
-    (f, rho, u, mass, E_in, M_in, M_out, n_limited); the carried-flux arrays are None when
-    nothing is carried."""
+    (f, rho, u, mass, E_in, M_in, M_out, n_limited, order2); the carried-flux arrays are None when
+    nothing is carried; order2 is (E_out, H_lo, H_hi) with ``lbm.h_order`` 2, else None."""
     import cupy as cp
     dt = np.dtype(lbm.dtype)
     R = dt.type
@@ -430,6 +464,11 @@ def stream_collide(lbm, flag, itype, rho_g, eps):
         h = cp.ascontiguousarray(lbm.h, dtype=dt)
     else:
         E_in = M_in = M_out = h = cp.empty(1, dt)
+    order = 2 if (carry and getattr(lbm, "h_order", 1) == 2) else 1
+    if order == 2:
+        E_out, H_lo, H_hi = cp.empty(sh, dt), cp.empty(sh, dt), cp.empty(sh, dt)
+    else:
+        E_out = H_lo = H_hi = cp.empty(1, dt)
     solid = lbm.solid
     has_solid = solid is not None
     solid = cp.ascontiguousarray(solid, dtype=cp.uint8) if has_solid else cp.empty(1, cp.uint8)
@@ -447,11 +486,13 @@ def stream_collide(lbm, flag, itype, rho_g, eps):
             R(Kc), R(g[0]), R(g[1]), R(g[2]), R(lbm.w_plus), R(lbm.w_minus), R(float(lbm.u_limit or 0.0)),
             np.int32(carry), np.int32(has_solid), np.int32(has_force), np.int32(has_K),
             cp.ascontiguousarray(itype, dtype=cp.int8), R(lbm.tau), R(lbm.magic), R(float(lbm.smagorinsky)),
-            np.int32(bool(getattr(lbm, "shifted", False))), f_out, rho, u, mass, E_in, M_in, M_out, lim, np.int32(sh[0]), np.int32(sh[1]), np.int32(sh[2]))
+            np.int32(bool(getattr(lbm, "shifted", False))), f_out, rho, u, mass, E_in, M_in, M_out, lim, np.int32(sh[0]), np.int32(sh[1]), np.int32(sh[2]),
+            np.int32(order), E_out, H_lo, H_hi)
     k(*_grid(N), args)
     if not carry:
         E_in = M_in = M_out = None
-    return f_out, rho, u, mass, E_in, M_in, M_out, int(lim.get()[0])
+    order2 = (E_out, H_lo, H_hi) if order == 2 else None
+    return f_out, rho, u, mass, E_in, M_in, M_out, int(lim.get()[0]), order2
 
 
 def nb_sums(arrays, dtype):
