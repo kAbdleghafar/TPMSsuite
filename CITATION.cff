@@ -1,0 +1,22 @@
+# Citation metadata. GitHub shows it as "Cite this repository"; Zenodo reads it when a release
+# is archived. The DOI is added after the first archived release (docs/release.md).
+cff-version: 1.2.0
+message: "If you use TPMSsuite, please cite it as below."
+title: "TPMSsuite: TPMS lattices from design to laser-process defects"
+type: software
+authors:
+  - family-names: Abdelghafar
+    given-names: Khaled
+repository-code: "https://github.com/kAbdleghafar/TPMSsuite"
+license: Apache-2.0
+keywords:
+  - triply periodic minimal surfaces
+  - lattice structures
+  - finite element method
+  - homogenisation
+  - additive manufacturing
+  - laser powder bed fusion
+  - residual stress
+  - melt pool
+  - keyhole
+  - AM-Bench
