@@ -370,7 +370,9 @@ solver is not part of the v1.0 claims.
 
 * **Both conditions fail.** Five of six cases are outside ±20 %; the fitted error changes by 37
   points across Ke (allowed: 20).
-* **Not resolution.** T3 gave −20 % at 3.33 µm and −19 % at 2.5 µm.
+* **Not resolution between 3.33 and 2.5 µm.** T3 gave −20 % at 3.33 µm and −19 % at 2.5 µm. That
+  step is small: the wall checks below find two errors proportional to the cell size, and it changes
+  each of them by only a quarter, so a finer grid is not ruled out.
 * **Not an unfinished keyhole.** In every finished case the depth is flat across the averaging
   window (first, middle and last third within 3 µm; T6 244 / 245 / 241 µm).
 * **Not the recoil cap.** At most 21 interface cells were clipped in any one step (T6), none in T2.
@@ -390,6 +392,60 @@ solver is not part of the v1.0 claims.
   (`test_resumed_run_keeps_its_energy_balance`).
 
 The next study (v1.1) gets its own pass rule, written down before it runs.
+
+### v1.1 diagnosis, step 1: how the solver heats a keyhole wall
+
+In the validation runs the keyhole walls sit near or below the boiling point (3,287 °C), where the
+recoil pressure is only about 0.5 atm. `tools/lbm/keyhole_wall_checks.py` (CPU, about 5 minutes;
+results in `tools/lbm/keyhole_wall_checks.json`) asks where the wall heat goes:
+* a uniform beam heats flat and inclined walls with the flow frozen, compared with exact or
+  fine-grid 1-D solutions;
+* a hot pulse in a uniform melt flow measures how much heat the flow spreads numerically.
+
+* **The stepped surface is not the problem.**
+  * *Area.* Surface area per interface cell, the weight of evaporation and radiation: within 2.2 %
+    of the true area at 0–75°.
+  * *Absorption.* Absorbed fraction on the plane: within 1–4 % of the Fresnel value. All of it reaches
+    the heat equation; none is lost to the heat-capacity floor of nearly empty cells.
+  * *Conduction.* Constant properties at 1 GW/m²: cell temperatures are within 0.05 % (flat plate,
+    full top cell) to 6 % (30° and 60°) of the exact solution.
+  * *Ti-6Al-4V at 10 GW/m².* The 45° and 60° walls stay within 50 K of the flat wall until boiling.
+* **The surface cell lags the surface.** Evaporation and recoil read the mean temperature of the
+  interface cell. While conduction carries most of the absorbed flux, that mean lies about
+  q·dx/(2k) below the true surface temperature. Lag at 10 GW/m², Ti-6Al-4V (1-D reference on a
+  0.1 µm grid):
+
+  | cells | wall | 2 µs | 8 µs | 16 µs | 32 µs |
+  |---|---|---|---|---|---|
+  | | reference surface temperature | 1,934 °C | 3,283 °C | 3,875 °C | 4,076 °C |
+  | 1.25 µm | flat | 169 K | 83 K | −1 K | −13 K |
+  | 2.5 µm | flat | 313 K | 248 K | 35 K | −7 K |
+  | 3.33 µm | flat | 346 K | 354 K | 64 K | −4 K |
+  | 2.5 µm | flat, top cell 20 % full | 415 K | 369 K | 138 K | 45 K |
+  | 2.5 µm | 45° | 340 K | 290 K | 72 K | −42 K |
+  | 3.33 µm | 45° | 432 K | 405 K | 123 K | −44 K |
+
+  * *Near boiling.* The validation walls are near boiling, where a 250–350 K lag at 2.5–3.33 µm
+    means the recoil is evaluated 3–4 times too low.
+  * *Above about 3,800 °C.* Once evaporation takes a large share of the flux, the evaporation pins
+    the cell temperature itself and the lag closes.
+* **The melt flow spreads heat numerically.** Both enthalpy transports (`lbm` and `fv`) are
+  first-order upwind.
+  * *Size.* A hot pulse in a uniform flow spreads with an extra diffusivity of u·dx/2·(1 − u·dt/dx),
+    matched to within 4 %. At 2.5 µm that is 0.6, 1.2 and 2.2–2.3 times the physical diffusivity of
+    liquid Ti-6Al-4V at 5, 10 and 20 m/s.
+  * *Effect on the wall.* Where the flow runs along a wall inclined to the grid, this acts as extra
+    conductivity and draws heat from the wall into the melt.
+  * *Consequence.* Switching the transport from `lbm` to `fv` would not change it.
+* **What this means.**
+  * Both errors cool the wall where the recoil is computed, and both shrink with the cell size.
+  * Neither is shown to cause the depth deficit. They are the first candidates for step 2:
+    * a surface temperature for evaporation and recoil, reconstructed at the interface instead of
+      taken as the cell mean;
+    * a higher-order, limited enthalpy transport;
+    * a grid study beyond the 3.33 → 2.5 µm step.
+  * The run logs keep only the fastest cell's speed (13–45 m/s), not the speed along the walls, so
+    they cannot say how large the numerical spreading is in the runs.
 
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
