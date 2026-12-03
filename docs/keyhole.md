@@ -563,7 +563,8 @@ results in `tools/lbm/keyhole_wall_checks.json`) asks where the wall heat goes:
   of the absorbed energy, against 4.3e-4 upwind.
 
 **CPU pilot: T3 at 5 µm.** Same box and settings as the 2a pilot; logs in
-`tools/lbm/keyhole_runs/order2_pilot/`.
+`tools/lbm/keyhole_runs/order2_pilot/`, with `keyhole_figure.py compare` (v1.0 against 2b, 2a
+against 2a + 2b) in `comparison.json` there.
 * *Depth.*
 
   | | 40–80 µs | 80–120 µs | 100–120 µs | fastest cell, median, 60–120 µs | droplets at 120 µs |
@@ -571,11 +572,11 @@ results in `tools/lbm/keyhole_wall_checks.json`) asks where the wall heat goes:
   | v1.0 (cell, upwind) | 57.0 µm | 86.4 µm | 91.9 µm | 19.3 m/s | 12 |
   | 2a: extrapolated surface temperature | 58.4 µm | 93.6 µm | 100.0 µm | 9.7 m/s | 4 |
   | 2b: second order | 53.1 µm | 84.0 µm | 89.8 µm | 27.5 m/s | 17 |
-  | 2a + 2b | running | | | | |
+  | 2a + 2b | 57.2 µm | 92.0 µm | 98.3 µm | 9.5 m/s | 2 |
 
-* *Conservation.* Mass error 7e-13; energy residual (booked) 0.49 % with second order, against
-  0.45 % upwind.
-* *Reading (2b alone).*
+* *Conservation.* Mass error 7e-13 in all four runs. Energy residual (booked): 0.49 % with
+  second order against 0.45 % upwind; 0.35 % with 2a + 2b against 0.25 % with 2a.
+* *Reading.*
   * Second order does not deepen the keyhole at 5 µm: it is 2–3 µm (3 %) shallower. Each pilot
     is a single run, so a difference this small may be scatter.
   * The melt moves faster (median fastest cell 27.5 against 19.3 m/s) and throws off more
@@ -584,6 +585,20 @@ results in `tools/lbm/keyhole_wall_checks.json`) asks where the wall heat goes:
   * A likely reason the depth does not change, not tested: upwind spreads heat along the flow,
     and the melt flows mostly along the keyhole wall rather than through it. Step 1's extra
     conductivity then draws less heat out of the wall than its size suggested.
+  * With the extrapolated surface temperature, second order changes nothing that matters: the
+    keyhole is 1–2 µm shallower than with 2a alone, and the flow is as calm (9.5 against
+    9.7 m/s).
+  * So, of the two step-1 errors, only the surface-temperature lag moves the depth, by +8 % at
+    5 µm. The numerical spreading, though 0.6–2.2 times the melt's conductivity, does not.
+    Neither comes near the validation deficit (−19 to −58 %).
+  * *What this means for step 2c (GPU).*
+    * The 2a runs (`surfaceT`: T2 and T4 at 2.5 µm) remain the useful test: does the
+      surface-temperature effect grow at steady state?
+    * The 2b runs (`order2`) are low priority. If run, T2 alone is enough (`SURFACE_CASES=T2:150e-6`),
+      to confirm at 2.5 µm what the pilot shows at 5 µm.
+    * The grid check (T2 at 1.67 µm) is still open. So is everything step 1 did not check:
+      multiple reflections in a deep keyhole (step 1 checked absorption on a single wall), the
+      recoil model and the material data.
 
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 

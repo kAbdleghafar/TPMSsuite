@@ -13,5 +13,20 @@
   "variant_error_pct": -53.92203161396583,
   "variant_absorbed": 0.5572495378107807,
   "variant_front_tan": 1.4501791634573467
+ },
+ {
+  "case": "T3",
+  "base": "T3_dx5um_sTx.json",
+  "variant": "T3_dx5um_sTx_h2.json",
+  "variant_finished": true,
+  "measured_um": 169.4,
+  "base_depth_um": 86.3937827744502,
+  "base_error_pct": -49.00012823231984,
+  "base_absorbed": 0.5899381035626604,
+  "base_front_tan": 1.621156387656048,
+  "variant_depth_um": 85.06470577123036,
+  "variant_error_pct": -49.78470733693603,
+  "variant_absorbed": 0.5796061383997507,
+  "variant_front_tan": 1.6278656850276134
  }
 ]
