@@ -1,9 +1,10 @@
 # Citation metadata. GitHub shows it as "Cite this repository"; Zenodo reads it when a release
-# is archived. The DOI is added after the first archived release (docs/release.md).
+# is archived. doi is the concept DOI (all versions); the 1.0.0 version DOI is under identifiers.
 cff-version: 1.2.0
 message: "If you use TPMSsuite, please cite it as below."
 title: "TPMSsuite: TPMS lattices from design to laser-process defects"
 type: software
+doi: 10.5281/zenodo.24789446
 version: "1.0.0"
 date-released: "2026-12-03"
 authors:
@@ -12,6 +13,13 @@ authors:
     orcid: "https://orcid.org/0000-0003-3989-4382"
 repository-code: "https://github.com/kAbdleghafar/TPMSsuite"
 license: Apache-2.0
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24789446
+    description: Concept DOI, all versions
+  - type: doi
+    value: 10.5281/zenodo.24789447
+    description: Version 1.0.0
 keywords:
   - triply periodic minimal surfaces
   - lattice structures

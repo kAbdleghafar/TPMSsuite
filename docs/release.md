@@ -26,6 +26,15 @@ Zenodo only archives releases published *after* this switch, so do it before ste
    (this release). Cite the version DOI in the paper; add the concept DOI to `CITATION.cff`
    (`doi:`) and a badge to the README.
 
+## Released versions
+
+| version | date | version DOI | concept DOI (all versions) |
+|---|---|---|---|
+| 1.0.0 | 2026-12-03 | [10.5281/zenodo.24789447](https://doi.org/10.5281/zenodo.24789447) | [10.5281/zenodo.24789446](https://doi.org/10.5281/zenodo.24789446) |
+
+The 1.0.0 release was first published before Zenodo had picked up the renamed repository and was
+not archived; it was deleted and published again from the same tag (same commit, `59eb1dd`).
+
 ## What the v1.0 release contains
 
 Only the validated calculations are claimed in the paper; the rest of the code ships but is

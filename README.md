@@ -2,6 +2,8 @@
 
 ![TPMSsuite: an integrated computational framework for architected materials (geometry, physics, performance)](docs/img/tpmssuite_thumbnail.jpg)
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24789446.svg)](https://doi.org/10.5281/zenodo.24789446)
+
 **An open-source, GPU-ready suite for triply periodic minimal surface (TPMS) structures, from
 the geometry to the as-built part.**
 
@@ -261,6 +263,13 @@ am.remove_from_plate()   # spring-back, final residual stress
   Report percentiles, and use tet10 meshes of the smoothed surface for hot-spot or fatigue assessment.
   Use at least 4 voxels across the thinnest wall and check with a GCI study.
 * Geometric multigrid applies to voxel meshes only. Tet meshes use AMG on the CPU, or Jacobi-PCG on the GPU.
+
+## Citing TPMSsuite
+
+Version 1.0.0 is archived on Zenodo: [doi:10.5281/zenodo.24789447](https://doi.org/10.5281/zenodo.24789447).
+To cite whichever version is newest, use [doi:10.5281/zenodo.24789446](https://doi.org/10.5281/zenodo.24789446).
+GitHub's "Cite this repository" button gives the reference in APA and BibTeX, from `CITATION.cff`.
+`benchmarks/literature/reproduce_v1.sh` reproduces the validated results of version 1.0.0.
 
 ## Contributors
 
