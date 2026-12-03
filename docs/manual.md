@@ -1084,6 +1084,12 @@ print(f"keyhole depth {[round(1e6 * d) for d in kh]} um, absorbed {md.ray_stats[
   within the density-jump cap; the one-way interface exchange (`lbm.interface_rules`, default)
   keeps stray cells from spraying off the wall; the Smagorinsky viscosity stops the bulk melt
   from running away. Watch `md.recoil_clipped` and `md.lbm.limited`: they should stay near zero.
+* **Surface temperature (v1.1 diagnosis, not validated).** By default evaporation, radiation
+  and recoil read the interface cell's mean temperature (`md.surface_T = "cell"`, the v1.0
+  physics). That mean lags the surface by about q·dx/(2k): 250–350 K at 10 GW/m² with 2.5–3.33 µm
+  cells. `md.surface_T = "extrapolated"` reads the near-surface profile extrapolated to the
+  interface instead (`tools/lbm/keyhole_ti64.py --surface-T extrapolated`). See
+  [keyhole.md](keyhole.md), v1.1 diagnosis.
 * **Long runs.** `md.save_state(path)` / `md.load_state(path)` checkpoint; `run` resumes from
   `md.t` along the same path.
 

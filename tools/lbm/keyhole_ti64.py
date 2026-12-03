@@ -144,6 +144,7 @@ def build(args):
     if args.recoil_cap is not None:
         md.recoil_cap = args.recoil_cap
     md.lbm.smagorinsky = args.smagorinsky
+    md.surface_T = args.surface_T
     powder_info = {}
     if bed is not None and args.powder_k > 0:    # point-like particle contacts (see FreeSurfaceMeltPool.set_powder)
         c, k, k1 = md.set_powder(bed_label, target=args.powder_k)
@@ -178,7 +179,8 @@ def build(args):
     z_surf = (npl + 1) * dx
     info = dict(case=args.case, scenario=scen, P=P, v=v, r0=r0, dx=dx, dt=dt, shape=list(n), plate=plate,
                 z_surface=z_surf, y=y, measured_depth=meas["e_m"] if meas else None,
-                measured_eta=meas["eta"] if meas else None, Ke=ke_steady(P, v, r0)[0], dtype=args.dtype, **extra)
+                measured_eta=meas["eta"] if meas else None, Ke=ke_steady(P, v, r0)[0], dtype=args.dtype,
+                surface_T=args.surface_T, **extra)
     if bed is not None:                          # depths stay measured from the plate surface
         info.update(powder_layer=layer, particles=int(len(bed.radii)), powder_packing=float(bed.packing_density),
                     seed=args.seed, **powder_info)
@@ -223,6 +225,10 @@ def main():
     ap.add_argument("--k-over-n", type=float, default=1.0)
     ap.add_argument("--recoil-cap", type=float, default=None)
     ap.add_argument("--smagorinsky", type=float, default=0.15, help="sub-grid (LES) constant; 0: off")
+    ap.add_argument("--surface-T", default="cell", choices=["cell", "extrapolated"],
+                    help="temperature that evaporation and recoil read: the interface cell's mean (v1.0) or the "
+                         "near-surface profile extrapolated to the interface; 'extrapolated' adds _sTx to the "
+                         "file names")
     ap.add_argument("--no-bubbles", action="store_true")
     ap.add_argument("--checkpoint", type=float, default=20.0, help="minutes between checkpoints")
     ap.add_argument("--redo", action="store_true", help="rerun a case that has already finished")
@@ -250,6 +256,8 @@ def main():
         tag += f"_powder{args.powder_layer * 1e6:g}um"
         if args.powder_k > 0:                    # with point-like contacts (runs before them: no suffix)
             tag += f"_k{100 * args.powder_k:g}"
+    if args.surface_T == "extrapolated":         # never resumes or overwrites a v1.0-physics run
+        tag += "_sTx"
     if args.label:
         tag += f"_{args.label}"
     if args.perturb:

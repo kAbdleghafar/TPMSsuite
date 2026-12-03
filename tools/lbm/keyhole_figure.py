@@ -9,6 +9,7 @@ same max/min over the middle of their tracks), mean absorbed fraction, mean fron
     python tools/lbm/keyhole_figure.py check <folder>     # one run: sections, depth, absorption
     python tools/lbm/keyhole_figure.py validate [--out PNG] RUN.json ...   # the given runs (any tags)
     python tools/lbm/keyhole_figure.py closure [--out PNG] [--sections RUN.json] [--times 0,10,25,60] RUN.json ...
+    python tools/lbm/keyhole_figure.py compare [--out JSON] BASE.json NEW.json [BASE.json NEW.json ...]
 
 The validate mode also applies the pass rule fixed before the 2.5 um batch was run (docs/keyhole.md,
 "Pass rule"): see ``verdict``.
@@ -60,6 +61,36 @@ def summarise(path):
                 mass_error=d.get("mass_error"), energy_balance=d.get("energy_balance"),
                 energy_residual=d.get("energy_residual"), mlups=d.get("mlups"),
                 t=[r["t"] for r in log], depth_series=[r["depth"] for r in log])
+
+
+def compare(paths, out=None):
+    """Pairs of runs (baseline, variant), e.g. a v1.1 diagnosis run against the validation run
+    of the same case: second-half depth against the X-ray depth, absorbed fraction, front-wall
+    tangent. Prints a table and writes ``out`` (JSON). No figure and no verdict: the pass rule
+    belongs to the validation batch."""
+    rows = []
+    for a, b in zip(paths[0::2], paths[1::2]):
+        ra, rb = (summarise(p) if os.path.exists(p) else None for p in (a, b))
+        if ra is None or rb is None:
+            print(f"compare: {a if ra is None else b} missing or empty")
+            continue
+        meas = ra["measured_depth_um"]
+        row = dict(case=ra["case"], base=os.path.basename(a), variant=os.path.basename(b),
+                   variant_finished=rb["finished"], measured_um=meas)
+        for k, r in (("base", ra), ("variant", rb)):
+            row.update({f"{k}_depth_um": r["depth_um"],
+                        f"{k}_error_pct": None if meas is None else 100.0 * (r["depth_um"] / meas - 1.0),
+                        f"{k}_absorbed": r["absorbed"], f"{k}_front_tan": r["front_tan"]})
+        rows.append(row)
+        err = (lambda k: "" if meas is None else f" ({row[k]:+.0f} %)")
+        print(f"{row['case']:>12s}  X-ray {meas or float('nan'):5.0f} um   base {row['base_depth_um']:5.0f} um"
+              f"{err('base_error_pct')}  variant {row['variant_depth_um']:5.0f} um{err('variant_error_pct')}"
+              f"{'' if rb['finished'] else ' (unfinished)'}   absorbed {row['base_absorbed']:.2f} -> "
+              f"{row['variant_absorbed']:.2f}   front tan {row['base_front_tan']:.2f} -> {row['variant_front_tan']:.2f}")
+    if out:
+        with open(out, "w") as fh:
+            json.dump(rows, fh, indent=1)
+    return rows
 
 
 CASES = ("T1", "T2", "T3", "T4", "T5", "T6")
@@ -449,6 +480,15 @@ if __name__ == "__main__":
                 kw[key] = conv(args[i + 1])
                 del args[i:i + 2]
         closure_figure(args, **kw)
+        sys.exit()
+    if len(sys.argv) > 3 and sys.argv[1] == "compare":
+        # compare [--out JSON] BASE.json NEW.json ...: variants against their baselines
+        args, out = sys.argv[2:], None
+        if "--out" in args:
+            i = args.index("--out")
+            out = args[i + 1]
+            del args[i:i + 2]
+        compare(args, out=out)
         sys.exit()
     if len(sys.argv) > 2 and sys.argv[1] == "validate":
         # validate [--out PNG] RUN.json ...: the X-ray comparison of the given runs

@@ -195,10 +195,64 @@ def test_bubble_pressure_follows_volume():
     assert bm.bubbles == [] and bm.released == 1 and np.allclose(dp, 0.0)
 
 
-def test_melt_pool_with_rays_and_bubbles():
+def test_extrapolated_surface_temperature_closes_the_half_cell_lag():
+    """Flat plate under a uniform flux, flow frozen, constant properties: the interface cell's
+    mean lags the exact surface temperature by about q dx / (2 k); the temperature extrapolated
+    to the interface (what evaporation and recoil read with surface_T = "extrapolated") does
+    not. The surface physics changes the run only through that temperature, and the energy
+    balance still closes."""
+    import math
+
+    import tpmsfem as tf
+    from tpmsfem.fem.materials import ThermalProperties
+    from tpmsfem.process import Evaporation, Laser, ScanVector
+    from tpmsfem.process.freesurface import FreeSurfaceMeltPool
+
+    k, rho, cp = 33.4, 3920.0, 830.0
+    th = ThermalProperties.from_si([0.0, 20000.0], [k, k], [cp, cp], rho, 0.0)
+    mat = tf.Material("const", 110_000.0, 0.34, thermal=th, density=rho * 1e-12)
+    dx, t_end = 2.5e-6, 10e-6
+    metal = np.zeros((8, 8, 40), bool)
+    metal[1:-1, 1:-1, 1:31] = True
+    xc = 4 * dx
+    lag = {}
+    for mode in ("cell", "extrapolated"):
+        md = FreeSurfaceMeltPool(mat, dx, metal, dt=1e-8, T0=25.0, T_max=9000.0)
+        md.surface_T = mode
+        laser = Laser(1.0, 1.0, 1.0)                     # 1 m radius: uniform over the plate
+        q = asnumpy(md._laser_source(xc, xc, 1.0, 1.0, 1.0, 0.0))
+        q_abs = q[3, 3].sum() * dx                       # W/m^2 per watt
+        P = 1e9 / q_abs                                  # 1 GW/m^2 absorbed
+        res = md.run(laser, [ScanVector(xc, xc, xc + 1e-12, xc, 1e-12 / t_end, power=P)], frozen_flow=True)
+        s = math.sqrt(k / (rho * cp) * t_end)
+        dTs = 2e9 / k * s / math.sqrt(math.pi)          # exact surface rise
+        top = (res.flag == INTERFACE)[1:-1, 1:-1]
+        Tc = res.T[1:-1, 1:-1][top].mean()
+        Ts = asnumpy(md._surface_temperature(md.lbm.normal_curvature(1)[0]))[1:-1, 1:-1][top].mean()
+        lag[mode] = ((25.0 + dTs - Tc) / dTs, (25.0 + dTs - Ts) / dTs)
+        assert abs(res.energy_balance) < 1e-10
+    assert lag["cell"][0] > 0.08                         # the cell mean: about half a cell's drop
+    assert abs(lag["cell"][1]) < 0.04                    # extrapolated: within a few percent
+    assert lag["cell"][0] == pytest.approx(lag["extrapolated"][0], abs=1e-12)   # no losses: same run
+    # with evaporation the extrapolated surface reads hotter and so loses more, conservatively
+    lost = {}
+    for mode in ("cell", "extrapolated"):
+        md = FreeSurfaceMeltPool(mat, dx, metal, dt=1e-8, T0=3000.0, T_max=9000.0,
+                                 evaporation=Evaporation(T_boil=3290.0, L_v=9.3e6, M=0.048))
+        md.surface_T = mode
+        res = md.run(Laser(1.0, 1.0, 1.0), [ScanVector(xc, xc, xc + 1e-12, xc, 1e-12 / 2e-6, power=10 * P)],
+                     frozen_flow=True)
+        assert abs(res.energy_balance) < 1e-10
+        lost[mode] = md.lost
+    assert lost["extrapolated"] > 1.1 * lost["cell"]
+
+
+@pytest.mark.parametrize("surface_T", ["cell", "extrapolated"])
+def test_melt_pool_with_rays_and_bubbles(surface_T):
     """The free-surface melt pool with the ray tracer and the bubble model: mass conserved,
     the energy balance closes on the booked residual, a flat plate absorbs A0 at first, and
-    the diagnostics run."""
+    the diagnostics run; with the cell temperature or the extrapolated surface temperature for
+    evaporation and recoil."""
     import tpmsfem as tf
     from tpmsfem.fem.materials import ThermalProperties
     from tpmsfem.process import Evaporation, Laser, ScanVector
@@ -216,6 +270,7 @@ def test_melt_pool_with_rays_and_bubbles():
     md.rays = RayTracer(A0=0.26)
     md.ray_every = 5
     md.bubbles = BubbleModel()
+    md.surface_T = surface_T
     q = md._ray_source(15 * h, 10 * h, 300.0, 25e-6)
     assert md.ray_stats["absorbed"] == pytest.approx(0.26, abs=1e-3)       # the flat plate
     assert float(q.sum()) * h ** 3 == pytest.approx(0.26 * 300.0, rel=1e-3)

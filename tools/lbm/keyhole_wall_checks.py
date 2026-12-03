@@ -16,10 +16,12 @@ deposit   where the ray tracer puts the absorbed power: absorbed fraction agains
           in cells below the heat-capacity floor eps_min, share the heat step applies.
 exact     constant properties, no phase change or losses, 1 GW/m^2: cell temperatures against
           the exact constant-flux solution at each cell's metal centroid; the surface cell
-          (the one evaporation and recoil read) against the true surface temperature.
+          (what evaporation and recoil read by default) and the extrapolated surface
+          temperature (surface_T = "extrapolated") against the true surface temperature.
 ti64      Gan et al.'s Ti-6Al-4V with evaporation and radiation, 10 GW/m^2 absorbed (a keyhole
-          front wall), 1.25-3.33 um cells, flat and 45/60 deg walls: the surface-cell temperature
-          against the surface temperature of a 1-D enthalpy solution on a 0.1 um grid.
+          front wall), 1.25-3.33 um cells, flat and 45/60 deg walls, with surface_T "cell" and
+          "extrapolated": the temperature the surface physics reads against the surface
+          temperature of a 1-D enthalpy solution on a 0.1 um grid.
 transport a Gaussian temperature pulse in a uniform flow of liquid Ti-6Al-4V (all cells liquid):
           its variance grows as 2 D t; D - alpha is the numerical diffusion of the enthalpy
           transport ("lbm" and "fv"), against the first-order upwind value u dx / 2 (1 - u dt / dx).
@@ -206,9 +208,11 @@ def check_exact(dx=2.5e-6, t_end=10e-6, q_abs=1e9):
         dTs = exact_rise(0.0, t_end, q_true)
         err = res.T[win] - 25.0 - exact_rise(depth[win] * dx, t_end, q_true)
         surf = win & (res.flag == INTERFACE)
+        Ts = asnumpy(md._surface_temperature(md.lbm.normal_curvature(1)[0]))
         rows.append(dict(deg=deg, top_fill=top, q_abs_GW=round(q_true / 1e9, 4), surface_rise_K=round(dTs, 1),
                          rms_cell_error=round(float(np.sqrt(np.mean(err ** 2)) / dTs), 4),
                          surface_cell_below_surface=round(float(np.mean(25.0 + dTs - res.T[surf])) / dTs, 4),
+                         extrapolated_below_surface=round(float(np.mean(25.0 + dTs - Ts[surf])) / dTs, 4),
                          half_cell_drop=round(q_true * dx / (2 * K_LIQ) / dTs, 4),
                          energy_balance=float(res.energy_balance)))
     return rows
@@ -253,7 +257,7 @@ def check_ti64(q_abs=1e10, t_list=(2e-6, 8e-6, 16e-6, 32e-6)):
     rows = []
     cases = [(1.25e-6, 0.0, 1.0), (2.5e-6, 0.0, 1.0), (10e-6 / 3, 0.0, 1.0), (2.5e-6, 0.0, 0.2),
              (2.5e-6, 45.0, None), (2.5e-6, 60.0, None), (10e-6 / 3, 45.0, None)]
-    for dx, deg, top in cases:
+    for (dx, deg, top), mode in [(c, m) for c in cases for m in ("cell", "extrapolated")]:
         if deg == 0.0:
             shape = (6, 6, int(round(160e-6 / dx)))
             fill, _ = flat_fill(shape, int(round(130e-6 / dx)), top)
@@ -265,19 +269,22 @@ def check_ti64(q_abs=1e10, t_list=(2e-6, 8e-6, 16e-6, 32e-6)):
             fill, _ = plane_fill(shape, deg)
             win = interior(shape, int(round(70e-6 / dx)))
         md = model(TM.material(), dx, fill, dx / 250.0, evaporation=TM.evaporation(), emissivity=0.3)
+        md.surface_T = mode
         surf = win & (asnumpy(md.lbm.flag) == INTERFACE)
         mtl = win & (fill > 0)
+        normal = md.lbm.normal_curvature(1)[0]          # static surface
 
-        def rec(m, surf=surf, mtl=mtl):
+        def rec(m, surf=surf, mtl=mtl, normal=normal):
             T = asnumpy(m.T)
-            return float(T[surf].mean()), float(T[mtl].max())
+            Ts = asnumpy(m._surface_temperature(normal)) if m.surface_T == "extrapolated" else T
+            return float(Ts[surf].mean()), float(T[mtl].max())
         res, hist = heat(md, beam_intensity(q_abs, deg), max(t_list), every=25, record=rec)
         pts = []
         for r in ref:
             _, (Ti, Tmax) = min(hist, key=lambda h: abs(h[0] * 1e6 - r["t_us"]))
-            pts.append(dict(t_us=r["t_us"], T_surface_ref=round(r["T_surface"]), T_surface_cell=round(Ti),
+            pts.append(dict(t_us=r["t_us"], T_surface_ref=round(r["T_surface"]), T_surface_read=round(Ti),
                             T_hottest_cell=round(Tmax), deficit_K=round(r["T_surface"] - Ti)))
-        rows.append(dict(dx_um=round(dx * 1e6, 2), deg=deg, top_fill=top, eps_min=round(md.eps_min, 3),
+        rows.append(dict(dx_um=round(dx * 1e6, 2), deg=deg, top_fill=top, surface_T=mode, eps_min=round(md.eps_min, 3),
                          energy_balance=float(res.energy_balance), points=pts))
     return dict(q_abs_GW=q_abs / 1e9, reference=ref, model=rows)
 

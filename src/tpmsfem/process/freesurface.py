@@ -856,6 +856,11 @@ class FreeSurfaceMeltPool:
         # carried with the lattice mass flux itself (conserved through filling and emptying)
         self.energy_transport = energy_transport
         self.heat_weight = "mass"           # lattice mass (conserves heat through mass exchange) or "fill"
+        # temperature that evaporation, radiation and recoil read on an interface cell: "cell" (the
+        # cell's mean) or "extrapolated" (the near-surface profile extrapolated to the interface,
+        # see _surface_temperature)
+        self.surface_T = "cell"
+        self.surface_T_depths = (1.0, 2.0)       # sample depths [cells] of the extrapolation
         self.recoil_cap = 0.1                 # largest recoil density jump on the lattice (3 p dt^2 / rho dx^2)
         self.recoil_clipped = 0               # most interface cells clipped in one step
         # keyhole physics (tpmsfem.process.keyhole): a RayTracer replaces the vertical
@@ -1167,6 +1172,70 @@ class FreeSurfaceMeltPool:
         self._melt_powder()
         return e_in, e_out
 
+    def _surface_temperature(self, n, depths=None, max_shift=1500.0):
+        """Temperature at the interface [degC] for evaporation, radiation and recoil.
+
+        On each interface cell: the temperature profile under the surface, sampled at
+        ``depths`` cells (default ``self.surface_T_depths``) below the interface along the
+        normal ``n`` (unit, into the metal; trilinear over metal cells only), extrapolated to
+        the interface with the polynomial through the samples (linear for two depths,
+        quadratic for three). Elsewhere, and where a sample has too little metal around it
+        (thin films, droplets), the cell temperature. The interface point is the cell centre
+        moved against the normal by (fill - 1/2) cells (exact for a plane along a lattice
+        axis); the shift from the cell temperature is capped at ``max_shift`` K.
+
+        Why: an interface cell's mean lies about q dx / (2 k) below the surface temperature
+        while a flux q is conducted into the metal: 250-350 K at 10 GW/m^2 with 2.5-3.33 um
+        cells, near the boiling point, where the vapour pressure doubles every ~170 K. The
+        linear extrapolation from 1 and 2 cells brings that under 50 K at 2.5 um; the quadratic
+        one overshoots in thin thermal layers (tools/lbm/keyhole_wall_checks.py)."""
+        xp = self.xp
+        T = self.T
+        I, J, K = xp.nonzero(self.lbm.flag == INTERFACE)
+        if int(I.size) == 0:
+            return T
+        dt_ = self.dtype
+        m = self.metal()
+        nx, ny, nz = self.shape
+        nn = [n[a][I, J, K] for a in range(3)]
+        off = xp.clip(self.lbm.mass[I, J, K] / self.lbm.rho[I, J, K], 0.0, 1.0) - 0.5      # fill - 1/2
+        base = [idx.astype(dt_) + 0.5 - off * nn[a] for a, idx in enumerate((I, J, K))]   # interface point
+
+        def sample(d):
+            q = [base[a] + d * nn[a] - 0.5 for a in range(3)]        # in cell-centre units
+            i0 = [xp.floor(v).astype(np.int64) for v in q]
+            t = [q[a] - i0[a] for a in range(3)]
+            acc = xp.zeros_like(q[0])
+            wsum = xp.zeros_like(q[0])
+            for a in (0, 1):
+                ii = xp.clip(i0[0] + a, 0, nx - 1)
+                wa = t[0] if a else 1.0 - t[0]
+                for b in (0, 1):
+                    jj = xp.clip(i0[1] + b, 0, ny - 1)
+                    wb = wa * (t[1] if b else 1.0 - t[1])
+                    for c in (0, 1):
+                        kk = xp.clip(i0[2] + c, 0, nz - 1)
+                        w = xp.where(m[ii, jj, kk], wb * (t[2] if c else 1.0 - t[2]), 0.0)
+                        acc += w * T[ii, jj, kk]
+                        wsum += w
+            return acc / xp.maximum(wsum, 1e-12), wsum
+        depths = tuple(self.surface_T_depths if depths is None else depths)
+        Tc = T[I, J, K]
+        ext = xp.zeros_like(Tc)
+        ok = xp.ones(Tc.shape, bool)
+        for i, di in enumerate(depths):              # Lagrange weights of the value at depth 0
+            L = 1.0
+            for j, dj in enumerate(depths):
+                if j != i:
+                    L *= dj / (dj - di)
+            Ti, wi = sample(di)
+            ext += L * Ti
+            ok &= wi > 0.5
+        Ts = xp.where(ok, xp.clip(ext, Tc - max_shift, Tc + max_shift), Tc)
+        out = T.copy()
+        out[I, J, K] = Ts.astype(T.dtype)
+        return out
+
     def _surface_terms(self):
         """Marangoni force and recoil pressure for the lattice, and the surface heat loss
         [W/m^3], with the interface spread over the cells by |grad eps| (continuum surface
@@ -1187,13 +1256,15 @@ class FreeSurfaceMeltPool:
         delta = xp.where(flag == INTERFACE, faces / l1, 0.0)
         T = self.T
         Tk = xp.where(m, T, 0.0)
+        # the temperature the surface physics reads (Marangoni keeps the cell field)
+        Ts = self._surface_temperature(n) if self.surface_T == "extrapolated" else T
         loss = None
         if self.emissivity > 0.0 or self.evaporation is not None:
             q = xp.zeros(self.shape, dtype=self.dtype)
             if self.emissivity > 0.0:
-                q += self.emissivity * 5.670374419e-8 * ((T + 273.15) ** 4 - (self.T_amb + 273.15) ** 4)
+                q += self.emissivity * 5.670374419e-8 * ((Ts + 273.15) ** 4 - (self.T_amb + 273.15) ** 4)
             if self.evaporation is not None:
-                q += self.evaporation.flux(T, xp) * 1e3                                  # mW/mm^2 -> W/m^2
+                q += self.evaporation.flux(Ts, xp) * 1e3                                 # mW/mm^2 -> W/m^2
             loss = xp.where(m, q * delta / dx, 0.0)
         if hasattr(self.dsigma_dT, "dsigma_dT") or self.dsigma_dT != 0.0:
             gT = []
@@ -1215,7 +1286,7 @@ class FreeSurfaceMeltPool:
         gp = None
         if self.evaporation is not None and self.recoil_factor > 0.0:
             ev = self.evaporation
-            Tk_ = xp.maximum(T + 273.15, 300.0)
+            Tk_ = xp.maximum(Ts + 273.15, 300.0)
             expo = xp.minimum(ev.L_v * ev.M / 8.314462618 * (1.0 / (ev.T_boil + 273.15) - 1.0 / Tk_), 50.0)
             p_r = self.recoil_factor * ev.p0 * xp.exp(expo)                               # Pa
             p_lat = p_r * dt * dt / (self.rho0 * dx * dx)

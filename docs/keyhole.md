@@ -447,6 +447,51 @@ results in `tools/lbm/keyhole_wall_checks.json`) asks where the wall heat goes:
   * The run logs keep only the fastest cell's speed (13–45 m/s), not the speed along the walls, so
     they cannot say how large the numerical spreading is in the runs.
 
+### v1.1 diagnosis, step 2a: surface temperature for evaporation and recoil
+
+**What changed.** `FreeSurfaceMeltPool.surface_T` is a new option.
+* `"cell"` is the default: the v1.0 physics, and every result above.
+* `"extrapolated"` makes evaporation, radiation and recoil read the temperature at the interface
+  instead of the interface cell's mean (`_surface_temperature`):
+  * the profile under the surface is sampled 1 and 2 cells below the interface, along the normal;
+  * it is extrapolated linearly to the interface.
+* Marangoni stresses still use the cell field.
+* In the run script: `tools/lbm/keyhole_ti64.py --surface-T extrapolated`. It adds `_sTx` to the
+  file names, so it never resumes or overwrites a v1.0 run.
+
+**Checks** (`keyhole_wall_checks.py exact ti64`).
+* *Constant flux, constant properties.* The temperature the surface physics reads is now 2–5 % of
+  the surface rise below the exact surface temperature, against 6–15 % for the cell mean.
+* *Ti-6Al-4V at 10 GW/m².* Lag of the temperature the surface physics reads behind the 1-D
+  reference surface temperature (negative: reads too hot):
+
+  | cells | wall | mode | 2 µs | 8 µs | 16 µs | 32 µs |
+  |---|---|---|---|---|---|---|
+  | 2.5 µm | flat | cell | 313 K | 248 K | 35 K | −7 K |
+  | | | extrapolated | 11 K | −1 K | −26 K | −17 K |
+  | 2.5 µm | 45° | cell | 340 K | 290 K | 72 K | −42 K |
+  | | | extrapolated | 26 K | 46 K | −6 K | −14 K |
+  | 2.5 µm | 60° | cell | 336 K | 284 K | 22 K | −116 K |
+  | | | extrapolated | −21 K | 15 K | −52 K | −60 K |
+  | 2.5 µm | flat, top cell 20 % full | cell | 415 K | 369 K | 138 K | 45 K |
+  | | | extrapolated | −112 K | −68 K | −35 K | −21 K |
+  | 3.33 µm | flat | cell | 346 K | 354 K | 64 K | −4 K |
+  | | | extrapolated | 99 K | 32 K | −28 K | −17 K |
+  | 3.33 µm | 45° | cell | 432 K | 405 K | 123 K | −44 K |
+  | | | extrapolated | 154 K | 76 K | 10 K | −12 K |
+
+  * *Near and above boiling (8–32 µs).* The lag was 250–400 K in the conduction phase; it is now
+    within ±76 K in every case, and within 50 K on flat and 45° walls at 2.5 µm.
+  * *Thin top cell.* It now reads 68–112 K too hot before boiling: its absorbed power goes into
+    the cell below, so the extrapolation reaches about 0.2 cell above where the heat enters.
+  * *Quadratic extrapolation.* Sampling 1, 2 and 3 cells deep overshoots thin thermal layers by up
+    to 330 K, so the default stays linear.
+* *Tests.*
+  * `test_extrapolated_surface_temperature_closes_the_half_cell_lag`: flat plate, cell lag 11 %
+    against 3 % extrapolated; the energy balance still closes with evaporation.
+  * `test_melt_pool_with_rays_and_bubbles` now also runs with `"extrapolated"`: mass and energy
+    are still conserved with flow, rays and bubbles.
+
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
 ## Closed keyholes
