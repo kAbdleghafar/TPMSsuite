@@ -31,7 +31,7 @@ Zenodo only archives releases published *after* this switch, so do it before ste
 | version | date | version DOI | concept DOI (all versions) |
 |---|---|---|---|
 | 1.0.0 | 2026-12-03 | [10.5281/zenodo.24789447](https://doi.org/10.5281/zenodo.24789447) | [10.5281/zenodo.24789446](https://doi.org/10.5281/zenodo.24789446) |
-| 1.0.1 | 2026-12-03 | (added after release) | same |
+| 1.0.1 | 2026-12-03 | [10.5281/zenodo.24792745](https://doi.org/10.5281/zenodo.24792745) | same |
 
 1.0.1 is the version the v1.0 paper cites. Against 1.0.0 it adds, without changing any result:
 the flat-melt absorptivity sensitivity in `keyhole_maps.py` (the Al6061 numbers quoted in the
