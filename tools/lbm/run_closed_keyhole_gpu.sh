@@ -14,6 +14,7 @@
 #   WINDOW=1 DTYPE=float32 bash tools/lbm/run_closed_keyhole_gpu.sh turn     # flow only around the melt
 #   REDO=1 WINDOW=1 DTYPE=float32 bash tools/lbm/run_closed_keyhole_gpu.sh turn   # rerun finished cases
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh validate   # X-ray validation (2.5 um, float32, ~1 day)
+#   JOBS=3 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh validate   # 3 cases at once on the GPU
 #
 # 3-D snapshots for ParaView movies: every SNAP us (default 10; about 2-3 GB per turn run, 0.2 GB
 # per overhang run) in keyhole_runs/<tag>_snap/. Then:
@@ -69,16 +70,38 @@ for g in "${SETS[@]}"; do
     validate)
       # case:half-width [m]. Order: T3 (compare with the 3.33 um runs), T6 (the largest gap so far:
       # 229 um with powder against 351 um on bare plate), then the rest.
+      # JOBS=N runs N cases at once on the one GPU (default 1). One case keeps a Python process
+      # on one CPU core busy launching kernels and leaves the GPU idle part of the time, so 2-3 at
+      # once finish the batch sooner (each case is slower). Needs N free CPU cores and the GPU
+      # memory of the N largest cases (float32, about 0.32 GB per million cells: T6 7.5 GB, T5 6.1,
+      # T3/T4 3.9, T1/T2 2.4). With JOBS > 1 each case logs to keyhole_runs/<case>_validate.log.
       VDX=${USER_DX:-2.5e-6}; VDT=${USER_DTYPE:-float32}; VSNAP=${USER_SNAP:-0}
+      JOBS=${JOBS:-1}
+      mkdir -p tools/lbm/keyhole_runs
+      sfx=""; [ "$VDT" = float32 ] && sfx="_f32"
+      um=$(python3 -c "print(f'{$VDX * 1e6:g}')")
       VRUNS=()
       for cw in T3:200e-6 T6:250e-6 T5:250e-6 T4:200e-6 T1:150e-6 T2:150e-6; do
         c=${cw%%:*}; hw=${cw#*:}
-        "$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$VDX" --lead 300e-6 --gas 150e-6 --half-width "$hw" \
-          --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" $WFLAG
-        sfx=""; [ "$VDT" = float32 ] && sfx="_f32"
-        VRUNS+=("tools/lbm/keyhole_runs/${c}_dx$(python3 -c "print(f'{$VDX * 1e6:g}')")um${sfx}.json")
-        "$PY" tools/lbm/keyhole_figure.py validate "${VRUNS[@]}" || true   # updated after every case
+        cmd=("$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$VDX" --lead 300e-6 --gas 150e-6 --half-width "$hw"
+             --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" $WFLAG)
+        VRUNS+=("tools/lbm/keyhole_runs/${c}_dx${um}um${sfx}.json")
+        if [ "$JOBS" -le 1 ]; then
+          "${cmd[@]}" || echo "validate: $c failed (exit $?)"
+          "$PY" tools/lbm/keyhole_figure.py validate "${VRUNS[@]}" || true   # updated after every case
+        else
+          while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n || true; done
+          echo "validate: starting $c ($(date -u +%H:%M:%S) UTC), log tools/lbm/keyhole_runs/${c}_validate.log"
+          ( "${cmd[@]}" > "tools/lbm/keyhole_runs/${c}_validate.log" 2>&1 \
+              && echo "validate: $c done ($(date -u +%H:%M:%S) UTC)" \
+              || echo "validate: $c FAILED, see tools/lbm/keyhole_runs/${c}_validate.log" ) &
+          sleep 30                               # let each case allocate its GPU memory before the next
+        fi
       done
+      if [ "$JOBS" -gt 1 ]; then
+        wait || true
+        "$PY" tools/lbm/keyhole_figure.py validate "${VRUNS[@]}" || true
+      fi
       ;;
     precision)
       for d in float64 float32; do
