@@ -336,6 +336,21 @@ T3, T6, T5, T4, T1 and T2 on bare plate.
   (wide pools) rather than to the laser.
 * **Box-size studies.** `--label NAME` keeps such runs apart (it is appended to the file names).
 
+**Pass rule, fixed on 3 December 2026 before any 2.5 µm result was seen.** The flow solver counts as
+validated for bare-plate keyhole depth only if both hold for T1–T6 at 2.5 µm:
+1. **Each case within ±20 %.** The mean depth over the second half of the track is within ±20 % of
+   the X-ray depth. That is on a par with the validated scaling law (mean error 16–17 %) and the
+   AM-Bench melt-pool depths (−17 … +11 %), and about the frame-to-frame scatter of the measured
+   depth.
+2. **No drift with Ke.** The least-squares line of the signed error against Ke changes by less than
+   20 percentage points between the lowest and the highest Ke tested. A growing error with depth
+   would point to a missing mechanism even if every case is inside the band.
+
+`keyhole_figure.py validate` applies the rule and writes `keyhole_validation_verdict.json` (PASS,
+FAIL, or INCOMPLETE while cases are missing). The rule is not to be changed after the results are in.
+If it fails, the solver stays out of the v1.0 paper and the energy-partition and grid-convergence
+studies come first.
+
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
 ## Closed keyholes

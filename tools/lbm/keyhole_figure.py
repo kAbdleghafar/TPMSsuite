@@ -9,6 +9,9 @@ same max/min over the middle of their tracks), mean absorbed fraction, mean fron
     python tools/lbm/keyhole_figure.py check <folder>     # one run: sections, depth, absorption
     python tools/lbm/keyhole_figure.py validate [--out PNG] RUN.json ...   # the given runs (any tags)
     python tools/lbm/keyhole_figure.py closure [--out PNG] [--sections RUN.json] [--times 0,10,25,60] RUN.json ...
+
+The validate mode also applies the pass rule fixed before the 2.5 um batch was run (docs/keyhole.md,
+"Pass rule"): see ``verdict``.
 """
 import glob
 import json
@@ -57,6 +60,37 @@ def summarise(path):
                 mass_error=d.get("mass_error"), energy_balance=d.get("energy_balance"),
                 energy_residual=d.get("energy_residual"), mlups=d.get("mlups"),
                 t=[r["t"] for r in log], depth_series=[r["depth"] for r in log])
+
+
+CASES = ("T1", "T2", "T3", "T4", "T5", "T6")
+TOL = 20.0          # per-case depth error allowed [%]
+DRIFT = 20.0        # change of the fitted error across the tested Ke range allowed [percentage points]
+
+
+def verdict(runs, cases=CASES, tol=TOL, drift=DRIFT):
+    """The pass rule for the flow solver, fixed before the 2.5 um batch was run:
+    1. every case in ``cases`` has finished and its mean depth is within +-``tol`` % of the X-ray depth;
+    2. no drift with Ke: the least-squares line of the signed error against Ke changes by less than
+       ``drift`` percentage points between the lowest and highest Ke tested.
+    Returns a dict with the per-case errors, the trend and 'PASS', 'FAIL' or 'INCOMPLETE'."""
+    by = {r["case"]: r for r in runs if r.get("measured_depth_um")}
+    err = {c: 100.0 * (by[c]["depth_um"] / by[c]["measured_depth_um"] - 1.0) for c in cases if c in by}
+    missing = [c for c in cases if c not in by or not by[c]["finished"]]
+    ok_cases = {c: abs(e) <= tol for c, e in err.items()}
+    out = dict(rule=f"every case within +-{tol:g} %; fitted error change across the Ke range < {drift:g} points",
+               error_pct=err, within_tolerance=ok_cases, missing_or_unfinished=missing)
+    if len(err) >= 3:
+        ke = np.array([by[c]["Ke"] for c in err])
+        e = np.array(list(err.values()))
+        slope, icpt = np.polyfit(ke, e, 1)
+        change = float(slope * (ke.max() - ke.min()))
+        out.update(trend_slope_pct_per_Ke=float(slope), trend_change_pct=change, Ke_range=[float(ke.min()), float(ke.max())],
+                   no_drift=abs(change) < drift)
+    if missing:
+        out["verdict"] = "FAIL" if any(not v for v in ok_cases.values()) else "INCOMPLETE"
+    else:
+        out["verdict"] = "PASS" if all(ok_cases.values()) and out.get("no_drift", False) else "FAIL"
+    return out
 
 
 def figure(folder, paths=None, out=None, summary=None):
@@ -427,8 +461,20 @@ if __name__ == "__main__":
         runs = [a for a in args if os.path.exists(a)]
         if not runs:
             sys.exit("validate: none of the run files exist yet")
-        figure(os.path.dirname(runs[0]), paths=runs, out=out,
-               summary=os.path.join(os.path.dirname(runs[0]), "keyhole_validation_summary.json"))
+        summ = os.path.join(os.path.dirname(runs[0]), "keyhole_validation_summary.json")
+        figure(os.path.dirname(runs[0]), paths=runs, out=out, summary=summ)
+        rs = [r for r in (summarise(p) for p in runs) if r]
+        v = verdict(rs)
+        json.dump(v, open(summ.replace("_summary.json", "_verdict.json"), "w"), indent=1)
+        print("\npass rule:", v["rule"])
+        print("  errors:", ", ".join(f"{c} {e:+.0f}%{'' if v['within_tolerance'][c] else ' (out)'}"
+                                    for c, e in v["error_pct"].items()) or "none yet")
+        if "trend_change_pct" in v:
+            print(f"  trend across Ke {v['Ke_range'][0]:.1f}-{v['Ke_range'][1]:.1f}: {v['trend_change_pct']:+.0f} points"
+                  f" ({'ok' if v['no_drift'] else 'drift'})")
+        if v["missing_or_unfinished"]:
+            print("  missing or unfinished:", ", ".join(v["missing_or_unfinished"]))
+        print("  VERDICT:", v["verdict"])
         sys.exit()
     if len(sys.argv) > 2 and sys.argv[1] == "check":
         check_figure(sys.argv[2])

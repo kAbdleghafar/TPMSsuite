@@ -453,3 +453,27 @@ def test_checkpoint_is_atomic_and_a_broken_one_is_set_aside(tmp_path):
     assert read_json(tmp_path / "x.json") == {"a": 1}
     (tmp_path / "cut.json").write_text('{"log": [1, 2')
     assert read_json(tmp_path / "cut.json") == {} and read_json(tmp_path / "missing.json") == {}
+
+
+def test_validation_pass_rule():
+    """The pass rule fixed before the 2.5 um batch: every case within +-20 % and no drift with Ke."""
+    import importlib.util
+    import os
+    spec = importlib.util.spec_from_file_location(
+        "keyhole_figure", os.path.join(os.path.dirname(__file__), "..", "tools", "lbm", "keyhole_figure.py"))
+    kf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(kf)
+    ke = dict(T1=4.0, T2=6.0, T3=10.0, T4=12.0, T5=15.0, T6=21.0)
+
+    def runs(errs, finished=True):
+        return [dict(case=c, Ke=ke[c], measured_depth_um=100.0, depth_um=100.0 * (1 + e / 100), finished=finished)
+                for c, e in errs.items()]
+    flat = dict(T1=-8, T2=5, T3=-12, T4=-3, T5=-10, T6=-6)
+    assert kf.verdict(runs(flat))["verdict"] == "PASS"
+    assert kf.verdict(runs(dict(flat, T6=-25)))["verdict"] == "FAIL"              # one case out
+    drift = dict(T1=12, T2=8, T3=0, T4=-5, T5=-12, T6=-19)                       # each in, but a trend of ~-33 points
+    v = kf.verdict(runs(drift))
+    assert v["verdict"] == "FAIL" and not v["no_drift"] and all(v["within_tolerance"].values())
+    part = {c: e for c, e in flat.items() if c in ("T3", "T6", "T5")}
+    assert kf.verdict(runs(part))["verdict"] == "INCOMPLETE"
+    assert kf.verdict(runs(flat, finished=False))["verdict"] == "INCOMPLETE"
