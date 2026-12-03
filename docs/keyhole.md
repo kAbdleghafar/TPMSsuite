@@ -517,7 +517,7 @@ results in `tools/lbm/keyhole_wall_checks.json`) asks where the wall heat goes:
   * At 2.5 µm, where the lag is half as large, the effect should be smaller still.
   * Whether it grows to steady state is for the GPU runs (step 2c): T2 and T4 at 2.5 µm,
     `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh surfaceT`, compared with their
-    validation runs in `keyhole_runs/surfaceT_comparison.json`.
+    validation runs in `keyhole_runs/surfaceT_comparison.json`. Answered below: +15–16 %.
 
 ### v1.1 diagnosis, step 2b: second-order heat carried by the melt
 
@@ -593,12 +593,72 @@ against 2a + 2b) in `comparison.json` there.
     Neither comes near the validation deficit (−19 to −58 %).
   * *What this means for step 2c (GPU).*
     * The 2a runs (`surfaceT`: T2 and T4 at 2.5 µm) remain the useful test: does the
-      surface-temperature effect grow at steady state?
+      surface-temperature effect grow at steady state? (Done; see step 2c.)
     * The 2b runs (`order2`) are low priority. If run, T2 alone is enough (`SURFACE_CASES=T2:150e-6`),
       to confirm at 2.5 µm what the pilot shows at 5 µm.
     * The grid check (T2 at 1.67 µm) is still open. So is everything step 1 did not check:
       multiple reflections in a deep keyhole (step 1 checked absorption on a single wall), the
       recoil model and the material data.
+
+### v1.1 diagnosis, step 2c: the surface temperature on the GPU
+
+**Runs.** `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh surfaceT` on an A100: T2 and T4 at
+2.5 µm, float32, in the validation box, side by side (1.1 h and 1.6 h). Everything else is as
+in the validation runs; the only change is `--surface-T extrapolated`.
+* Results: `tools/lbm/keyhole_runs/T2_dx2.5um_sTx_f32.*`, `T4_dx2.5um_sTx_f32.*`,
+  `surfaceT_comparison.json`.
+* Logs: `surfaceT_T2.log`, `surfaceT_T4.log` and `surfaceT.log` (the final compare) at the
+  repository root, with the other batch logs.
+
+**Depth** (mean over the second half of the track, as in the pass rule):
+
+| case | scan speed | Ke | X-ray | v1.0 (cell) | extrapolated | gain | deficit closed |
+|---|---|---|---|---|---|---|---|
+| T2 | 1.1 m/s | 4.4 | 79 µm | 33 µm (−58 %) | 38 µm (−52 %) | +5 µm (+16 %) | 11 % |
+| T4 | 0.9 m/s | 10.1 | 172 µm | 105 µm (−39 %) | 121 µm (−30 %) | +15 µm (+15 %) | 23 % |
+
+**The rest of the run:**
+
+| | T2 v1.0 | T2 extrapolated | T4 v1.0 | T4 extrapolated |
+|---|---|---|---|---|
+| absorbed (Gan's measured: 0.36, 0.52) | 0.31 | 0.35 | 0.56 | 0.59 |
+| front-wall tangent | 0.91 | 1.01 | 1.50 | 1.71 |
+| fastest cell, median | 13 m/s | 15 m/s | 40 m/s | 19 m/s |
+| logged steps at the speed limit | 0.9 % | 2.6 % | 10 % | 1.4 % |
+| droplets at the end | 0 | 1 | 994 | 6 |
+| bubbles formed per mm (frozen in as pores) | 0 | 0 | 44 (0) | 798 (2) |
+
+* *Steady.* The depth is flat over the averaging window: thirds 38.5 / 38.3 / 38.6 µm (T2) and
+  122.6 / 119.7 / 119.7 µm (T4).
+* *Conservation.* Mass error 1e-8 (float32); booked energy residual 0.07 % (T2) and 0.13 % (T4).
+  The v1.0 T4 run lost its energy balance on a resume (the bookkeeping bug above); its depths are
+  not affected.
+
+**Reading.**
+* At steady state the extrapolated surface temperature deepens both keyholes by 15–16 %, about
+  twice the 5 µm pilot's +8 % (which was still deepening).
+* That closes only 11 % (T2) and 23 % (T4) of the deficit. Both cases stay far outside the ±20 %
+  band.
+* The scan-speed pattern stays: T2 (1.1 m/s) is still the worst, and the T2–T4 gap is
+  22 points, against 19.5.
+* T4's melt is much calmer: droplets 994 → 6, speed-limit hits 10 % → 1.4 %. Its keyhole tip now
+  pinches off many short-lived bubbles, two of which freeze in as pores. These pores are not
+  compared with X-ray porosity here.
+* T2 now absorbs about what Gan measured (0.35 against 0.36). T4 and the v1.0 T3–T6 runs absorb
+  more than measured, yet still drill less: the "energy goes sideways" pattern stays.
+* *Where the diagnosis stands.*
+  * Of the two numerical errors found in step 1, the surface-temperature lag is worth keeping
+    fixed: it moves the depth the right way, calms the melt and conserves as well. The
+    second-order transport changes nothing (step 2b).
+  * Neither explains most of the deficit, and neither touches its dependence on scan speed.
+    Step 3 (a pre-registered rule on held-out tracks) would fail as things stand, so it waits.
+  * Still open:
+    * the grid check on the worst case (T2 at 1.67 µm with the extrapolated surface temperature,
+      `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid`, about 25 M cells, compared in
+      `keyhole_runs/grid_comparison.json`);
+    * the front wall: the simulated walls are flatter than the X-ray fits, and the deficit grows
+      with scan speed, as it would if the wall drilled too slowly for the intensity it absorbs;
+    * multiple reflections in a deep keyhole, the recoil model and the material data.
 
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 

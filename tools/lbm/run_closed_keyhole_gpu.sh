@@ -18,6 +18,7 @@
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh surfaceT   # v1.1 diagnosis 2a: T2, T4 (~6-8 h)
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh order2     # v1.1 diagnosis 2b: T2, T4 (~6-8 h)
 #   SURFACE_T=extrapolated WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh order2   # 2a and 2b together
+#   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid       # v1.1 grid check: T2 at 1.67 um (~5-6 h)
 #
 # 3-D snapshots for ParaView movies: every SNAP us (default 10; about 2-3 GB per turn run, 0.2 GB
 # per overhang run) in keyhole_runs/<tag>_snap/. Then:
@@ -45,6 +46,9 @@
 #            order (--h-order 2, files *_h2*), the surface temperature as SURFACE_T (default cell;
 #            extrapolated: files *_sTx_h2*); compared with the validation runs in
 #            keyhole_runs/order2_comparison.json (order2_sTx_comparison.json)
+#   grid     v1.1 grid check: T2 (GRID_CASES to change) at 1.67 um (GRID_DX), float32, in the
+#            validation box, surface temperature as SURFACE_T (default extrapolated); compared with
+#            the same case at 2.5 um in keyhole_runs/grid_comparison.json. About 25 M cells for T2
 #   precision  timing breakdown (300 steps of M200, float64 and float32), then T3 abrupt and
 #            ramped in float32, compared with the float64 runs (compare_precision.py): PASS means
 #            the remaining runs can use DTYPE=float32 (float32 results go to *_f32* files)
@@ -143,6 +147,21 @@ for g in "${SETS[@]}"; do
           || echo "order2: $c failed (exit $?)"
         PAIRS+=("tools/lbm/keyhole_runs/${c}_dx${um}um${sfx}.json" "tools/lbm/keyhole_runs/${c}_dx${um}um${vt}${sfx}.json")
         "$PY" tools/lbm/keyhole_figure.py compare --out "tools/lbm/keyhole_runs/$cmpf" "${PAIRS[@]}" || true
+      done
+      ;;
+    grid)
+      GDX=${GRID_DX:-1.67e-6}; VDT=${USER_DTYPE:-float32}; VSNAP=${USER_SNAP:-0}
+      sfx=""; [ "$VDT" = float32 ] && sfx="_f32"
+      um=$(python3 -c "print(f'{$GDX * 1e6:g}')")
+      ST=${SURFACE_T:-extrapolated}; vt=""; [ "$ST" = extrapolated ] && vt="_sTx"
+      PAIRS=()
+      for cw in ${GRID_CASES:-T2:150e-6}; do                  # case:half-width as in validate
+        c=${cw%%:*}; hw=${cw#*:}
+        "$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$GDX" --lead 300e-6 --gas 150e-6 --half-width "$hw" \
+          --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T "$ST" $WFLAG \
+          || echo "grid: $c failed (exit $?)"
+        PAIRS+=("tools/lbm/keyhole_runs/${c}_dx2.5um${vt}${sfx}.json" "tools/lbm/keyhole_runs/${c}_dx${um}um${vt}${sfx}.json")
+        "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/grid_comparison.json "${PAIRS[@]}" || true
       done
       ;;
     precision)
