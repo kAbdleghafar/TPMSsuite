@@ -1,0 +1,2 @@
+# vector EPS copies are rebuilt by benchmarks/literature/immi_figures.py (large); PDF and TIFF are kept
+*.eps

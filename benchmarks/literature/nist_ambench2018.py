@@ -195,6 +195,9 @@ def compare_fields(cent, h, part, sig, deflection, files, E=None, nu=None):
         xray_exx=metrics(xz[:, 0], clean(xray[:, 2] * 1e-6)), xray_ezz=metrics(xz[:, 2], clean(xray[:, 3] * 1e-6)),
         neutron_points=dict(x=neutron[:, 0].tolist(), z=neutron[:, 1].tolist(), exx_meas=clean(neutron[:, 3]).tolist(),
                             exx_pred=nz[:, 0].tolist(), ezz_meas=clean(neutron[:, 4]).tolist(), ezz_pred=nz[:, 2].tolist()),
+        xray_points=dict(x=xray[:, 0].tolist(), z=xray[:, 1].tolist(), exx_meas=clean(xray[:, 2] * 1e-6).tolist(),
+                         exx_pred=xz[:, 0].tolist(), ezz_meas=clean(xray[:, 3] * 1e-6).tolist(),
+                         ezz_pred=xz[:, 2].tolist()),
         profile=dict(z=(part_c[:, 1] - CONTOUR_Z0).tolist(), y=(part_c[:, 0] - CONTOUR_Y0).tolist(),
                      measured=part_c[:, 2].tolist(), predicted=cp.tolist()),
     )

@@ -34,9 +34,12 @@ $PY $L/porosity_maps.py run IN625 30
 $PY $L/porosity_maps.py run IN625 40          # spot-size sensitivity (the 40 um radius misses the keyhole cases)
 $PY $L/porosity_maps.py figure
 
+echo "== Figures 1-6 of the paper, IMMI format (docs/img/immi/)"
+$PY $L/immi_figures.py
+
 if [ "${1:-}" = "keyhole" ]; then
   echo "== 7. Free-surface flow solver, bare-plate X-ray cases T1-T6 (GPU, about a day)"
   WINDOW=1 JOBS=${JOBS:-3} bash tools/lbm/run_closed_keyhole_gpu.sh validate
   $PY tools/lbm/keyhole_figure.py validate tools/lbm/keyhole_runs/T[1-6]_dx2.5um_f32.json
 fi
-echo "done: tables are printed above; figures are in docs/img/"
+echo "done: tables are printed above; figures are in docs/img/ and docs/img/immi/"
