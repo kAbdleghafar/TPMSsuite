@@ -492,6 +492,33 @@ results in `tools/lbm/keyhole_wall_checks.json`) asks where the wall heat goes:
   * `test_melt_pool_with_rays_and_bubbles` now also runs with `"extrapolated"`: mass and energy
     are still conserved with flow, rays and bubbles.
 
+**CPU pilot: T3 at 5 µm, both modes.**
+* *Setup.* Same box and settings as the CPU check above: 72 µm of track, 120 µs. Logs are in
+  `tools/lbm/keyhole_runs/surfaceT_pilot/`, and `keyhole_figure.py compare` writes `comparison.json`
+  there.
+* *Why 5 µm.* At 5 µm the cell lag is about twice that at 2.5 µm, so any effect should show.
+* *Depth.*
+
+  | | 40–80 µs | 80–120 µs | 100–120 µs |
+  |---|---|---|---|
+  | cell | 57.0 µm | 86.4 µm | 91.9 µm |
+  | extrapolated | 58.4 µm | 93.6 µm | 100.0 µm |
+
+  The gap grows as the keyhole deepens: +0.7 µm over 20–60 µs, +5.6 µm over 60–120 µs (+8 %).
+  The keyhole is still deepening at 120 µs (X-ray steady depth 169 µm), so the pilot cannot be
+  compared with the X-ray depth.
+* *Flow.*
+  * The melt is calmer: the fastest cell's median speed is 9.5–9.8 m/s against 17–19 m/s.
+  * Fewer droplets are thrown off (4 against 12 at the end), and the recoil cap never acted.
+* *Conservation.* Mass error 7e-13 in both runs; energy residual (booked) 0.25 % against 0.45 %.
+* *Reading.*
+  * The surface-temperature lag deepens the keyhole, but by much less than the deficit (−19 %
+    for T3 at 2.5 µm, −58 % for T2).
+  * At 2.5 µm, where the lag is half as large, the effect should be smaller still.
+  * Whether it grows to steady state is for the GPU runs (step 2c): T2 and T4 at 2.5 µm,
+    `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh surfaceT`, compared with their
+    validation runs in `keyhole_runs/surfaceT_comparison.json`.
+
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
 ## Closed keyholes
