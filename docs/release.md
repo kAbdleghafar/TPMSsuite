@@ -39,4 +39,7 @@ described as under development:
 | AM-Bench 2018-02 melt pools | `nist_ambench2018_tracks.py` |
 | keyhole depth against 87 X-ray tracks | `keyhole_maps.py` |
 | porosity regime maps (Locatelli et al. 2026) | `porosity_maps.py` |
-| free-surface flow solver, bare-plate keyhole depth | only if the 2.5 µm batch passes its rule |
+
+Not claimed: the free-surface flow solver failed its pre-registered rule on the bare-plate
+X-ray cases (keyhole 19-58 % too shallow; `docs/keyhole.md`, "Verdict: FAIL"). It ships as under
+development and gets its own rule in v1.1.
