@@ -6,52 +6,61 @@
   "surface_T": "extrapolated",
   "h_order": 1,
   "window_um": [
-   1.4135129707375644,
-   5.994212827508801
+   15.083566593317705,
+   22.428755795520022
   ],
   "window_us": [
-   10.49999999999991,
-   20.00000000000062
+   47.00000000000494,
+   99.99999999998701
   ],
-  "v_d": 0.4637816061018333,
+  "v_d": 0.1446012160441754,
   "v_d_first": NaN,
   "v_bands": {
-   "0.25-0.5a": NaN,
-   "0.5-1a": NaN,
+   "0.25-0.5a": 0.2913843925018375,
+   "0.5-1a": 0.14508363585016928,
    "1-2a": NaN
   },
   "v_d_first_over_v_ref_capillary": NaN,
-  "T_s": 3469.458393193374,
-  "T_cell": 3407.9424871900537,
-  "p_r_bar": 1.137987463565054,
-  "u_B": 7.619749659652085,
-  "p_r_applied_bar": 1.137987463565054,
-  "u_melt_p95": 3.671607566435032,
-  "u_melt_max": 5.781202413477775,
-  "u_melt_over_u_B": 0.4818540936950777,
-  "u_B_capillary": 1.392169492617991,
-  "u_melt_over_u_B_capillary": 2.637327987650793,
-  "v_ref_Ts_capillary": 0.864463813098545,
-  "v_d_over_v_ref_Ts_capillary": 0.5364962640130365,
+  "T_s": 3619.637882541186,
+  "T_cell": 3573.8480239702653,
+  "p_r_bar": 1.9739112547625846,
+  "u_B": 10.035425147747864,
+  "p_r_applied_bar": 1.9739112547625846,
+  "u_melt_p95": 4.1843519070581685,
+  "u_melt_max": 15.324905680578695,
+  "u_melt_over_u_B": 0.41695811043911923,
+  "u_B_capillary": 6.677372905301786,
+  "u_melt_over_u_B_capillary": 0.626646432122403,
+  "v_ref_Ts_capillary": 1.9346486134112273,
+  "v_d_over_v_ref_Ts_capillary": 0.07474288356127391,
   "v_ref_capillary": 0.7897262110993669,
   "T_ref_capillary": 3466.7503757545264,
-  "v_ref_Ts": 1.9931610160218542,
-  "v_ref_Ts_ejection": 1.9713187394632212,
-  "v_ref_Ts_evaporation": 0.021842276558633085,
-  "v_d_over_v_ref_Ts": 0.23268647257986913,
-  "I_needed_by_model_at_T_s_GW": 24.068492080890827,
+  "v_ref_Ts": 2.3633475299024505,
+  "v_ref_Ts_ejection": 2.3261987229363523,
+  "v_ref_Ts_evaporation": 0.03714880696609803,
+  "v_d_over_v_ref_Ts": 0.06118491428560401,
+  "I_needed_by_model_at_T_s_GW": 30.10162003590046,
   "v_ref": 0.9906773029978391,
   "T_ref": 2955.394515487119,
   "capillary_bar": 1.0999999999999999,
   "sigma_scale": 1.0,
-  "bottom_pressures": {},
-  "evap_fraction": 0.019049506011026753,
-  "limited": 0,
+  "bottom_pressures": {
+   "0.25-0.5a": {
+    "p_r_bar": 1.8274303630027646,
+    "p_cap_bar": 1.0713718900335754
+   },
+   "0.5-1a": {
+    "p_r_bar": 1.9739122632500352,
+    "p_cap_bar": 1.3494883306511043
+   }
+  },
+  "evap_fraction": 0.05985416870985179,
+  "limited": 1,
   "recoil_clipped": 0,
-  "mass_error": -2.2223666932778517e-13,
-  "energy_residual": 0.0014963722368654165,
+  "mass_error": -1.1188888558120962e-12,
+  "energy_residual": 0.0028488932884815524,
   "ended": "running",
-  "seconds": 653.0452375411987,
+  "seconds": 3843.3972911834717,
   "file": "drill_I10_dx2.5um.json",
   "unfinished": true
  },
@@ -281,14 +290,27 @@
   "T_ref": 3350.9533681054127,
   "capillary_bar": 1.0999999999999999,
   "sigma_scale": 1.0,
-  "bottom_pressures": {},
+  "bottom_pressures": {
+   "0.25-0.5a": {
+    "p_r_bar": 2.391861057792275,
+    "p_cap_bar": 0.9844336705348449
+   },
+   "0.5-1a": {
+    "p_r_bar": 2.703116995536622,
+    "p_cap_bar": 1.3481786712834358
+   },
+   "1-2a": {
+    "p_r_bar": 0.9095084984855888,
+    "p_cap_bar": 1.4808341189757166
+   }
+  },
   "evap_fraction": 0.07514393936860683,
   "limited": 2,
   "recoil_clipped": 0,
   "mass_error": -8.457713640075039e-13,
   "energy_residual": 0.003915230760748296,
   "ended": "stop_depth",
-  "seconds": 3126.614195585251,
+  "seconds": 3045.664361000061,
   "file": "drill_I20_dx2.5um.json",
   "unfinished": false
  },
