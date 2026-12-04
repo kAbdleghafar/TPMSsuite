@@ -145,6 +145,7 @@ def build(args):
         md.recoil_cap = args.recoil_cap
     md.lbm.smagorinsky = args.smagorinsky
     md.surface_T = args.surface_T
+    md.sigma_T = args.sigma_T
     md.lbm.h_order = args.h_order
     powder_info = {}
     if bed is not None and args.powder_k > 0:    # point-like particle contacts (see FreeSurfaceMeltPool.set_powder)
@@ -181,7 +182,7 @@ def build(args):
     info = dict(case=args.case, scenario=scen, P=P, v=v, r0=r0, dx=dx, dt=dt, shape=list(n), plate=plate,
                 z_surface=z_surf, y=y, measured_depth=meas["e_m"] if meas else None,
                 measured_eta=meas["eta"] if meas else None, Ke=ke_steady(P, v, r0)[0], dtype=args.dtype,
-                surface_T=args.surface_T, h_order=args.h_order, **extra)
+                surface_T=args.surface_T, h_order=args.h_order, sigma_T=args.sigma_T, **extra)
     if bed is not None:                          # depths stay measured from the plate surface
         info.update(powder_layer=layer, particles=int(len(bed.radii)), powder_packing=float(bed.packing_density),
                     seed=args.seed, **powder_info)
@@ -233,6 +234,10 @@ def main():
     ap.add_argument("--h-order", type=int, default=1, choices=[1, 2],
                     help="enthalpy carried with the melt's mass flux: 1 upwind (v1.0), 2 second order with a "
                          "van Leer limiter (FreeSurfaceLBM.h_order); 2 adds _h2 to the file names")
+    ap.add_argument("--sigma-T", action="store_true",
+                    help="capillary (Laplace) pressure with the surface tension at the temperature the recoil "
+                         "reads, sigma + dsigma/dT (T - T_liquidus) (FreeSurfaceMeltPool.sigma_T; v1.0: constant "
+                         "sigma); adds _sigT to the file names")
     ap.add_argument("--no-bubbles", action="store_true")
     ap.add_argument("--checkpoint", type=float, default=20.0, help="minutes between checkpoints")
     ap.add_argument("--redo", action="store_true", help="rerun a case that has already finished")
@@ -264,6 +269,8 @@ def main():
         tag += "_sTx"
     if args.h_order == 2:
         tag += "_h2"
+    if args.sigma_T:
+        tag += "_sigT"
     if args.label:
         tag += f"_{args.label}"
     if args.perturb:

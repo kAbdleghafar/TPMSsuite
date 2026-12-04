@@ -20,6 +20,8 @@
 #   SURFACE_T=extrapolated WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh order2   # 2a and 2b together
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid       # v1.1 grid check: T2 at 1.67 um (~5-6 h)
 #   bash tools/lbm/run_closed_keyhole_gpu.sh drill               # v1.1 drilling check, finer cells (< 1 h)
+#   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh sigmaT     # v1.1 diagnosis 2e: T2, T4 with sigma(T) (~6-8 h)
+#   DRILL_SIGMA_T=1 DRILL_DX="1.67e-6 1.25e-6" bash tools/lbm/run_closed_keyhole_gpu.sh drill   # 2e drilling, finer
 #
 # 3-D snapshots for ParaView movies: every SNAP us (default 10; about 2-3 GB per turn run, 0.2 GB
 # per overhang run) in keyhole_runs/<tag>_snap/. Then:
@@ -53,7 +55,12 @@
 #   drill    v1.1 front-wall drilling check (keyhole_drill_check.py): a stationary top-hat beam,
 #            20 GW/m^2 absorbed (DRILL_I), drills a plate at 2.5, 1.67, 1.25 and 0.833 um (DRILL_DX),
 #            float64 unless DTYPE is given; results and drill_summary.json in keyhole_runs/drill_gpu/
-#            (the CPU runs are in keyhole_runs/drill/)
+#            (the CPU runs are in keyhole_runs/drill/). DRILL_SIGMA_T=1: with the capillary sigma(T)
+#            (--sigma-T, files *_sigT*)
+#   sigmaT   v1.1 diagnosis, step 2e: T2 and T4 (SURFACE_CASES to change) as in surfaceT (extrapolated
+#            surface temperature), with the capillary pressure at the temperature-dependent surface
+#            tension (--sigma-T, files *_sTx_sigT*); compared with the surfaceT runs in
+#            keyhole_runs/sigmaT_comparison.json. A diagnosis on cases already used, not a validation
 #   precision  timing breakdown (300 steps of M200, float64 and float32), then T3 abrupt and
 #            ramped in float32, compared with the float64 runs (compare_precision.py): PASS means
 #            the remaining runs can use DTYPE=float32 (float32 results go to *_f32* files)
@@ -169,11 +176,26 @@ for g in "${SETS[@]}"; do
         "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/grid_comparison.json "${PAIRS[@]}" || true
       done
       ;;
+    sigmaT)
+      VDX=${USER_DX:-2.5e-6}; VDT=${USER_DTYPE:-float32}; VSNAP=${USER_SNAP:-0}
+      sfx=""; [ "$VDT" = float32 ] && sfx="_f32"
+      um=$(python3 -c "print(f'{$VDX * 1e6:g}')")
+      PAIRS=()
+      for cw in ${SURFACE_CASES:-T2:150e-6 T4:200e-6}; do      # case:half-width as in validate
+        c=${cw%%:*}; hw=${cw#*:}
+        "$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$VDX" --lead 300e-6 --gas 150e-6 --half-width "$hw" \
+          --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T extrapolated --sigma-T $WFLAG \
+          || echo "sigmaT: $c failed (exit $?)"
+        PAIRS+=("tools/lbm/keyhole_runs/${c}_dx${um}um_sTx${sfx}.json" "tools/lbm/keyhole_runs/${c}_dx${um}um_sTx_sigT${sfx}.json")
+        "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/sigmaT_comparison.json "${PAIRS[@]}" || true
+      done
+      ;;
     drill)
       DOUT=tools/lbm/keyhole_runs/drill_gpu
+      DFLAG=""; [ "${DRILL_SIGMA_T:-0}" = 1 ] && DFLAG="--sigma-T"
       for I in ${DRILL_I:-20e9}; do
         for d in ${DRILL_DX:-2.5e-6 1.67e-6 1.25e-6 0.833e-6}; do
-          "$PY" tools/lbm/keyhole_drill_check.py run --dx "$d" --I "$I" --dtype "${USER_DTYPE:-float64}" --out "$DOUT" \
+          "$PY" tools/lbm/keyhole_drill_check.py run --dx "$d" --I "$I" --dtype "${USER_DTYPE:-float64}" --out "$DOUT" $DFLAG \
             || echo "drill: dx $d, I $I failed (exit $?)"
           "$PY" tools/lbm/keyhole_drill_check.py table --out "$DOUT" || true
         done
