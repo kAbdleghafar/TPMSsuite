@@ -214,6 +214,8 @@ def run(args):
     print(f"{tag}: {shape} cells ({np.prod(shape) / 1e6:.2f} M), dt {dt * 1e9:.3g} ns, a {a * 1e6:g} um, "
           f"P_abs {P:.2f} W, surface_T {args.surface_T}, h_order {args.h_order}", flush=True)
 
+    sigma_phys = D["sigma_N_m"] * args.sigma_scale
+
     def record(m, t, x_l, y_l):
         km = keyhole_metrics(m, xc, yc, a, z_surf, window=1.0)
         depth = km["depth"]
@@ -231,8 +233,13 @@ def run(args):
         sp = asnumpy(xp.sqrt((m.lbm.u ** 2).sum(axis=0))[box]) * dx / dt
         absorbed = m._acc.get("absorbed", 0.0)
         p_r = recoil(Ts_med) if np.isfinite(Ts_med) else float("nan")
+        # capillary pressure at the bottom: sigma times the curvature the solver uses (positive for a
+        # hollow, i.e. pushing the melt back into the hole)
+        kap = getattr(m.lbm, "kappa", None)
+        k_itf = asnumpy(kap[itf]) if (kap is not None and Ts.size) else np.zeros(0)
+        p_cap = float(-np.median(k_itf) * sigma_phys / dx) if k_itf.size else float("nan")
         rec = dict(t=t, depth=depth, Ts=Ts_med, T_cell=Tc_med, T_s_max=float(Ts.max()) if Ts.size else float("nan"),
-                   p_r=p_r, u_B=math.sqrt(2.0 * p_r / RHO) if np.isfinite(p_r) else float("nan"),
+                   p_r=p_r, u_B=math.sqrt(2.0 * p_r / RHO) if np.isfinite(p_r) else float("nan"), p_cap=p_cap,
                    u_melt_max=float(sp.max()) if sp.size else 0.0,
                    u_melt_p95=float(np.quantile(sp, 0.95)) if sp.size else 0.0,
                    absorbed_J=absorbed, lost_J=m.lost, evap_fraction=m.lost / absorbed if absorbed > 0 else 0.0,
@@ -240,7 +247,8 @@ def run(args):
         log.append(rec)
         if len(log) % 10 == 0:
             print(f"t {t * 1e6:6.1f} us  depth {depth * 1e6:6.1f} um  T_s {Ts_med:6.0f} C (cell {Tc_med:6.0f})  "
-                  f"p_r {p_r / 1e5:5.2f} bar  u_B {rec['u_B']:5.1f}  u_melt {rec['u_melt_p95']:5.1f} / "
+                  f"p_r {p_r / 1e5:5.2f} bar (capillary {p_cap / 1e5:5.2f})  u_B {rec['u_B']:5.1f}  "
+                  f"u_melt {rec['u_melt_p95']:5.1f} / "
                   f"{rec['u_melt_max']:5.1f} m/s  evap {rec['evap_fraction']:.2f}  ({time.time() - t_wall:.0f} s)",
                   flush=True)
         if len(log) % 20 == 0:                 # a run that is killed keeps its log ("ended": "running")
@@ -315,6 +323,16 @@ def summarise(info, e_of_T=None):
     v_ts_c, _, _, uB_c, _ = reference(Ts, a, e_of_T, p_cap=p_cap)
     T_ref_c, (v_ref_c, *_rest) = solve_reference(info["I"], a, e_of_T, p_cap=p_cap)
     u_m = float(np.median(g("u_melt_p95")))
+    # the solver's own capillary pressure at the bottom (runs logged since it was added)
+    pc_log = {}
+    if all("p_cap" in r for r in log):
+        pc = np.array([r["p_cap"] for r in log], float)
+        pr = np.array([r["p_r"] for r in log], float)
+        for b0, b1 in ((0.25, 0.5), (0.5, 1.0), (1.0, 2.0)):
+            sel = (d >= b0 * a) & (d < b1 * a)
+            if sel.sum() >= 3:
+                pc_log[f"{b0:g}-{b1:g}a"] = dict(p_r_bar=float(np.nanmedian(pr[sel]) / 1e5),
+                                                 p_cap_bar=float(np.nanmedian(pc[sel]) / 1e5))
     return dict(I_GW=info["I"] / 1e9, dx_um=info["dx"] * 1e6, radius_um=a * 1e6, surface_T=info["surface_T"],
                 h_order=info["h_order"], window_um=[float(d[w].min() * 1e6), float(d[w].max() * 1e6)],
                 window_us=[float(t[w].min() * 1e6), float(t[w].max() * 1e6)], v_d=v_d, v_d_first=v_0, v_bands=bands,
@@ -327,7 +345,7 @@ def summarise(info, e_of_T=None):
                 v_ref_capillary=v_ref_c, T_ref_capillary=T_ref_c,
                 v_ref_Ts=v_ts, v_ref_Ts_ejection=v_ej, v_ref_Ts_evaporation=v_ev, v_d_over_v_ref_Ts=v_d / v_ts if v_ts else float("nan"),
                 I_needed_by_model_at_T_s_GW=I_need / 1e9, v_ref=v_ref, T_ref=T_ref,
-                capillary_bar=p_cap / 1e5, sigma_scale=info.get("sigma_scale", 1.0),
+                capillary_bar=p_cap / 1e5, sigma_scale=info.get("sigma_scale", 1.0), bottom_pressures=pc_log,
                 evap_fraction=float(log[-1]["evap_fraction"]), limited=int(log[-1]["limited"]),
                 recoil_clipped=int(log[-1]["recoil_clipped"]), mass_error=info["mass_error"],
                 energy_residual=info["energy_residual"], ended=info["ended"], seconds=info["seconds"])
