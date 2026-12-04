@@ -44,7 +44,8 @@
   "energy_residual": 0.00983073437535341,
   "ended": "t_end",
   "seconds": 145.23350858688354,
-  "file": "drill_I20_dx5um.json"
+  "file": "drill_I20_dx5um.json",
+  "unfinished": false
  },
  {
   "I_GW": 20.0,
@@ -91,6 +92,7 @@
   "energy_residual": 0.00556720373932121,
   "ended": "t_end",
   "seconds": 793.9160470962524,
-  "file": "drill_I20_dx3.33um.json"
+  "file": "drill_I20_dx3.33um.json",
+  "unfinished": false
  }
 ]
