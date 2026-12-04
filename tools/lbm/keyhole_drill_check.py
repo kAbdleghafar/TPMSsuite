@@ -45,6 +45,7 @@ except in the _capillary variant: a yardstick, not an exact solution. The grid s
     python tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9 --sigma-T  # capillary sigma(T) (step 2e)
     python tools/lbm/keyhole_drill_check.py table                              # all runs in --out
     python tools/lbm/keyhole_drill_check.py figure                             # docs/img/keyhole_drill.png
+    python tools/lbm/keyhole_drill_check.py figure-sigma                       # docs/img/keyhole_drill_sigmaT.png
 Results: tools/lbm/keyhole_runs/drill/drill_I<GW>_dx<um>um[_cell][_h2][_sigma<x>][_sigT][_f32].json and
 drill_summary.json.
 """
@@ -553,9 +554,105 @@ def figure(out_dir, png=None):
     print("wrote", os.path.normpath(png))
 
 
+def figure_sigma(out_dir, png=None):
+    """Step 2e: drilling at 20 GW/m^2 with the constant surface tension, with sigma(T) and with half
+    sigma (extrapolated surface temperature, float64, 2.5 and 3.33 um): (a) depth against time,
+    (b) the capillary pressure and (c) the recoil less the capillary pressure at the bottom against
+    the depth (median per 5 um)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    TEXT, MUTED, GRID = "#191919", "#666666", "#e4e3df"
+    VAR = {"const": ("#257de0", "constant σ = 1.65 N/m (v1.0)"),
+           "sigT": ("#f47230", "σ(T) at the surface temperature (step 2e)"),
+           "half": ("#00b894", "σ × 0.5 (step 2d test)")}
+    LS = {2.5: "-", 3.33: "--"}
+    runs = []
+    for p in sorted(glob.glob(os.path.join(out_dir, "drill_I20_*.json"))):
+        info = json.load(open(p))
+        if (abs(info["radius"] - 30e-6) > 1e-9 or info["h_order"] != 1 or info["surface_T"] != "extrapolated"
+                or info.get("dtype", "float64") != "float64" or not info["log"]
+                or not all("p_cap" in r for r in info["log"])):
+            continue
+        sc, st = info.get("sigma_scale", 1.0), bool(info.get("sigma_T"))
+        var = {(1.0, False): "const", (1.0, True): "sigT", (0.5, False): "half"}.get((sc, st))
+        dxu = round(info["dx"] * 1e6, 2)
+        if var is not None and dxu in LS:
+            runs.append((var, dxu, info))
+    runs.sort(key=lambda r: (list(VAR).index(r[0]), -r[1]))
+
+    def binned(info, values):
+        d = 1e6 * np.array([r["depth"] for r in info["log"]])
+        edges = np.arange(0.0, 62.5, 5.0)
+        mid, med = [], []
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            sel = (d >= lo) & (d < hi) & np.isfinite(values)
+            if sel.sum() >= 3:
+                mid.append(0.5 * (lo + hi))
+                med.append(np.median(values[sel]))
+        return mid, med
+
+    def style(ax):
+        ax.grid(True, color=GRID, lw=0.6)
+        ax.set_axisbelow(True)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        for sp in ("left", "bottom"):
+            ax.spines[sp].set_color(MUTED)
+        ax.tick_params(colors=MUTED, labelsize=8)
+
+    fig, axs = plt.subplots(1, 3, figsize=(13.5, 4.3), constrained_layout=True)
+    for var, dxu, info in runs:
+        c = VAR[var][0]
+        log = info["log"]
+        t = 1e6 * np.array([r["t"] for r in log])
+        d = 1e6 * np.array([r["depth"] for r in log])
+        axs[0].plot(t, d, color=c, ls=LS[dxu], lw=1.3)
+        pc = np.array([r["p_cap"] for r in log], float) / 1e5
+        net = (np.array([r["p_r"] for r in log], float) - np.array([r["p_cap"] for r in log], float)) / 1e5
+        for ax, y in ((axs[1], pc), (axs[2], net)):
+            mid, med = binned(info, y)
+            ax.plot(mid, med, "o", ls=LS[dxu], color=c, lw=1.3, ms=4.5)
+    a_um = 30.0
+    ax = axs[0]
+    ax.axhline(a_um, color=MUTED, lw=0.7, ls=":")
+    ax.text(1.0, a_um + 0.8, "a = 30 µm (beam radius)", fontsize=7.5, color=MUTED)
+    ax.set_xlim(0, 81)
+    ax.set_ylim(0, 62)
+    ax.set_xlabel("time [µs]", fontsize=8.5, color=TEXT)
+    ax.set_ylabel("hole depth [µm]", fontsize=8.5, color=TEXT)
+    ax.set_title("(a) depth, 20 GW/m² absorbed", fontsize=9.5, loc="left", color=TEXT)
+    ax = axs[1]
+    ax.set_xlim(0, 62)
+    ax.set_ylim(bottom=0)
+    ax.set_xlabel("hole depth [µm]", fontsize=8.5, color=TEXT)
+    ax.set_ylabel("capillary pressure at the bottom [bar]", fontsize=8.5, color=TEXT)
+    ax.set_title("(b) what holds the hole shut (median per 5 µm)", fontsize=9.5, loc="left", color=TEXT)
+    ax = axs[2]
+    ax.axhline(0.0, color=MUTED, lw=0.7)
+    ax.set_xlim(0, 62)
+    ax.set_xlabel("hole depth [µm]", fontsize=8.5, color=TEXT)
+    ax.set_ylabel("recoil less capillary pressure at the bottom [bar]", fontsize=8.5, color=TEXT)
+    ax.set_title("(c) what drives the melt out (median per 5 µm)", fontsize=9.5, loc="left", color=TEXT)
+    handles = [Line2D([], [], color=c, lw=2.0, label=lab) for c, lab in VAR.values()]
+    handles += [Line2D([], [], color=MUTED, lw=1.3, ls=ls, label=f"{dxu:g} µm cells") for dxu, ls in LS.items()]
+    axs[0].legend(handles=handles, fontsize=7, frameon=False, loc="upper left", bbox_to_anchor=(0.0, 0.97),
+                  labelcolor=TEXT)
+    for ax in axs:
+        style(ax)
+    fig.suptitle("Keyhole v1.1 diagnosis, step 2e: the stationary top-hat beam of step 2d with the surface "
+                 "tension of the capillary pressure taken at the wall temperature", fontsize=10.5, x=0.02,
+                 ha="left", color=TEXT)
+    png = png or os.path.join(HERE, "..", "..", "docs", "img", "keyhole_drill_sigmaT.png")
+    fig.savefig(png, dpi=140, facecolor="white")
+    print("wrote", os.path.normpath(png), f"({len(runs)} runs)")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("what", choices=["run", "table", "reference", "figure"])
+    ap.add_argument("what", choices=["run", "table", "reference", "figure", "figure-sigma"])
     ap.add_argument("--dx", type=float, default=2.5e-6)
     ap.add_argument("--dt", type=float, default=None)
     ap.add_argument("--I", type=float, default=10e9, help="absorbed intensity inside the top-hat [W/m^2]")
@@ -583,6 +680,8 @@ def main():
         table(args.out)
     elif args.what == "figure":
         figure(args.out)
+    elif args.what == "figure-sigma":
+        figure_sigma(args.out)
     else:                                  # the model alone, for the intensities of the runs
         e_of_T = e_table()
         p_cap = 2.0 * D["sigma_N_m"] / args.radius

@@ -1098,13 +1098,22 @@ print(f"keyhole depth {[round(1e6 * d) for d in kh]} um, absorbed {md.ray_stats[
   extrema, with about 1 % of the upwind spreading on a smooth profile; the new value is bounded
   by the cell's link partners, and what the bound removes is booked in `energy_residual`
   (`tools/lbm/keyhole_ti64.py --h-order 2`). See [keyhole.md](keyhole.md), v1.1 diagnosis.
+* **Surface tension of the capillary pressure (v1.1 diagnosis, not validated).** By default the
+  Laplace pressure uses the constant `sigma` (the v1.0 physics), while the Marangoni force uses
+  `dsigma_dT`. `md.sigma_T = True` takes the surface tension at the temperature the recoil reads
+  (`md.surface_T`): σ + dσ/dT·(T − T_liquidus) (the reference is `md.sigma_T_ref`), or the
+  model's `sigma(T)` when `dsigma_dT` is a model such as `SahooSurfaceTension`. T is taken no
+  lower than the solidus, and σ no lower than `md.sigma_min`·σ (default 0.1). For Ti-6Al-4V at
+  a 3300–3600 °C keyhole wall that is 25–30 % less capillary pressure. `md.capillary_sigma(T)`
+  returns the value; `tools/lbm/keyhole_ti64.py --sigma-T` and `keyhole_drill_check.py --sigma-T`
+  turn it on (files `*_sigT*`). See [keyhole.md](keyhole.md), step 2e.
 * **Drilling check (v1.1 diagnosis).** `tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9`
   drills a plate with a stationary top-hat beam of known absorbed intensity (radius `--radius`,
   default 30 µm) and logs the depth and, at the bottom, the surface temperature and the recoil
   and capillary pressures. `table` fits the drilling speed over 0.25–0.5 a, 0.5–1 a and 1–2 a
   and compares it with a Semak–Matsunawa type model; `figure` draws `docs/img/keyhole_drill.png`.
-  `--surface-T`, `--h-order` and `--sigma-scale` (the capillary surface tension only) change the
-  physics. See [keyhole.md](keyhole.md), step 2d.
+  `--surface-T`, `--h-order`, `--sigma-scale` (the capillary surface tension only) and
+  `--sigma-T` change the physics. See [keyhole.md](keyhole.md), steps 2d and 2e.
 * **Long runs.** `md.save_state(path)` / `md.load_state(path)` checkpoint; `run` resumes from
   `md.t` along the same path.
 
