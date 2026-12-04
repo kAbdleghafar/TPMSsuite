@@ -383,7 +383,7 @@ def test_vapour_jets_in_the_solver():
     keeps mass and energy exact."""
     import tpmsfem as tf
     from tpmsfem.fem.materials import ThermalProperties
-    from tpmsfem.process import Evaporation, Laser, ScanVector
+    from tpmsfem.process import AlloyEvaporation, Evaporation, Laser, ScanVector, Vapour
     from tpmsfem.process.freesurface import FreeSurfaceMeltPool
     from tpmsfem.process.keyhole import VapourJets
 
@@ -410,6 +410,12 @@ def test_vapour_jets_in_the_solver():
     assert (flag[18, 7:-7, 8:11] == INTERFACE).all()
     assert right.mean() == pytest.approx(p_r, rel=0.25)
     assert p[:12].max() == 0.0 and md.jet_stats["landed"] > 0.8
+    # an alloy's vapour pushes harder in proportion (the recoil reads evaporation.p_sat)
+    md.evaporation = AlloyEvaporation((Vapour("A", 0.9, 3290.0, 9.3e6 * 0.048, 0.048),
+                                       Vapour("B", 0.1, 2470.0, 2.8e5, 0.027)))
+    p2 = asnumpy(md._jet_pressure(15 * h, 10 * h, 25e-6))
+    ratio = md.evaporation.p_sat(3973.15) / ev.p_sat(3973.15)
+    assert ratio > 1.5 and p2[18, 7:-7, 8:11].mean() / right.mean() == pytest.approx(ratio, rel=0.1)
     # a run with jets, rays and the window: exact balances, and the jets acted
     md = make(False)
     md.rays = RayTracer(A0=0.26)

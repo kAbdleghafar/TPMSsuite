@@ -27,7 +27,7 @@ import sys
 import numpy as np
 
 from tpmsfem.fem.materials import Material, ThermalProperties
-from tpmsfem.process import Evaporation
+from tpmsfem.process import AlloyEvaporation, Evaporation, Vapour
 
 K0 = 273.15
 GAN2021 = dict(
@@ -44,11 +44,15 @@ def property_set(name="gan2021"):
     """GAN2021 itself, or a set built by the sourced dataset (ti64/__init__.py)."""
     if name == "gan2021":
         return dict(GAN2021, cp_liquid=830.0, k_liquid=33.4)
+    _dataset_path()
+    import ti64
+    return ti64.property_set(name)
+
+
+def _dataset_path():
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.insert(0, here)
-    import ti64
-    return ti64.property_set(name)
 
 
 def thermal_properties(d=None):
@@ -67,6 +71,15 @@ def material(d=None):
     return Material("Ti-6Al-4V", 110_000.0, 0.34, thermal=thermal_properties(d), density=d["rho_liquid"] * 1e-12)
 
 
-def evaporation(d=None):
-    d = d or GAN2021
-    return Evaporation(T_boil=d["T_boil_K"] - K0, L_v=d["L_v_J_kg"], M=d["M_kg_mol"])
+def evaporation(d=None, vapour="ti", gamma_al=1.0):
+    """The recoil and evaporation model. "ti": pure Ti, Clausius-Clapeyron from d (v1.0).
+    "alloy": Ti, Al and V by Raoult's law with Al activity coefficient ``gamma_al``
+    (AlloyEvaporation; boiling points and H_vap of Mondal et al. 2022, ti64/ dataset)."""
+    if vapour == "ti":
+        d = d or GAN2021
+        return Evaporation(T_boil=d["T_boil_K"] - K0, L_v=d["L_v_J_kg"], M=d["M_kg_mol"])
+    if vapour == "alloy":
+        _dataset_path()
+        import ti64
+        return AlloyEvaporation(tuple(Vapour(**c) for c in ti64.alloy_vapours(gamma_al)))
+    raise ValueError(vapour)

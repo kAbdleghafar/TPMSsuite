@@ -1381,8 +1381,7 @@ class FreeSurfaceMeltPool:
         if self.evaporation is not None and self.recoil_factor > 0.0:
             ev = self.evaporation
             Tk_ = xp.maximum(Ts + 273.15, 300.0)
-            expo = xp.minimum(ev.L_v * ev.M / 8.314462618 * (1.0 / (ev.T_boil + 273.15) - 1.0 / Tk_), 50.0)
-            p_r = self.recoil_factor * ev.p0 * xp.exp(expo)                               # Pa
+            p_r = self.recoil_factor * ev.p_sat(Tk_, xp)                                   # Pa
             if self._jet_p is not None:                  # the vapour jets from the other walls
                 p_r = p_r + self._jet_p
             p_lat = p_r * dt * dt / (self.rho0 * dx * dx)
@@ -1420,8 +1419,7 @@ class FreeSurfaceMeltPool:
         n_s = n_arr[(slice(None),) + sub]
         ev = self.evaporation
         Tk = xp.maximum(Ts + 273.15, 300.0)
-        expo = xp.minimum(ev.L_v * ev.M / 8.314462618 * (1.0 / (ev.T_boil + 273.15) - 1.0 / Tk), 50.0)
-        p_r = self.recoil_factor * ev.p0 * xp.exp(expo)
+        p_r = self.recoil_factor * ev.p_sat(Tk, xp)
         # faces to the gas per interface cell, as in _surface_terms, in the box with one cell more
         a0, a1, b0, b1 = max(i0 - 1, 0), min(i1 + 1, nx), max(j0 - 1, 0), min(j1 + 1, ny)
         gas = self.lbm.flag[a0:a1, b0:b1, :] == GAS

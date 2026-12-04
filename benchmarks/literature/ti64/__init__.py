@@ -159,6 +159,19 @@ def effective_clausius_clapeyron(p_fn, T_lo=3000.0, T_hi=4000.0, n=101):
                 max_rel_err=float(np.max(np.abs(fit / np.exp(lp) - 1.0))), T_range_K=[T_lo, T_hi])
 
 
+def alloy_vapours(gamma_al=1.0, source="mondal2022"):
+    """The alloy's vapour for the solver (tpmsfem.process.Vapour fields; T_boil in degC): each
+    element's normal boiling point and H_vap from ``source`` (Mondal et al. 2022 Table 1 by
+    default), its mole fraction in Ti-6Al-4V and molar mass; ``gamma_al`` the Al activity
+    coefficient (1: ideal). The Clausius-Clapeyron curves these give stay within ~10% of
+    Mondal's fitted curves at 2500-3800 K (tests)."""
+    d = load()
+    x, M = d["composition"]["mole_fraction"], d["composition"]["molar_mass_kg_mol"]
+    return [dict(name=el, x=x[el], gamma=gamma_al if el == "Al" else 1.0, M=M[el],
+                 T_boil=float(value("T_boil", source=source, element=el)) - 273.15,
+                 H_vap=float(value("H_vap", source=source, element=el))) for el in ("Ti", "Al", "V")]
+
+
 # ------------------------------------------------------------------------- solver property sets
 _GAN_KEYS = dict(T_solidus_K="T_solidus", T_liquidus_K="T_liquidus", latent_J_kg="latent_heat_fusion",
                  T_boil_K="T_boil", L_v_J_kg="L_vap", emissivity="emissivity", eta_min="absorptivity_flat_1070nm")

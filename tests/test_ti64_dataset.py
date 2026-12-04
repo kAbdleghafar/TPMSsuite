@@ -105,3 +105,17 @@ def test_property_sets_match_the_solver_module():
     assert np.allclose(th_g.cp, TM.thermal_properties(TM.GAN2021).cp)
     assert th_m.cp[-1] / th_g.cp[-1] == pytest.approx(930.0 / 830.0, rel=1e-3)
     assert th_m.k[-1] / th_g.k[-1] == pytest.approx(29.8 / 33.4, rel=1e-3)
+
+
+def test_alloy_vapour_for_the_solver():
+    """The solver's per-element Clausius-Clapeyron curves follow Mondal's fits, and the alloy
+    option of ti64_material raises the recoil about 3x at 3500 K."""
+    import ti64_material as TM
+    ev = TM.evaporation(vapour="alloy")
+    T = np.linspace(2500.0, 3800.0, 14)
+    assert np.allclose(ev.p_sat(T), ti64.p_vap_alloy(T), rtol=0.10)
+    assert ev.T_boil + 273.15 == pytest.approx(ti64.effective_clausius_clapeyron(ti64.p_vap_alloy)["T_boil_K"], abs=15)
+    assert ev.p_sat(3500.0) / TM.evaporation().p_sat(3500.0) == pytest.approx(2.9, abs=0.2)
+    lo = TM.evaporation(vapour="alloy", gamma_al=0.1)
+    assert lo.p_sat(3500.0) < ev.p_sat(3500.0)
+    assert [c.name for c in ev.components] == ["Ti", "Al", "V"]

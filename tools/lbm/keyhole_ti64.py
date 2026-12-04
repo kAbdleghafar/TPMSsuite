@@ -5,7 +5,8 @@ benchmarks/literature/data/gan2021_keyhole_xray.json).
 
 Physics: Gan et al.'s Ti-6Al-4V property set (benchmarks/literature/ti64_material.py; ``--props
 mohr2020`` swaps in the liquid properties measured by Mohr et al. 2020, benchmarks/literature/ti64/); recoil
-0.54 p_sat, evaporation cooling, Marangoni (-2.6e-4 N/(m K)), radiation (0.3), gravity, heat
+0.54 p_sat (pure Ti; ``--vapour alloy``: Ti, Al and V by Raoult's law, ``--gamma-al`` the Al
+activity), evaporation cooling, Marangoni (-2.6e-4 N/(m K)), radiation (0.3), gravity, heat
 carried with the lattice mass. Laser: 1/e^2 radius 47.5 um, rays every ``--ray-every`` steps,
 flat-melt absorptivity 0.26 (k = n). Bubbles: isothermal ideal gas, ambient pressure at
 pinch-off, updated every ``--bubble-every`` steps. ``--jets F``: the vapour thrown off each hot
@@ -140,7 +141,7 @@ def build(args):
     d = TM.property_set(args.props)
     dt = args.dt or dx / 250.0
     md = FreeSurfaceMeltPool(TM.material(d), dx, metal, dt=dt, viscosity=d["viscosity_Pa_s"], sigma=d["sigma_N_m"],
-                             mushy_C=1e9, T0=25.0, T_max=9000.0, dsigma_dT=d["dsigma_dT"], evaporation=TM.evaporation(d),
+                             mushy_C=1e9, T0=25.0, T_max=9000.0, dsigma_dT=d["dsigma_dT"], evaporation=TM.evaporation(d, args.vapour, args.gamma_al),
                              recoil_factor=0.54, emissivity=d["emissivity"], energy_transport="lbm",
                              dtype=np.dtype(args.dtype).type)
     md.rays = RayTracer(A0=d["eta_min"], k_over_n=args.k_over_n)
@@ -256,6 +257,11 @@ def main():
     ap.add_argument("--props", default="gan2021", choices=TM.SETS,
                     help="Ti-6Al-4V property set: gan2021 (v1.0) or mohr2020 (Gan's set with the liquid rho, c_p, "
                          "k, sigma and viscosity measured by Mohr et al. 2020; benchmarks/literature/ti64/)")
+    ap.add_argument("--vapour", default="ti", choices=["ti", "alloy"],
+                    help="recoil and evaporation: ti (pure-Ti Clausius-Clapeyron, v1.0) or alloy (Ti, Al and V "
+                         "by Raoult's law; ~3x the recoil at 3500 K; benchmarks/literature/ti64/)")
+    ap.add_argument("--gamma-al", type=float, default=1.0, metavar="G",
+                    help="Al activity coefficient in the melt with --vapour alloy (1: ideal)")
     ap.add_argument("--jet-every", type=int, default=10, help="steps between vapour-jet updates")
     ap.add_argument("--checkpoint", type=float, default=20.0, help="minutes between checkpoints")
     ap.add_argument("--redo", action="store_true", help="rerun a case that has already finished")
@@ -292,6 +298,9 @@ def main():
     if args.jets > 0.0:
         tag += f"_jet{args.jets:g}"
         info.update(jets=args.jets, jet_every=args.jet_every)
+    if args.vapour == "alloy":
+        tag += "_vapAlloy" + (f"G{args.gamma_al:g}" if args.gamma_al != 1.0 else "")
+        info.update(vapour="alloy", gamma_al=args.gamma_al)
     if args.props != "gan2021":
         tag += f"_{args.props}"
         info["props"] = args.props

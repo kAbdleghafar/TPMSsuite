@@ -1,2 +1,2 @@
 """Process-scale models of laser powder-bed fusion: melt pool, solidification, surface."""
-from .meltpool import Evaporation, Laser, MeltPoolModel, MeltPoolResult, ScanVector, raster  # noqa: F401
+from .meltpool import AlloyEvaporation, Evaporation, Laser, MeltPoolModel, MeltPoolResult, ScanVector, raster, Vapour  # noqa: F401

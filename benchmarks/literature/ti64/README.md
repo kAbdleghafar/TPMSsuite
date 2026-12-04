@@ -30,6 +30,7 @@ This folder holds the sourced Ti-6Al-4V property data used by the keyhole solver
 | `wikipedia_vp` | *Vapor pressures of the elements (data page)*, Wikipedia, CR2 rows; element infoboxes | Liquid vapour pressures of Ti, Al and V near the melting point; boiling points; ΔH_vap | Tertiary source |
 | `gan2021` | Gan et al., *Nat. Commun.* 12 (2021) 2379, Suppl. Table 1, [doi:10.1038/s41467-021-22704-0](https://doi.org/10.1038/s41467-021-22704-0) | The solver's set (`../ti64_material.py`) | Baseline |
 | `mills2002_via_mohr` | Mills, *Recommended Values of Thermophysical Properties for Selected Commercial Alloys* (2002), as quoted by Mohr et al. | Liquid c_p 0.83 J/(g K); k 33.3 W/(m K) at 1919 K | Secondary |
+| `nist_mds2525` | Simonds et al., NIST AM Bench 2022 challenge data, [doi:10.18434/mds2-2525](https://doi.org/10.18434/mds2-2525) | Ti-6Al-4V absorptance versus time: a stationary spot and a 0.7 m/s scan | Data files read |
 | `kaschnitz2002`, `boivineau2006`, `derimow2021`, `htmp2016_review` | Pulse heating (to ~2300 K); pulse heating far into the liquid; in-situ absorptance; Al activity | Nothing: abstracts only or not read | Leads for the gaps below |
 
 ## The solver's set against the measurements
@@ -69,17 +70,37 @@ The solver uses pure-Ti Clausius–Clapeyron (T_b = 3560 K). Ti-6Al-4V is 10.2 a
 
 `tools/lbm/keyhole_ti64.py --props mohr2020` runs Gan's set with the Mohr 2020 liquid values for ρ, c_p, k, σ(T) and μ. The run tag gains `_mohr2020`. The default, `gan2021`, is unchanged.
 
-The alloy vapour pressure is not wired into the solver yet; the effective fit above is the input it needs.
+`--vapour alloy` sets the recoil and evaporation from the alloy's vapour (`AlloyEvaporation` in `tpmsfem.process`).
+- **Model:** each element's Clausius–Clapeyron curve, using Mondal's boiling points and enthalpies of vaporisation, times its mole fraction. `--gamma-al G` sets the Al activity coefficient (default 1, ideal).
+- **Agreement:** the solver's curves are within 10% of Mondal's fitted curves over 2500–3800 K. The alloy boils at 3261 K.
+- **Evaporative cooling:** each element's mass flux is multiplied by its own latent heat.
+- **Run tags:** `_vapAlloy`, or `_vapAlloyG<G>` when G ≠ 1.
+
+### Absorptance: NIST mds2-2525
+
+Source: Simonds et al., [doi:10.18434/mds2-2525](https://doi.org/10.18434/mds2-2525).
+- **Method:** integrating-sphere absorptance measured at the same time as X-ray imaging.
+- **Setup:** bare Ti-6Al-4V plate, 1070 nm, 1/e² diameter 122.5 µm, incidence 7°, argon.
+- **Reproduce:** `nist_mds2525.py` computes the window means below from the two calibrated CSVs. The CSVs total 13 MB and are not kept in the repo.
+
+| case | window | absorptance |
+|---|---|---|
+| stationary, 102 W, 2 ms | 0–700 µs, before the keyhole | 0.32 ± 0.03 |
+| stationary | 1.5–2.0 ms, keyhole | 0.65 ± 0.06 |
+| scan 0.7 m/s, 192–196 W (r₀ 61 µm, Gan Ke ≈ 3.1) | 0.1–0.3 ms, start-up | 0.71 ± 0.02 |
+| scan | 0.5–1.9 ms, steady track | **0.495 ± 0.019** |
+
+The solver's flat-surface absorptivity A0 is 0.26; NIST measured 0.32 before the keyhole formed. The GPU group `nist` runs the scan case with the solver, with the pure-Ti vapour and with the alloy vapour. Its absorbed fraction can then be compared with 0.495.
 
 ## Gaps (what is missing)
 
-1. **Optical constants.** We have no source for n and k of liquid Ti or Ti-6Al-4V at 1070 nm. The solver uses A0 = 0.26 with k/n = 1.
+1. **Optical constants.** We have no source for n and k of liquid Ti or Ti-6Al-4V at 1070 nm. The solver uses A0 = 0.26 with k/n = 1. NIST measured 0.32 before the keyhole formed (see above).
 2. **Liquid k, c_p and ρ above ~2000–2300 K.** The keyhole wall runs at 3000–4000 K.
    - The Wiedemann–Franz line extrapolated from Mohr's resistivity reaches 61 W/(m K) at 3500 K. That is an extrapolation of a fit made over 1750–2000 K.
    - Boivineau et al. 2006 (pulse heating far into the liquid) is the source to read next.
 3. **Viscosity versus T.** We have only 5–8 mPa s at 1700–1850 K and ≈ 4 mPa s at the liquidus; the paper gives no Arrhenius parameters.
 4. **Emissivity of the liquid.** Mohr 2020 shows it in a figure only.
 5. **Al activity at keyhole temperatures.** See above.
-6. **In-situ absorptance versus keyhole depth** (Derimow et al. 2021; Cunningham et al. 2019). No numbers extracted yet.
+6. **Keyhole depth in the NIST absorptance runs.** We have the absorptance but no Ti keyhole depths. The X-ray image archives (40–210 MB) would give them. No numbers have been extracted from Derimow et al. 2021 or Cunningham et al. 2019.
 
 To add a value, append an entry with `source`, `status`, `model` and units to `properties.json`, add the source to `sources`, rerun `figure.py`, then rerun the tests.

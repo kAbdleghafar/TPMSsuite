@@ -22,6 +22,9 @@
 #   bash tools/lbm/run_closed_keyhole_gpu.sh drill               # v1.1 drilling check, finer cells (< 1 h)
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh sigmaT     # v1.1 diagnosis 2e: T2, T4 with sigma(T) (~6-8 h)
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh jets       # v1.1 diagnosis 2g: T2, T4 with vapour jets (~3 h)
+#   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh vapour     # v1.1 diagnosis 2h: T2, T4 with the alloy vapour (~3 h)
+#   PROPS=mohr2020 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh vapour   # ... and the measured liquid properties
+#   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh nist       # absorptance check: NIST mds2-2525 scan, 2 runs (~3 h)
 #   SIGMA_T=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid   # T2 at 1.67 um with sigma(T) (~5-6 h)
 #   LANDING_BASE=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid   # also T2 at 2.5 um again (~+1 h)
 #   DRILL_SIGMA_T=1 DRILL_DX="1.67e-6 1.25e-6" bash tools/lbm/run_closed_keyhole_gpu.sh drill   # 2e drilling, finer
@@ -71,6 +74,13 @@
 #            vapour of each hot wall pushing the wall it reaches (--jets JET_FACTOR, default 1: the
 #            upper bound; files *_sTx_jet<F>*); compared with the surfaceT runs, and with the
 #            *_landing* rerun where there is one, in keyhole_runs/jets_comparison.json
+#   vapour   v1.1 diagnosis, step 2h: T2 and T4 (SURFACE_CASES to change) as in surfaceT, with the
+#            recoil and evaporation of the alloy's vapour (Ti, Al and V by Raoult's law, --vapour alloy;
+#            GAMMA_AL the Al activity, default 1; PROPS=mohr2020 adds the measured liquid properties;
+#            files *_sTx_vapAlloy*); compared with the surfaceT runs in keyhole_runs/vapour_comparison.json
+#   nist     absorptance check against NIST's measured Ti-6Al-4V absorptance (mds2-2525: 196 W,
+#            0.7 m/s, r0 61.25 um; steady 0.495 +/- 0.019, benchmarks/literature/ti64/): case N196
+#            with the v1.0 vapour and with --vapour alloy, extrapolated surface temperature
 #   precision  timing breakdown (300 steps of M200, float64 and float32), then T3 abrupt and
 #            ramped in float32, compared with the float64 runs (compare_precision.py): PASS means
 #            the remaining runs can use DTYPE=float32 (float32 results go to *_f32* files)
@@ -212,6 +222,34 @@ for g in "${SETS[@]}"; do
         land="tools/lbm/keyhole_runs/${c}_dx${um}um_sTx_landing${sfx}.json"
         if [ -f "$land" ]; then PAIRS+=("$land" "$new"); fi
         "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/jets_comparison.json "${PAIRS[@]}" || true
+      done
+      ;;
+    nist)
+      VDX=${USER_DX:-2.5e-6}; VDT=${USER_DTYPE:-float32}; VSNAP=${USER_SNAP:-0}
+      for va in ti alloy; do
+        "$PY" tools/lbm/keyhole_ti64.py N196 --P 196.2 --v 0.7 --r0 61.25e-6 --dx "$VDX" --lead 300e-6 --gas 150e-6 \
+          --half-width 200e-6 --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T extrapolated \
+          --vapour "$va" $WFLAG || echo "nist: $va failed (exit $?)"
+      done
+      ;;
+    vapour)
+      VDX=${USER_DX:-2.5e-6}; VDT=${USER_DTYPE:-float32}; VSNAP=${USER_SNAP:-0}
+      sfx=""; [ "$VDT" = float32 ] && sfx="_f32"
+      um=$(python3 -c "print(f'{$VDX * 1e6:g}')")
+      GA=${GAMMA_AL:-1}
+      vt=$(python3 -c "g=float($GA); print('_vapAlloy' + ('' if g == 1.0 else f'G{g:g}'))")
+      PR=${PROPS:-gan2021}
+      pt=""; [ "$PR" != gan2021 ] && pt="_$PR"
+      PAIRS=()
+      for cw in ${SURFACE_CASES:-T2:150e-6 T4:200e-6}; do      # case:half-width as in validate
+        c=${cw%%:*}; hw=${cw#*:}
+        "$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$VDX" --lead 300e-6 --gas 150e-6 --half-width "$hw" \
+          --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T extrapolated \
+          --vapour alloy --gamma-al "$GA" --props "$PR" $WFLAG \
+          || echo "vapour: $c failed (exit $?)"
+        PAIRS+=("tools/lbm/keyhole_runs/${c}_dx${um}um_sTx${sfx}.json"
+                "tools/lbm/keyhole_runs/${c}_dx${um}um_sTx${vt}${pt}${sfx}.json")
+        "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/vapour_comparison.json "${PAIRS[@]}" || true
       done
       ;;
     sigmaT)

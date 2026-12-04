@@ -1213,8 +1213,26 @@ is not settled. No source for the 1070 nm optical constants of the liquid has be
 than the solver assumes. That acts on the side the step 2g analysis points to: how hot the lower
 front wall must get. It is the first material-property candidate that could move T2.
 
-**Next.** An alloy vapour-pressure option for the recoil and evaporation (the effective fit
-above), then T2 and T4 at 2.5 µm with it and with `--props mohr2020`.
+**The option.** `--vapour alloy` uses the alloy's vapour (`AlloyEvaporation`) in the recoil and in
+the evaporative cooling.
+- **Model:** each element's Clausius–Clapeyron curve (Mondal's boiling point and H_vap) times its
+  mole fraction. `--gamma-al` sets the Al activity coefficient.
+- **Agreement:** within 10% of Mondal's fitted curves over 2500–3800 K. The alloy boils at 3261 K.
+- **Size of the change at 3500 K:** the recoil is 2.9× the pure-Ti value and the evaporative heat
+  flux 2.6×.
+- **GPU group:** `vapour` runs T2 and T4 at 2.5 µm. Add `PROPS=mohr2020` to also use the measured
+  liquid properties.
+
+**Measured absorptance (NIST mds2-2525).** NIST measured the absorptance of bare Ti-6Al-4V with an
+integrating sphere at the same time as X-ray imaging (1070 nm, 1/e² radius 61 µm):
+- **Stationary 102 W pulse:** 0.32 before the keyhole formed, then 0.65 with it.
+- **Scan at 0.7 m/s and ≈ 196 W** (Gan Ke ≈ 3.1): 0.495 ± 0.019 along the steady track.
+
+The solver's flat-surface absorptivity is 0.26. The GPU group `nist` runs the scan case, with the
+pure-Ti vapour and with the alloy vapour, and gives a direct check of the absorbed fraction. If the
+model absorbs clearly less than 0.495, the optics (A0, k/n) are short too.
+
+**Next.** The GPU groups `vapour` and `nist` (about 3 h each).
 
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 

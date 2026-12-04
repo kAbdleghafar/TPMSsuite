@@ -52,13 +52,74 @@ class Evaporation:
     beta_r: float = 0.18
     p0: float = 101325.0            # Pa
 
+    def p_sat(self, Tk, xp=np):
+        """Saturated vapour pressure [Pa] at Tk [K] (exponent capped at 50)."""
+        expo = xp.minimum(self.L_v * self.M / R_GAS * (1.0 / (self.T_boil + 273.15) - 1.0 / Tk), 50.0)
+        return self.p0 * xp.exp(expo)
+
     def flux(self, T, xp=np):
         """Evaporative heat flux [mW/mm^2] at surface temperature T [degC]."""
         Tk = xp.maximum(T + 273.15, 300.0)
-        expo = xp.minimum(self.L_v * self.M / R_GAS * (1.0 / (self.T_boil + 273.15) - 1.0 / Tk), 50.0)
-        p_sat = self.p0 * xp.exp(expo)
-        mdot = (1.0 - self.beta_r) * p_sat * xp.sqrt(self.M / (2.0 * np.pi * R_GAS * Tk))   # kg/(m^2 s)
+        mdot = (1.0 - self.beta_r) * self.p_sat(Tk, xp) * xp.sqrt(self.M / (2.0 * np.pi * R_GAS * Tk))  # kg/(m^2 s)
         return mdot * self.L_v * 1e-3                                                          # W/m^2 -> mW/mm^2
+
+
+@dataclass
+class Vapour:
+    """One element of an alloy's vapour: mole fraction ``x`` in the melt, activity coefficient
+    ``gamma`` (1: ideal, Raoult), normal boiling point ``T_boil`` [degC], enthalpy of
+    vaporisation ``H_vap`` [J/mol], molar mass ``M`` [kg/mol]."""
+    name: str
+    x: float
+    T_boil: float
+    H_vap: float
+    M: float
+    gamma: float = 1.0
+
+
+@dataclass
+class AlloyEvaporation:
+    """Evaporation of an alloy: each element's pure-liquid vapour pressure (Clausius-Clapeyron
+    from its boiling point and H_vap) times its activity x gamma (Raoult's law with activity
+    coefficients), summed for the recoil; the heat flux sums each element's Hertz-Knudsen-Langmuir
+    mass flux times its latent heat. A drop-in for ``Evaporation`` (``p_sat``, ``flux``)."""
+    components: tuple = ()
+    beta_r: float = 0.18
+    p0: float = 101325.0            # Pa
+
+    def p_partial(self, Tk, xp=np):
+        """[(name, partial pressure [Pa])] at Tk [K]."""
+        out = []
+        for c in self.components:
+            expo = xp.minimum(c.H_vap / R_GAS * (1.0 / (c.T_boil + 273.15) - 1.0 / Tk), 50.0)
+            out.append((c.name, c.x * c.gamma * self.p0 * xp.exp(expo)))
+        return out
+
+    def p_sat(self, Tk, xp=np):
+        """Total vapour pressure [Pa] over the alloy at Tk [K]."""
+        parts = self.p_partial(Tk, xp)
+        p = parts[0][1]
+        for _, q in parts[1:]:
+            p = p + q
+        return p
+
+    def flux(self, T, xp=np):
+        """Evaporative heat flux [mW/mm^2] at surface temperature T [degC]."""
+        Tk = xp.maximum(T + 273.15, 300.0)
+        q = 0.0
+        for c, (_, p) in zip(self.components, self.p_partial(Tk, xp)):
+            mdot = (1.0 - self.beta_r) * p * xp.sqrt(c.M / (2.0 * np.pi * R_GAS * Tk))       # kg/(m^2 s)
+            q = q + mdot * (c.H_vap / c.M)                                                     # W/m^2
+        return q * 1e-3
+
+    @property
+    def T_boil(self):
+        """Temperature [degC] where the total vapour pressure reaches p0 (bisection)."""
+        lo, hi = 300.0, 20000.0
+        for _ in range(100):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if self.p_sat(mid) < self.p0 else (lo, mid)
+        return 0.5 * (lo + hi) - 273.15
 
 
 @dataclass

@@ -1160,6 +1160,9 @@ sections, how much of the recoil would reach another wall. See keyhole.md, step 
 al. 2020 (default `gan2021`, the v1.0 set). The sourced property dataset behind it, with the
 alloy vapour pressure over Ti, Al and V and the list of what is still missing, is
 [benchmarks/literature/ti64/](../benchmarks/literature/ti64/README.md).
+`--vapour alloy` takes the recoil and evaporation from the alloy's vapour (Ti, Al and V by Raoult's
+law; `--gamma-al` sets the Al activity; `AlloyEvaporation` in `tpmsfem.process`). The GPU groups
+`vapour` (T2 and T4) and `nist` (NIST's measured absorptance case, 0.495 at 0.7 m/s) run it.
 
 **Results so far** (details in [keyhole.md](keyhole.md)):
 
