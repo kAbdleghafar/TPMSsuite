@@ -385,14 +385,17 @@ def figure(out_dir, png=None):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    MUTED, GRID, ORANGE = "#52514e", "#e4e3df", "#eb6834"
+    MUTED, GRID, ORANGE, INK40 = "#52514e", "#e4e3df", "#eb6834", "#0b0b0b"
     BLUES = {5.0: "#9ec5f0", 3.33: "#5a9be3", 2.5: "#1f5fae", 1.67: "#0d3570", 1.25: "#061c3d", 0.83: "#000000"}
     e_of_T = e_table()
-    runs = []
+    runs, logged = [], []                     # logged: runs with the bottom pressures, any sigma
     for p in sorted(glob.glob(os.path.join(out_dir, "drill_*.json"))):
         if p.endswith("drill_summary.json"):
             continue
         info = json.load(open(p))
+        if (abs(info["radius"] - 30e-6) < 1e-9 and info["h_order"] == 1 and info["surface_T"] != "cell"
+                and info["log"] and all("p_cap" in r for r in info["log"])):
+            logged.append(info)
         if abs(info["radius"] - 30e-6) > 1e-9 or info["h_order"] != 1 or info.get("sigma_scale", 1.0) != 1.0:
             continue
         runs.append((info, summarise(info, e_of_T)))
@@ -415,8 +418,8 @@ def figure(out_dir, png=None):
         return (f"{s['dx_um']:g} µm" + (", cell T" if info["surface_T"] == "cell" else "")
                 + (" (unfinished)" if info.get("ended") == "running" else ""))
 
-    fig, axs = plt.subplots(1, 3, figsize=(14, 4.4))
-    fig.subplots_adjust(left=0.05, right=0.99, top=0.83, bottom=0.13, wspace=0.27)
+    fig, axs = plt.subplots(1, 4, figsize=(18.5, 4.4))
+    fig.subplots_adjust(left=0.04, right=0.99, top=0.83, bottom=0.13, wspace=0.27)
     ax = axs[0]
     for info, s in sorted(runs, key=lambda r: (r[0]["surface_T"], -r[0]["dx"])):
         if abs(info["I"] - 20e9) > 1e6:
@@ -486,6 +489,29 @@ def figure(out_dir, png=None):
     ax.add_artist(ax.legend(handles, list(seen), fontsize=7, frameon=False, loc="upper left",
                             title="solver, cell size", title_fontsize=7))
     ax.legend(*axs[2].get_legend_handles_labels(), fontsize=7, frameon=False, loc="lower right")
+    ax = axs[3]
+    GREEN = "#2e9e6a"
+    for info in sorted(logged, key=lambda i: (-i["I"], i.get("sigma_scale", 1.0), i["dx"])):
+        d = 1e6 * np.array([r["depth"] for r in info["log"]])
+        net = np.array([r["p_r"] - r["p_cap"] for r in info["log"]], float) / 1e5
+        edges = np.arange(0.0, 62.5, 5.0)
+        mid, med = [], []
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            sel = (d >= lo) & (d < hi) & np.isfinite(net)
+            if sel.sum() >= 3:
+                mid.append(0.5 * (lo + hi))
+                med.append(np.median(net[sel]))
+        sc = info.get("sigma_scale", 1.0)
+        c = GREEN if sc != 1.0 else (INK40 if info["I"] > 30e9 else colour(info))
+        ax.plot(mid, med, "o-", color=c, lw=1.1, ms=4,
+                label=f"{info['I'] / 1e9:g} GW/m², {info['dx'] * 1e6:g} µm" + (f", σ × {sc:g}" if sc != 1.0 else ""))
+    ax.axhline(0.0, color=MUTED, lw=0.7)
+    ax.set_xlim(0, 62)
+    ax.set_xlabel("hole depth [µm]", fontsize=8.5)
+    ax.set_ylabel("recoil less capillary pressure at the bottom [bar]", fontsize=8.5)
+    ax.set_title("(d) what drives the melt out (median per 5 µm)", fontsize=9.5, loc="left")
+    ax.legend(fontsize=7, frameon=False, loc="upper right")
+    style(ax)
     fig.suptitle("Keyhole v1.1 diagnosis, step 2d: a stationary top-hat beam drills Ti-6Al-4V "
                  "(free-surface LBM, column deposit, no rays) against a Semak–Matsunawa type model",
                  fontsize=10.5, x=0.02, ha="left")
