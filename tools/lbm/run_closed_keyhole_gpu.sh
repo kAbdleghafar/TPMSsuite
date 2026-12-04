@@ -21,6 +21,7 @@
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid       # v1.1 grid check: T2 at 1.67 um (~5-6 h)
 #   bash tools/lbm/run_closed_keyhole_gpu.sh drill               # v1.1 drilling check, finer cells (< 1 h)
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh sigmaT     # v1.1 diagnosis 2e: T2, T4 with sigma(T) (~6-8 h)
+#   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh jets       # v1.1 diagnosis 2g: T2, T4 with vapour jets (~3 h)
 #   SIGMA_T=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid   # T2 at 1.67 um with sigma(T) (~5-6 h)
 #   LANDING_BASE=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid   # also T2 at 2.5 um again (~+1 h)
 #   DRILL_SIGMA_T=1 DRILL_DX="1.67e-6 1.25e-6" bash tools/lbm/run_closed_keyhole_gpu.sh drill   # 2e drilling, finer
@@ -66,6 +67,10 @@
 #            surface temperature), with the capillary pressure at the temperature-dependent surface
 #            tension (--sigma-T, files *_sTx_sigT*); compared with the surfaceT runs in
 #            keyhole_runs/sigmaT_comparison.json. A diagnosis on cases already used, not a validation
+#   jets     v1.1 diagnosis, step 2g: T2 and T4 (SURFACE_CASES to change) as in surfaceT, with the
+#            vapour of each hot wall pushing the wall it reaches (--jets JET_FACTOR, default 1: the
+#            upper bound; files *_sTx_jet<F>*); compared with the surfaceT runs, and with the
+#            *_landing* rerun where there is one, in keyhole_runs/jets_comparison.json
 #   precision  timing breakdown (300 steps of M200, float64 and float32), then T3 abrupt and
 #            ramped in float32, compared with the float64 runs (compare_precision.py): PASS means
 #            the remaining runs can use DTYPE=float32 (float32 results go to *_f32* files)
@@ -188,6 +193,25 @@ for g in "${SETS[@]}"; do
           PAIRS+=("tools/lbm/keyhole_runs/${c}_dx2.5um${vt}_landing${sfx}.json" "tools/lbm/keyhole_runs/${c}_dx${um}um${vt}${sfx}.json")
         fi
         "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/grid_comparison.json "${PAIRS[@]}" || true
+      done
+      ;;
+    jets)
+      VDX=${USER_DX:-2.5e-6}; VDT=${USER_DTYPE:-float32}; VSNAP=${USER_SNAP:-0}
+      sfx=""; [ "$VDT" = float32 ] && sfx="_f32"
+      um=$(python3 -c "print(f'{$VDX * 1e6:g}')")
+      JF=${JET_FACTOR:-1}
+      jt=$(python3 -c "print(f'{float($JF):g}')")
+      PAIRS=()
+      for cw in ${SURFACE_CASES:-T2:150e-6 T4:200e-6}; do      # case:half-width as in validate
+        c=${cw%%:*}; hw=${cw#*:}
+        "$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$VDX" --lead 300e-6 --gas 150e-6 --half-width "$hw" \
+          --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T extrapolated --jets "$JF" $WFLAG \
+          || echo "jets: $c failed (exit $?)"
+        new="tools/lbm/keyhole_runs/${c}_dx${um}um_sTx_jet${jt}${sfx}.json"
+        PAIRS+=("tools/lbm/keyhole_runs/${c}_dx${um}um_sTx${sfx}.json" "$new")
+        land="tools/lbm/keyhole_runs/${c}_dx${um}um_sTx_landing${sfx}.json"
+        if [ -f "$land" ]; then PAIRS+=("$land" "$new"); fi
+        "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/jets_comparison.json "${PAIRS[@]}" || true
       done
       ;;
     sigmaT)

@@ -940,6 +940,14 @@ class FreeSurfaceMeltPool:
         self.bubbles = None
         self.bubble_every = 10
         self._bubble_dp = None
+        # a VapourJets (tpmsfem.process.keyhole) adds the push of the vapour thrown off one
+        # wall on the walls it reaches, recomputed every ``jet_every`` steps around the beam
+        # (or where it last was); off by default
+        self.jets = None
+        self.jet_every = 10
+        self.jet_stats = {}
+        self._jet_p = None
+        self._jet_at = None
         # active window: with ``window`` on, the flow (surface terms, solid/liquid coupling,
         # lattice step) runs only in a box around the hot metal and the beam, from below the
         # deepest hot cell up to the top of the domain (gas and spatter included). Outside it
@@ -1375,6 +1383,8 @@ class FreeSurfaceMeltPool:
             Tk_ = xp.maximum(Ts + 273.15, 300.0)
             expo = xp.minimum(ev.L_v * ev.M / 8.314462618 * (1.0 / (ev.T_boil + 273.15) - 1.0 / Tk_), 50.0)
             p_r = self.recoil_factor * ev.p0 * xp.exp(expo)                               # Pa
+            if self._jet_p is not None:                  # the vapour jets from the other walls
+                p_r = p_r + self._jet_p
             p_lat = p_r * dt * dt / (self.rho0 * dx * dx)
             rp = xp.where(self.lbm.flag == INTERFACE, 3.0 * p_lat, 0.0)
             self.recoil_clipped = max(self.recoil_clipped, int(xp.sum(rp > cap)))
@@ -1386,6 +1396,58 @@ class FreeSurfaceMeltPool:
         if gp is not None:
             self.lbm.gas_pressure = gp
         return loss
+
+    def _jet_pressure(self, x_l, y_l, radius):
+        """Pressure [Pa] of the vapour jets (``self.jets``) on the interface cells, full
+        domain shape: jets from the interface cells within ``jets.box`` radii of (x_l, y_l)
+        whose recoil reaches ``jets.p_min``, traced on the host over the smoothed fill."""
+        from .keyhole import jet_pressure_field
+        xp, dx = self.xp, self.dx
+        J = self.jets
+        nx, ny, nz = self.shape
+        out = xp.zeros(self.shape, dtype=self.dtype)
+        if self.evaporation is None or self.recoil_factor <= 0.0:
+            return out
+        half = int(np.ceil(J.box * radius / dx)) + 4
+        ic, jc = int(x_l / dx), int(y_l / dx)
+        i0, i1 = max(ic - half, 0), min(ic + half + 1, nx)
+        j0, j1 = max(jc - half, 0), min(jc + half + 1, ny)
+        sub = (slice(i0, i1), slice(j0, j1), slice(None))
+        flag = self.lbm.flag[sub]
+        itf = flag == INTERFACE
+        n_arr, _ = self.lbm.normal_curvature(1)
+        Ts = (self._surface_temperature(n_arr) if self.surface_T == "extrapolated" else self.T)[sub]
+        n_s = n_arr[(slice(None),) + sub]
+        ev = self.evaporation
+        Tk = xp.maximum(Ts + 273.15, 300.0)
+        expo = xp.minimum(ev.L_v * ev.M / 8.314462618 * (1.0 / (ev.T_boil + 273.15) - 1.0 / Tk), 50.0)
+        p_r = self.recoil_factor * ev.p0 * xp.exp(expo)
+        # faces to the gas per interface cell, as in _surface_terms, in the box with one cell more
+        a0, a1, b0, b1 = max(i0 - 1, 0), min(i1 + 1, nx), max(j0 - 1, 0), min(j1 + 1, ny)
+        gas = self.lbm.flag[a0:a1, b0:b1, :] == GAS
+        faces = xp.zeros(gas.shape, dtype=self.dtype)
+        for ax in range(3):
+            faces += xp.roll(gas, -1, ax).astype(self.dtype) + xp.roll(gas, 1, ax).astype(self.dtype)
+        faces = faces[i0 - a0:i1 - a0, j0 - b0:j1 - b0, :]
+        l1 = xp.maximum(xp.abs(n_s[0]) + xp.abs(n_s[1]) + xp.abs(n_s[2]), 1.0)
+        area = xp.where(itf, faces / l1, 0.0) * dx * dx                                   # m^2
+        emit = itf & (p_r >= J.p_min) & (area > 0)
+        ii, jj, kk = xp.nonzero(emit)
+        nv = xp.stack([n_s[a][emit] for a in range(3)])                                  # into the metal
+        nn = xp.sqrt((nv ** 2).sum(axis=0))
+        ok = nn > 1e-6
+        nv = nv[:, ok] / nn[ok]
+        fl = self.lbm.fill[sub][emit][ok]
+        c = xp.stack([ii[ok], jj[ok], kk[ok]]).astype(xp.float64) + 0.5
+        pos = c - (fl - 0.5)[None, :] * nv                                                # interface point
+        F = J.factor * (p_r * area)[emit][ok]
+        e = self.lbm.smoothed_fill(1)[sub]
+        hit, Fn, st = J.trace(asnumpy(e), asnumpy(itf), asnumpy(pos), asnumpy(-nv), asnumpy(F))
+        p = jet_pressure_field(hit, Fn, area, itf, xp)
+        out[sub] = p.astype(self.dtype)
+        st["p_max_Pa"] = float(p.max()) if p.size else 0.0
+        self.jet_stats = st
+        return out
 
     def _ray_source(self, x_l, y_l, power, radius):
         """Absorbed power density [W/m^3] from the ray tracer, traced in a box of
@@ -1550,6 +1612,11 @@ class FreeSurfaceMeltPool:
                 q_rays = None
             if self.bubbles is not None and not frozen_flow and n % self.bubble_every == 0:
                 self._bubble_dp = self.bubbles.update(self.lbm.flag, self.lbm.fill, self.T, self.Ts)
+            if self.jets is not None:
+                if xl is not None:
+                    self._jet_at = (xl, yl)
+                if self._jet_at is not None and not frozen_flow and (n % self.jet_every == 0 or self._jet_p is None):
+                    self._jet_p = self._jet_pressure(self._jet_at[0], self._jet_at[1], laser.radius)
             mode, win = "full", None
             if self.window and not frozen_flow and self.energy_transport == "lbm":
                 win = self._window_box(xl, yl, laser.radius)

@@ -7,7 +7,9 @@ Physics: Gan et al.'s Ti-6Al-4V property set (benchmarks/literature/ti64_materia
 0.54 p_sat, evaporation cooling, Marangoni (-2.6e-4 N/(m K)), radiation (0.3), gravity, heat
 carried with the lattice mass. Laser: 1/e^2 radius 47.5 um, rays every ``--ray-every`` steps,
 flat-melt absorptivity 0.26 (k = n). Bubbles: isothermal ideal gas, ambient pressure at
-pinch-off, updated every ``--bubble-every`` steps. Time step dt = dx / (250 m/s): lattice Mach
+pinch-off, updated every ``--bubble-every`` steps. ``--jets F``: the vapour thrown off each hot
+wall pushes the wall it reaches with F times the emitting cell's recoil force (VapourJets; off
+by default). Time step dt = dx / (250 m/s): lattice Mach
 0.1 at 25 m/s, the speeds recoil reaches at the keyhole wall, and room for recoil pressures up to
 ~80 atm (wall temperatures to ~5,100 C) within the lattice's density-jump cap. With dx / (100
 m/s) the cap and the speed limiter act in hundreds of cells and the keyhole sprays into
@@ -59,7 +61,8 @@ from tpmsfem.backend import asnumpy  # noqa: E402
 from tpmsfem.process import Laser, ScanVector  # noqa: E402
 from tpmsfem.process.freesurface import FreeSurfaceMeltPool  # noqa: E402
 from tpmsfem.process import defects as DF  # noqa: E402
-from tpmsfem.process.keyhole import BubbleModel, RayTracer, keyhole_metrics, melt_diagnostics, power_landing  # noqa: E402
+from tpmsfem.process.keyhole import (BubbleModel, RayTracer, VapourJets, keyhole_metrics, melt_diagnostics,  # noqa: E402
+                                     power_landing)
 from tpmsfem.process.scanpath import ramp_down, turn_point  # noqa: E402
 from runfiles import read_json, resume, savez, write_json  # noqa: E402
 from snapshots import Snapshots  # noqa: E402
@@ -141,6 +144,9 @@ def build(args):
                              dtype=np.dtype(args.dtype).type)
     md.rays = RayTracer(A0=d["eta_min"], k_over_n=args.k_over_n)
     md.ray_every = args.ray_every
+    if args.jets > 0.0:                          # the vapour of one wall pushing the walls it reaches
+        md.jets = VapourJets(factor=args.jets)
+        md.jet_every = args.jet_every
     if not args.no_bubbles:
         md.bubbles = BubbleModel(gamma=1.0, open_sides=bed is not None)   # powder: its gas is open at the sides
         md.bubble_every = args.bubble_every
@@ -242,6 +248,11 @@ def main():
                          "reads, sigma + dsigma/dT (T - T_liquidus) (FreeSurfaceMeltPool.sigma_T; v1.0: constant "
                          "sigma); adds _sigT to the file names")
     ap.add_argument("--no-bubbles", action="store_true")
+    ap.add_argument("--jets", type=float, default=0.0, metavar="FACTOR",
+                    help="vapour jets (tpmsfem.process.keyhole.VapourJets): each hot wall cell's recoil force "
+                         "times FACTOR pushes the wall its vapour reaches; 1: a straight jet that stagnates "
+                         "there (the upper bound); 0: off (default). Files *_jet<FACTOR>*")
+    ap.add_argument("--jet-every", type=int, default=10, help="steps between vapour-jet updates")
     ap.add_argument("--checkpoint", type=float, default=20.0, help="minutes between checkpoints")
     ap.add_argument("--redo", action="store_true", help="rerun a case that has already finished")
     ap.add_argument("--dtype", default="float64", choices=["float64", "float32"],
@@ -274,6 +285,9 @@ def main():
         tag += "_h2"
     if args.sigma_T:
         tag += "_sigT"
+    if args.jets > 0.0:
+        tag += f"_jet{args.jets:g}"
+        info.update(jets=args.jets, jet_every=args.jet_every)
     if args.label:
         tag += f"_{args.label}"
     if args.perturb:
@@ -348,6 +362,8 @@ def main():
             last.update(x=x_l, y=y_l, dir=direction)
             row.update(keyhole_metrics(m, x_l, y_l, info["r0"], info["z_surface"]))
             row.update({f"ray_{k}": v for k, v in m.ray_stats.items()})
+            if m.jets is not None:
+                row.update({f"jet_{k}": v for k, v in m.jet_stats.items()})
             if "q" in ray_q:                     # where the absorbed power lands
                 row.update(power_landing(m, ray_q["q"], x_l, info["z_surface"], row["depth"], row["x_bottom"],
                                          direction))
@@ -379,6 +395,8 @@ def main():
             low = row.get("power_front_q3", float("nan")) + row.get("power_front_q4", float("nan"))
             print(f"t {t * 1e6:7.1f} us  depth {d * 1e6:6.1f} um  absorbed {row.get('ray_absorbed', float('nan')):.2f}  "
                   f"lands: front {front:.2f} (lower half {low:.2f}) rim {row.get('power_rim', float('nan')):.2f}  "
+                  + (f"jets {row.get('jet_landed', 0.0):.2f} (p_max {row.get('jet_p_max_Pa', 0.0) / 1e5:.1f} bar)  "
+                     if m.jets is not None else "") +
                   f"bubbles {len(row.get('bubbles', []))} (pores {sum(b['pore'] for b in row.get('bubbles', []))})  "
                   f"T_max {row['T_max']:6.0f} C  u_max {row['u_max']:5.1f} m/s  "
                   f"drops {row['drops']} (u {row['u_max_drops']:4.1f} m/s)  "

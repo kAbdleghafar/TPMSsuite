@@ -23,12 +23,18 @@
   resists closing and can be frozen in. Each bubble keeps the hottest wall temperature it has
   seen (``T_wall_hist``); ``pore`` marks a frozen bubble whose walls were molten at some time:
   a pore made by the melt, not a void sealed between cold powder particles.
+* **Vapour jets** (:class:`VapourJets`, ``md.jets``; off by default): the vapour thrown off one
+  wall pushes the wall it reaches. Each hot interface cell sends a straight jet along its
+  outward normal carrying its recoil force; the force along the receiving wall's normal
+  becomes a pressure there (the front wall's vapour on the rear wall, the side walls' on each
+  other). Recoil alone acts only on the wall that evaporates.
 * **Diagnostics** (:func:`keyhole_metrics`): depression depth below the original surface,
   front-wall angle and opening on the beam axis, and the bubbles (pores) with their sizes;
   (:func:`power_landing`) where the absorbed power lands: shares by depth quarter ahead of and
   behind the deepest point, on the rim, and the temperature where it lands.
 
-Not modelled: the vapour plume itself (only its recoil pressure on the wall), plasma
+Not modelled: the vapour plume as a gas flow (only its recoil on the wall and, with
+:class:`VapourJets`, its push on the wall it reaches), plasma
 absorption, beam divergence (rays are vertical; the Rayleigh length of LPBF beams is mm, far
 longer than a keyhole) and the condensation of metal vapour in a closed bubble (its gas is
 taken as ambient-pressure gas at pinch-off).
@@ -200,6 +206,101 @@ if HAVE_NUMBA:
                 x, y, z = ax - 0.05 * nix, ay - 0.05 * niy, az - 0.05 * niz
 
 
+    @nb.njit(cache=True)
+    def _iface_cell(f, iface, x, y, z, nix, niy, niz):
+        """Flat index of the interface cell that takes a vapour jet's push at the hit point
+        (x, y, z) with normal (nix, niy, niz) into the metal: the cell of the hit point, half
+        a cell into the metal, half a cell into the gas, else the neighbouring interface cell
+        whose fill is nearest 1/2; -1 if there is none."""
+        nx, ny, nz = f.shape
+        for s in (0.0, 0.5, -0.5):
+            i, j, k = int(math.floor(x + s * nix)), int(math.floor(y + s * niy)), int(math.floor(z + s * niz))
+            if 0 <= i < nx and 0 <= j < ny and 0 <= k < nz and iface[i, j, k]:
+                return (i * ny + j) * nz + k
+        i0, j0, k0 = int(math.floor(x)), int(math.floor(y)), int(math.floor(z))
+        best, bi = 2.0, -1
+        for di in range(-1, 2):
+            for dj in range(-1, 2):
+                for dk in range(-1, 2):
+                    i, j, k = i0 + di, j0 + dj, k0 + dk
+                    if 0 <= i < nx and 0 <= j < ny and 0 <= k < nz and iface[i, j, k]:
+                        d = abs(f[i, j, k] - 0.5)
+                        if d < best:
+                            best, bi = d, (i * ny + j) * nz + k
+        return bi
+
+    @nb.njit(parallel=True, cache=True)
+    def _jet_trace(f, iface, sx, sy, sz, ux, uy, uz, step, min_travel, hit_cell, hit_cos, travel):
+        """March every vapour jet from its source point along its unit direction through the
+        smoothed fill ``f`` until it meets metal (fill >= 1/2). hit_cell: the receiving
+        interface cell, or -1 escaped (top, sides, bottom), -2 met metal within
+        ``min_travel`` cells (its own rough surface), -3 never left its own metal, -4 hit
+        a surface from behind (noisy normal); hit_cos: cosine between the jet and the
+        receiving wall's normal into the metal; travel [cells]."""
+        nx, ny, nz = f.shape
+        max_steps = int(4.0 * (nx + ny + nz) / step) + 10
+        n_own = int(3.0 / step) + 1
+        for r in nb.prange(sx.shape[0]):
+            x, y, z = sx[r], sy[r], sz[r]
+            dx, dy, dz = ux[r], uy[r], uz[r]
+            hit_cell[r] = -1
+            hit_cos[r] = 0.0
+            travel[r] = 0.0
+            left_own = False
+            for _ in range(n_own):                         # out of the cell's own metal
+                if _sample(f, x, y, z) < 0.5:
+                    left_own = True
+                    break
+                x += dx * step
+                y += dy * step
+                z += dz * step
+            if not left_own:
+                hit_cell[r] = -3
+                continue
+            px, py, pz = x, y, z
+            hit = False
+            for _ in range(max_steps):
+                x += dx * step
+                y += dy * step
+                z += dz * step
+                if x < 1.0 or x >= nx - 1.0 or y < 1.0 or y >= ny - 1.0 or z < 1.0 or z >= nz - 1.0:
+                    break
+                if _sample(f, x, y, z) >= 0.5:
+                    hit = True
+                    break
+                px, py, pz = x, y, z
+            if not hit:
+                continue
+            ax, ay, az = px, py, pz
+            bx, by, bz = x, y, z
+            for _ in range(8):
+                mx, my, mz = 0.5 * (ax + bx), 0.5 * (ay + by), 0.5 * (az + bz)
+                if _sample(f, mx, my, mz) >= 0.5:
+                    bx, by, bz = mx, my, mz
+                else:
+                    ax, ay, az = mx, my, mz
+            hx, hy, hz = 0.5 * (ax + bx), 0.5 * (ay + by), 0.5 * (az + bz)
+            d = math.sqrt((hx - sx[r]) ** 2 + (hy - sy[r]) ** 2 + (hz - sz[r]) ** 2)
+            travel[r] = d
+            if d < min_travel:
+                hit_cell[r] = -2
+                continue
+            h = 0.5
+            gx = _sample(f, hx + h, hy, hz) - _sample(f, hx - h, hy, hz)
+            gy = _sample(f, hx, hy + h, hz) - _sample(f, hx, hy - h, hz)
+            gz = _sample(f, hx, hy, hz + h) - _sample(f, hx, hy, hz - h)
+            gn = math.sqrt(gx * gx + gy * gy + gz * gz)
+            if gn < 1e-12:
+                gx, gy, gz, gn = dx, dy, dz, 1.0
+            nix, niy, niz = gx / gn, gy / gn, gz / gn
+            c = dx * nix + dy * niy + dz * niz
+            if c <= 0.0:
+                hit_cell[r] = -4
+                continue
+            hit_cell[r] = _iface_cell(f, iface, hx, hy, hz, nix, niy, niz)
+            hit_cos[r] = min(c, 1.0)
+
+
 def smooth_fill(fill, passes=1):
     """[1 2 1] smoothing per axis (mirror at the array ends), as the solver applies before
     tracing (one pass puts the surface normal within ~1 deg on an inclined plane)."""
@@ -288,6 +389,94 @@ class RayTracer:
                      first_cos=float((hit_cos[first, 0] * ps[first]).sum() / max(ps[first].sum(), 1e-30)),
                      rays=int(nr))
         return dep.reshape(fill.shape), stats
+
+
+# ====================================================================== vapour jets
+class VapourJets:
+    """The push of the vapour leaving one keyhole wall on the walls it reaches.
+
+    The recoil pressure acts only on the wall that evaporates. The vapour it throws off,
+    though, crosses the keyhole and pushes on the opposite wall: the front wall's vapour on the
+    rear wall, the side walls' on each other. Here each hot interface cell sends one straight
+    jet along its outward normal. A jet carries the cell's recoil force ``factor`` x p_r x area,
+    the momentum the vapour takes away (Anisimov: the recoil is the vapour's momentum flux at
+    the Knudsen layer). Where it meets metal, the force along the wall's normal becomes a
+    pressure on the receiving interface cells, spread over one cell either way and scaled to
+    keep the force. A jet that leaves the keyhole pushes nothing.
+
+    Not modelled: the jet spreading and turning in the gas (a straight jet that stagnates on
+    the wall is the upper bound, so ``factor`` < 1 brackets it), shear along the wall, and the
+    heat and mass the vapour returns where it condenses.
+
+    ``p_min`` [Pa]: cells with less recoil do not emit (1 kPa: about 2,350 C for Ti-6Al-4V).
+    ``box``: half-width of the box around the beam, in 1/e^2 radii. ``min_travel`` [cells]: a
+    jet that meets metal sooner has hit its own rough surface and is dropped. ``step``:
+    marching step [cells]."""
+
+    def __init__(self, factor=1.0, p_min=1e3, box=2.5, min_travel=1.5, step=0.5):
+        if not HAVE_NUMBA:                         # pragma: no cover
+            raise RuntimeError("VapourJets needs numba")
+        self.factor, self.p_min, self.box = float(factor), float(p_min), float(box)
+        self.min_travel, self.step = float(min_travel), float(step)
+
+    def trace(self, fill, iface, pos, dirs, force):
+        """Jets over a host array of (smoothed) fill levels ``fill`` with the interface mask
+        ``iface`` (index units: cell i spans [i, i + 1)). ``pos`` (3, m): source points,
+        ``dirs`` (3, m): unit directions into the gas, ``force`` (m,) [N]. Returns the flat
+        index of each jet's receiving cell (negative: none, see _jet_trace), the force it puts
+        on that cell along the wall normal [N], and statistics."""
+        fill = np.ascontiguousarray(fill, dtype=np.float64)
+        iface = np.ascontiguousarray(iface, dtype=np.bool_)
+        pos = np.asarray(pos, np.float64)
+        dirs = np.asarray(dirs, np.float64)
+        F = np.asarray(force, np.float64)
+        m = F.size
+        hit = np.full(m, -1, np.int64)
+        cos = np.zeros(m)
+        travel = np.zeros(m)
+        if m:
+            _jet_trace(fill, iface, *[np.ascontiguousarray(a) for a in (pos[0], pos[1], pos[2], dirs[0], dirs[1],
+                                                                          dirs[2])],
+                       self.step, self.min_travel, hit, cos, travel)
+        Fn = np.where(hit >= 0, F * cos, 0.0)
+        tot = float(F.sum())
+        frac = (lambda sel: float(F[sel].sum()) / tot if tot > 0 else 0.0)
+        stats = dict(jets=int(m), emitted_N=tot, landed=float(Fn.sum()) / tot if tot > 0 else 0.0,
+                     reached=frac(hit >= 0), escaped=frac(hit == -1), own_surface=frac((hit == -2) | (hit == -3)),
+                     backside=frac(hit == -4),
+                     travel_cells=float((travel * F)[hit >= 0].sum() / max(F[hit >= 0].sum(), 1e-300)))
+        return hit, Fn, stats
+
+
+def smooth121(a, xp=np):
+    """One [1 2 1] pass per axis over the last three axes, mirrored at the ends (any xp)."""
+    for ax in range(a.ndim - 3, a.ndim):
+        n = a.shape[ax]
+        if n < 2:
+            continue
+        lo = xp.concatenate([xp.take(a, xp.arange(0, 1), axis=ax), xp.take(a, xp.arange(0, n - 1), axis=ax)], axis=ax)
+        hi = xp.concatenate([xp.take(a, xp.arange(1, n), axis=ax), xp.take(a, xp.arange(n - 1, n), axis=ax)], axis=ax)
+        a = 0.25 * (lo + 2.0 * a + hi)
+    return a
+
+
+def jet_pressure_field(hit, Fn, area, iface, xp=np):
+    """Pressure [Pa] on the interface cells of a box from the jets' receiving cells ``hit``
+    (flat indices into the box) and normal forces ``Fn`` [N]: the force per cell, spread by one
+    [1 2 1] pass over the interface cells and divided by their area ``area`` [m^2], scaled so
+    the pressure times the area adds up to the force that landed."""
+    shape = iface.shape
+    ok = hit >= 0
+    F = xp.bincount(xp.asarray(hit[ok]), weights=xp.asarray(Fn[ok]), minlength=int(np.prod(shape)))
+    F = F.reshape(shape)
+    A = xp.where(iface, area, 0.0).astype(xp.float64)
+    Fs = xp.where(iface, smooth121(F, xp), 0.0)
+    As = smooth121(A, xp)
+    p = xp.where(iface & (As > 0), Fs / xp.maximum(As, 1e-300), 0.0)
+    tot, got = float(F.sum()), float((p * A).sum())
+    if got > 0:
+        p = p * (tot / got)
+    return p
 
 
 # ====================================================================== bubbles

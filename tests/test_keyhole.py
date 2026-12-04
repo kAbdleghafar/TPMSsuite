@@ -340,6 +340,87 @@ def test_power_landing_shares_and_temperatures():
     assert flat["power_rim"] == 0.0 and 0.0 < flat["power_depth_mean"] < h
 
 
+def test_vapour_jets_between_two_walls():
+    """Two parallel walls 11 cells apart: the jets of the left wall cross the gap at normal
+    incidence and push the right wall with their whole force, as a pressure of force / area
+    away from the wall's ends; the left wall gets nothing; a jet sent upwards escapes."""
+    from tpmsfem.process.keyhole import VapourJets, jet_pressure_field, smooth_fill
+
+    f = np.zeros((30, 12, 12))
+    f[:9] = 1.0
+    f[9] = 0.5
+    f[20] = 0.5
+    f[21:] = 1.0
+    iface = np.zeros(f.shape, bool)
+    iface[9, 1:-1, 1:-1] = iface[20, 1:-1, 1:-1] = True
+    J, Y, Z = np.meshgrid([9], np.arange(2, 10), np.arange(2, 10), indexing="ij")
+    pos = np.stack([J.ravel() + 0.5, Y.ravel() + 0.5, Z.ravel() + 0.5])
+    dirs = np.zeros_like(pos)
+    dirs[0] = 1.0                                   # out of the left metal, across the gap
+    F = np.full(pos.shape[1], 1e-6)
+    hit, Fn, st = VapourJets().trace(smooth_fill(f), iface, pos, dirs, F)
+    assert (hit >= 0).all() and st["landed"] == pytest.approx(1.0, abs=1e-3)
+    assert st["travel_cells"] == pytest.approx(11.0, abs=0.6)
+    cells = np.array(np.unravel_index(hit, f.shape))
+    assert (cells[0] == 20).all() and (cells[1] == Y.ravel()).all() and (cells[2] == Z.ravel()).all()
+    dx = 2e-6
+    p = jet_pressure_field(hit, Fn, np.full(f.shape, dx * dx), iface)
+    assert (p * np.where(iface, dx * dx, 0.0)).sum() == pytest.approx(F.sum())
+    assert p[9].max() == 0.0
+    inner = p[20, 4:8, 4:8]                         # inside: force / area, less the share spread past the ends
+    assert inner.std() < 1e-9 * inner.mean() and inner.mean() == pytest.approx(1e-6 / dx ** 2, rel=0.05)
+    plate = np.zeros((12, 12, 12))                  # a flat plate: its jet leaves through the top
+    plate[:, :, :5] = 1.0
+    plate[:, :, 5] = 0.5
+    up = VapourJets().trace(smooth_fill(plate), plate == 0.5, np.array([[6.5], [6.5], [5.5]]),
+                            np.array([[0.0], [0.0], [1.0]]), np.array([1e-6]))
+    assert up[0][0] == -1 and up[2]["escaped"] == 1.0
+
+
+def test_vapour_jets_in_the_solver():
+    """In a slot whose left wall is hot, the jets push the right wall with about the left
+    wall's recoil, and the left wall not at all; a run with jets, rays and the active window
+    keeps mass and energy exact."""
+    import tpmsfem as tf
+    from tpmsfem.fem.materials import ThermalProperties
+    from tpmsfem.process import Evaporation, Laser, ScanVector
+    from tpmsfem.process.freesurface import FreeSurfaceMeltPool
+    from tpmsfem.process.keyhole import VapourJets
+
+    th = ThermalProperties.from_si([0.0, 20000.0], [30.0, 30.0], [800.0, 800.0], 4000.0, 2.9e5, 1600.0, 1660.0)
+    mat = tf.Material("const", 110_000.0, 0.3, thermal=th)
+    h = 5e-6
+    ev = Evaporation(T_boil=3290.0, L_v=9.3e6, M=0.048)
+
+    def make(slot):
+        metal = np.zeros((30, 20, 24), bool)
+        metal[1:-1, 1:-1, 1:15] = True
+        if slot:
+            metal[12:18, 3:-3, 4:15] = False
+        return FreeSurfaceMeltPool(mat, h, metal, dt=h / 250, viscosity=3e-3, sigma=1.6, T0=25.0, T_max=8000.0,
+                                   dsigma_dT=-2.6e-4, evaporation=ev, energy_transport="lbm")
+
+    md = make(True)
+    md.jets = VapourJets()
+    md.T[11, 5:-5, 6:13] = 3700.0                     # the left wall of the slot
+    p = asnumpy(md._jet_pressure(15 * h, 10 * h, 25e-6))
+    flag = asnumpy(md.lbm.flag)
+    p_r = 0.54 * ev.p0 * np.exp(ev.L_v * ev.M / 8.314462618 * (1 / (ev.T_boil + 273.15) - 1 / (3700 + 273.15)))
+    right = p[18, 7:-7, 8:11]
+    assert (flag[18, 7:-7, 8:11] == INTERFACE).all()
+    assert right.mean() == pytest.approx(p_r, rel=0.25)
+    assert p[:12].max() == 0.0 and md.jet_stats["landed"] > 0.8
+    # a run with jets, rays and the window: exact balances, and the jets acted
+    md = make(False)
+    md.rays = RayTracer(A0=0.26)
+    md.jets = VapourJets()
+    md.jet_every = 5
+    md.window = True
+    r = md.run(Laser(300.0, 0.0, 25e-6), [ScanVector(h + 50e-6, 10 * h, h + 90e-6, 10 * h, 2.0)], t_extra=5e-7)
+    assert abs(r.mass_error) < 1e-12 and abs(r.energy_balance + r.energy_residual) < 1e-9
+    assert md.jet_stats["jets"] > 0
+
+
 def test_open_sides_and_breakthrough():
     from tpmsfem.process.keyhole import open_gas_reaches
     n = 16

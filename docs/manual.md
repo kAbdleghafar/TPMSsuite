@@ -1153,6 +1153,9 @@ batches `run_keyhole_gpu.sh`, `run_closed_keyhole_gpu.sh`. Analysis: `tools/lbm/
 ahead of and behind the keyhole's deepest point add up to 1. Also logged: the mean landing depth
 and the temperature where the power lands. `keyhole_figure.py compare` prints the second-half
 means for both runs.
+`--jets F` adds the push of the vapour thrown off one wall on the wall it reaches (`VapourJets`;
+F = 1 the upper bound, off by default); `keyhole_jets_reach.py` estimates, from a run's saved
+sections, how much of the recoil would reach another wall. See keyhole.md, step 2g.
 
 **Results so far** (details in [keyhole.md](keyhole.md)):
 

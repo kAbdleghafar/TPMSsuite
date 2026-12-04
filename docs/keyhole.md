@@ -1104,6 +1104,77 @@ At 10 GW/m², 1–2 a: the rays with the same absorbed power put 22 % on the bot
 * *An absolute drilling test* (step 2e's candidates). Depth and absorptance measured together
   under a stationary beam would also judge the optics.
 
+### v1.1 diagnosis, step 2g: the vapour's push on the opposite wall
+
+**Why.** The solver's recoil (0.54 p_sat) pushes only the wall that evaporates. In a real
+keyhole the vapour thrown off the front wall crosses the keyhole and pushes the rear wall; the
+side walls push each other. That holds a keyhole open and drives melt out of its bottom, and it
+is specific to a moving keyhole, so it was the first candidate on the flow side.
+
+**What changed.** [`VapourJets`](../src/tpmsfem/process/keyhole.py) (`md.jets`, off by default;
+`keyhole_ti64.py --jets F`):
+* Every interface cell within 2.5 beam radii whose recoil reaches 1 kPa sends one straight jet
+  along its outward normal. The jet carries F × the cell's recoil force: the momentum the vapour
+  takes away (in Anisimov's model the recoil is the vapour's momentum flux).
+* Jets march through the smoothed fill like the laser rays. Where one meets metal again (after
+  more than 1.5 cells), the force along that wall's normal becomes a pressure on the receiving
+  interface cells, spread over one cell and scaled to keep the force. A jet that leaves the
+  keyhole pushes nothing.
+* Updated every `jet_every` steps (10) on the full domain, around the beam; added to the recoil
+  on the lattice, under the same cap. F = 1 is the upper bound: a straight jet that stagnates on
+  the wall. Not modelled: the jet spreading and turning in the gas, shear along the wall, and the
+  heat and mass the vapour returns where it condenses.
+* The run logs `jet_*`: jets, emitted force, the share that landed, escaped or hit its own
+  surface, the mean travel and the largest pressure.
+
+**Checks** (`tests/test_keyhole.py`):
+* Two parallel walls: every jet crosses at normal incidence and lands on the opposite cell; the
+  pressure times the area adds up to the emitted force; inside, the pressure is force / area
+  (4 % less from the one-cell spreading); the emitting wall gets nothing; a jet from a flat plate
+  escapes.
+* A slot in the solver whose left wall is at 3,700 °C: the right wall gets 0.998 × the left
+  wall's recoil; the left wall gets nothing. A run with jets, rays and the active window keeps
+  mass to 1e-12 and the energy balance to 1e-9.
+
+**Result: the simulated keyholes are too open for the vapour to reach another wall.**
+* *CPU, T2 at 5 µm* (80 µm track): every jet escaped (landed 0.00 at every log), and the run
+  matched the run without jets in every logged digit. At 26 µm deep under a 95 µm wide beam the
+  keyhole is a bowl, and a bowl's normals all point out of it.
+* *The 2.5 µm validation keyholes:* [`keyhole_jets_reach.py`](../tools/lbm/keyhole_jets_reach.py)
+  casts the jets on the centreline sections saved every microsecond, over the second half of the
+  track, weighted by the recoil at the cell temperature (a slot 8 cells wide and 25 deep gives
+  0.53). Share of the recoil whose jet reaches another wall
+  (`tools/lbm/keyhole_runs/jets_reach.json`):
+
+  | case | speed | depth error (2.5 µm) | jets that reach a wall |
+  |---|---|---|---|
+  | T2 | 1.1 m/s | −52 % (step 2c) | 0.00 |
+  | T4 | 0.9 m/s | −30 % (step 2c) | 0.03 (0–0.27) |
+  | T5 | 0.7 m/s | −30 % (v1.0) | 0.22 (0.03–0.57) |
+  | T3 | 0.6 m/s | −19 % (v1.0) | 0.24 (0.02–0.55) |
+  | T6 | 0.7 m/s | −31 % (v1.0) | 0.52 (0.14–0.87) |
+
+* So, as modelled, the jets act on the deep, slow keyholes and not at all on T2, the worst case.
+  They cannot explain a deficit that grows with the scan speed, and they cannot start the
+  deepening of a shallow, open keyhole: they need walls that already face each other. In a real
+  keyhole that is already deep and narrow they would help keep it so.
+* Limits: the centreline plane only (the side walls, which face each other across the track, are
+  not in it, though at T2's depth the keyhole is a bowl that way too); cell temperatures, not the
+  extrapolated surface temperature; T3, T5 and T6 from the v1.0 runs.
+
+**What it means.** The flow-side candidate that is specific to a scanning keyhole does not act on
+T2. What is left points at the energy side: how hot the lower front wall gets
+(`T_abs_front_lower`, logged since the landing logging) against the about 3,600 °C its recoil
+needs to beat the capillary pressure of the tip, and the optics that set how much of the beam
+reaches it.
+
+**Next.**
+* Read `T_abs_front_lower` from the 1.67 µm grid run.
+* `--k-over-n` (optics) and `--smagorinsky 0.1` (sub-grid viscosity) on T2 at 2.5 µm: no new code.
+* The GPU group `jets` (`WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh jets`, T2 and T4 at
+  2.5 µm, about 3 h) would measure the 3-D effect; on the evidence above it is not a priority
+  for T2.
+
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
 ## Closed keyholes
