@@ -426,8 +426,8 @@ def figure(out_dir, png=None):
             continue
         info = json.load(open(p))
         if (abs(info["radius"] - 30e-6) < 1e-9 and info["h_order"] == 1 and info["surface_T"] != "cell"
-                and info["log"] and all("p_cap" in r for r in info["log"])):
-            logged.append(info)
+                and not info.get("sigma_T") and info["log"] and all("p_cap" in r for r in info["log"])):
+            logged.append(info)                # sigma(T) runs: figure_sigma (step 2e)
         if (abs(info["radius"] - 30e-6) > 1e-9 or info["h_order"] != 1 or info.get("sigma_scale", 1.0) != 1.0
                 or info.get("sigma_T")):
             continue
@@ -555,10 +555,10 @@ def figure(out_dir, png=None):
 
 
 def figure_sigma(out_dir, png=None):
-    """Step 2e: drilling at 20 GW/m^2 with the constant surface tension, with sigma(T) and with half
-    sigma (extrapolated surface temperature, float64, 2.5 and 3.33 um): (a) depth against time,
-    (b) the capillary pressure and (c) the recoil less the capillary pressure at the bottom against
-    the depth (median per 5 um)."""
+    """Step 2e: drilling with the constant surface tension, with sigma(T) and with half sigma
+    (extrapolated surface temperature, float64): (a) depth against time at 20 GW/m^2 (2.5 and
+    3.33 um) and (b) at 10 GW/m^2 (2.5 um); at 20 GW/m^2, (c) the capillary pressure and (d) the
+    recoil less the capillary pressure at the bottom against the depth (median per 5 um)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -570,7 +570,9 @@ def figure_sigma(out_dir, png=None):
            "half": ("#00b894", "σ × 0.5 (step 2d test)")}
     LS = {2.5: "-", 3.33: "--"}
     runs = []
-    for p in sorted(glob.glob(os.path.join(out_dir, "drill_I20_*.json"))):
+    for p in sorted(glob.glob(os.path.join(out_dir, "drill_I*.json"))):
+        if p.endswith("drill_summary.json"):
+            continue
         info = json.load(open(p))
         if (abs(info["radius"] - 30e-6) > 1e-9 or info["h_order"] != 1 or info["surface_T"] != "extrapolated"
                 or info.get("dtype", "float64") != "float64" or not info["log"]
@@ -579,8 +581,9 @@ def figure_sigma(out_dir, png=None):
         sc, st = info.get("sigma_scale", 1.0), bool(info.get("sigma_T"))
         var = {(1.0, False): "const", (1.0, True): "sigT", (0.5, False): "half"}.get((sc, st))
         dxu = round(info["dx"] * 1e6, 2)
-        if var is not None and dxu in LS:
-            runs.append((var, dxu, info))
+        I_gw = int(round(info["I"] / 1e9))
+        if var is not None and dxu in LS and I_gw in (10, 20):
+            runs.append((var, dxu, I_gw, info))
     runs.sort(key=lambda r: (list(VAR).index(r[0]), -r[1]))
 
     def binned(info, values):
@@ -603,46 +606,49 @@ def figure_sigma(out_dir, png=None):
             ax.spines[sp].set_color(MUTED)
         ax.tick_params(colors=MUTED, labelsize=8)
 
-    fig, axs = plt.subplots(1, 3, figsize=(13.5, 4.3), constrained_layout=True)
-    for var, dxu, info in runs:
+    def labels(ax, x, y, title):
+        ax.set_xlabel(x, fontsize=8.5, color=TEXT)
+        ax.set_ylabel(y, fontsize=8.5, color=TEXT)
+        ax.set_title(title, fontsize=9.5, loc="left", color=TEXT)
+
+    fig, axs = plt.subplots(2, 2, figsize=(11.5, 8.0), constrained_layout=True)
+    (ax_a, ax_b), (ax_c, ax_d) = axs
+    for var, dxu, I_gw, info in runs:
         c = VAR[var][0]
         log = info["log"]
         t = 1e6 * np.array([r["t"] for r in log])
         d = 1e6 * np.array([r["depth"] for r in log])
-        axs[0].plot(t, d, color=c, ls=LS[dxu], lw=1.3)
+        (ax_a if I_gw == 20 else ax_b).plot(t, d, color=c, ls=LS[dxu], lw=1.3)
+        if I_gw != 20:
+            continue
         pc = np.array([r["p_cap"] for r in log], float) / 1e5
-        net = (np.array([r["p_r"] for r in log], float) - np.array([r["p_cap"] for r in log], float)) / 1e5
-        for ax, y in ((axs[1], pc), (axs[2], net)):
+        net = np.array([r["p_r"] for r in log], float) / 1e5 - pc
+        for ax, y in ((ax_c, pc), (ax_d, net)):
             mid, med = binned(info, y)
             ax.plot(mid, med, "o", ls=LS[dxu], color=c, lw=1.3, ms=4.5)
     a_um = 30.0
-    ax = axs[0]
-    ax.axhline(a_um, color=MUTED, lw=0.7, ls=":")
-    ax.text(1.0, a_um + 0.8, "a = 30 µm (beam radius)", fontsize=7.5, color=MUTED)
-    ax.set_xlim(0, 81)
-    ax.set_ylim(0, 62)
-    ax.set_xlabel("time [µs]", fontsize=8.5, color=TEXT)
-    ax.set_ylabel("hole depth [µm]", fontsize=8.5, color=TEXT)
-    ax.set_title("(a) depth, 20 GW/m² absorbed", fontsize=9.5, loc="left", color=TEXT)
-    ax = axs[1]
-    ax.set_xlim(0, 62)
-    ax.set_ylim(bottom=0)
-    ax.set_xlabel("hole depth [µm]", fontsize=8.5, color=TEXT)
-    ax.set_ylabel("capillary pressure at the bottom [bar]", fontsize=8.5, color=TEXT)
-    ax.set_title("(b) what holds the hole shut (median per 5 µm)", fontsize=9.5, loc="left", color=TEXT)
-    ax = axs[2]
-    ax.axhline(0.0, color=MUTED, lw=0.7)
-    ax.set_xlim(0, 62)
-    ax.set_xlabel("hole depth [µm]", fontsize=8.5, color=TEXT)
-    ax.set_ylabel("recoil less capillary pressure at the bottom [bar]", fontsize=8.5, color=TEXT)
-    ax.set_title("(c) what drives the melt out (median per 5 µm)", fontsize=9.5, loc="left", color=TEXT)
+    for ax, t_end in ((ax_a, 81), (ax_b, 121)):
+        ax.axhline(a_um, color=MUTED, lw=0.7, ls=":")
+        ax.text(1.0, a_um + 0.8, "a = 30 µm (beam radius)", fontsize=7.5, color=MUTED)
+        ax.set_xlim(0, t_end)
+        ax.set_ylim(0, 62)
+    labels(ax_a, "time [µs]", "hole depth [µm]", "(a) depth, 20 GW/m² absorbed")
+    labels(ax_b, "time [µs]", "hole depth [µm]", "(b) depth, 10 GW/m² absorbed (2.5 µm cells)")
+    ax_c.set_xlim(0, 62)
+    ax_c.set_ylim(bottom=0)
+    labels(ax_c, "hole depth [µm]", "capillary pressure at the bottom [bar]",
+           "(c) what holds the hole shut, 20 GW/m² (median per 5 µm)")
+    ax_d.axhline(0.0, color=MUTED, lw=0.7)
+    ax_d.set_xlim(0, 62)
+    labels(ax_d, "hole depth [µm]", "recoil less capillary pressure at the bottom [bar]",
+           "(d) what drives the melt out, 20 GW/m² (median per 5 µm)")
     handles = [Line2D([], [], color=c, lw=2.0, label=lab) for c, lab in VAR.values()]
     handles += [Line2D([], [], color=MUTED, lw=1.3, ls=ls, label=f"{dxu:g} µm cells") for dxu, ls in LS.items()]
-    axs[0].legend(handles=handles, fontsize=7, frameon=False, loc="upper left", bbox_to_anchor=(0.0, 0.97),
-                  labelcolor=TEXT)
-    for ax in axs:
+    ax_a.legend(handles=handles, fontsize=7, frameon=False, loc="upper left", bbox_to_anchor=(0.0, 0.97),
+                labelcolor=TEXT)
+    for ax in axs.flat:
         style(ax)
-    fig.suptitle("Keyhole v1.1 diagnosis, step 2e: the stationary top-hat beam of step 2d with the surface "
+    fig.suptitle("Keyhole v1.1 diagnosis, step 2e: the stationary top-hat beam of step 2d with the surface\n"
                  "tension of the capillary pressure taken at the wall temperature", fontsize=10.5, x=0.02,
                  ha="left", color=TEXT)
     png = png or os.path.join(HERE, "..", "..", "docs", "img", "keyhole_drill_sigmaT.png")

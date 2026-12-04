@@ -829,14 +829,11 @@ float64, results in `keyhole_runs/drill_gpu/`; float32 on the CPU):
   * the heat that leaves sideways.
 
 **Next.**
-* *A physical correction (proposed, not yet implemented).* The capillary pressure uses a
-  constant σ = 1.65 N/m, the value near the melting point. The Marangoni term already uses
-  dσ/dT = −2.6e-4 N/(m K), so σ at a 3300–3600 °C keyhole wall is 1.15–1.22 N/m: the solver
-  holds the keyhole shut with 25–30 % too much capillary pressure. Near the limit, where the
-  validation front walls sit, drilling follows the recoil less that pressure.
-  * Plan: σ(T) in the capillary term, at the surface temperature the recoil uses.
-  * Then this drilling check, then T2 and T4 at 2.5 µm against the step 2c runs.
-  * It is not fitted to the X-ray depths, so step 3 would still test it on held-out tracks.
+* *A physical correction: the surface tension at the wall temperature* (implemented and
+  checked in step 2e below). The capillary pressure used a constant σ = 1.65 N/m, the value
+  near the melting point, while the Marangoni term already used dσ/dT = −2.6e-4 N/(m K). So at
+  a 3300–3600 °C keyhole wall, where σ is 1.15–1.22 N/m, the solver held the keyhole shut with
+  25–30 % too much capillary pressure.
 * T2 at 1.67 µm (`WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid`): a scanning front wall
   is closer to the shallow hole, whose speed rose on the finer GPU grids.
 * Vapour flow: the solver applies the vapour as a pressure only. The shear of the vapour jet,

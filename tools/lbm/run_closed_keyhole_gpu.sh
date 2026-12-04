@@ -21,6 +21,7 @@
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid       # v1.1 grid check: T2 at 1.67 um (~5-6 h)
 #   bash tools/lbm/run_closed_keyhole_gpu.sh drill               # v1.1 drilling check, finer cells (< 1 h)
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh sigmaT     # v1.1 diagnosis 2e: T2, T4 with sigma(T) (~6-8 h)
+#   SIGMA_T=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid   # T2 at 1.67 um with sigma(T) (~5-6 h)
 #   DRILL_SIGMA_T=1 DRILL_DX="1.67e-6 1.25e-6" bash tools/lbm/run_closed_keyhole_gpu.sh drill   # 2e drilling, finer
 #
 # 3-D snapshots for ParaView movies: every SNAP us (default 10; about 2-3 GB per turn run, 0.2 GB
@@ -50,8 +51,9 @@
 #            extrapolated: files *_sTx_h2*); compared with the validation runs in
 #            keyhole_runs/order2_comparison.json (order2_sTx_comparison.json)
 #   grid     v1.1 grid check: T2 (GRID_CASES to change) at 1.67 um (GRID_DX), float32, in the
-#            validation box, surface temperature as SURFACE_T (default extrapolated); compared with
-#            the same case at 2.5 um in keyhole_runs/grid_comparison.json. About 25 M cells for T2
+#            validation box, surface temperature as SURFACE_T (default extrapolated), SIGMA_T=1 with
+#            the capillary sigma(T) (files *_sigT*); compared with the same case at 2.5 um in
+#            keyhole_runs/grid_comparison.json. About 25 M cells for T2
 #   drill    v1.1 front-wall drilling check (keyhole_drill_check.py): a stationary top-hat beam,
 #            20 GW/m^2 absorbed (DRILL_I), drills a plate at 2.5, 1.67, 1.25 and 0.833 um (DRILL_DX),
 #            float64 unless DTYPE is given; results and drill_summary.json in keyhole_runs/drill_gpu/
@@ -166,11 +168,12 @@ for g in "${SETS[@]}"; do
       sfx=""; [ "$VDT" = float32 ] && sfx="_f32"
       um=$(python3 -c "print(f'{$GDX * 1e6:g}')")
       ST=${SURFACE_T:-extrapolated}; vt=""; [ "$ST" = extrapolated ] && vt="_sTx"
+      SF=""; [ "${SIGMA_T:-0}" = 1 ] && SF="--sigma-T" && vt="${vt}_sigT"   # SIGMA_T=1: capillary sigma(T)
       PAIRS=()
       for cw in ${GRID_CASES:-T2:150e-6}; do                  # case:half-width as in validate
         c=${cw%%:*}; hw=${cw#*:}
         "$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$GDX" --lead 300e-6 --gas 150e-6 --half-width "$hw" \
-          --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T "$ST" $WFLAG \
+          --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T "$ST" $SF $WFLAG \
           || echo "grid: $c failed (exit $?)"
         PAIRS+=("tools/lbm/keyhole_runs/${c}_dx2.5um${vt}${sfx}.json" "tools/lbm/keyhole_runs/${c}_dx${um}um${vt}${sfx}.json")
         "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/grid_comparison.json "${PAIRS[@]}" || true
