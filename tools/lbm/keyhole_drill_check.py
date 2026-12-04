@@ -42,6 +42,7 @@ except in the _capillary variant: a yardstick, not an exact solution. The grid s
     python tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9          # one run (CPU: ~30 min)
     python tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9 --surface-T cell
     python tools/lbm/keyhole_drill_check.py table                              # all runs in --out
+    python tools/lbm/keyhole_drill_check.py figure                             # docs/img/keyhole_drill.png
 Results: tools/lbm/keyhole_runs/drill/drill_I<GW>_dx<um>um[_cell][_h2][_f32].json and
 drill_summary.json.
 """
@@ -296,6 +297,13 @@ def summarise(info, e_of_T=None):
     i1 = int(np.argmax(d >= a)) if (d >= a).any() else None
     v_0 = float(np.polyfit(t[i0:i1 + 1], d[i0:i1 + 1], 1)[0]) if (i0 is not None and i1 is not None
                                                                  and i1 - i0 >= 3) else float("nan")
+    # the speed in depth bands: how the drilling slows as the hole deepens
+    bands = {}
+    for b0, b1 in ((0.25, 0.5), (0.5, 1.0), (1.0, 2.0)):
+        j0 = int(np.argmax(d >= b0 * a)) if (d >= b0 * a).any() else None
+        j1 = int(np.argmax(d >= b1 * a)) if (d >= b1 * a).any() else len(d) - 1
+        ok = j0 is not None and j1 - j0 >= 3
+        bands[f"{b0:g}-{b1:g}a"] = float(np.polyfit(t[j0:j1 + 1], d[j0:j1 + 1], 1)[0]) if ok else float("nan")
     g = lambda k: np.array([r[k] for r in log], float)[w]          # noqa: E731
     Ts = float(np.nanmedian(g("Ts")))
     v_ts, v_ej, v_ev, uB, I_need = reference(Ts, a, e_of_T)
@@ -306,7 +314,7 @@ def summarise(info, e_of_T=None):
     u_m = float(np.median(g("u_melt_p95")))
     return dict(I_GW=info["I"] / 1e9, dx_um=info["dx"] * 1e6, radius_um=a * 1e6, surface_T=info["surface_T"],
                 h_order=info["h_order"], window_um=[float(d[w].min() * 1e6), float(d[w].max() * 1e6)],
-                window_us=[float(t[w].min() * 1e6), float(t[w].max() * 1e6)], v_d=v_d, v_d_first=v_0,
+                window_us=[float(t[w].min() * 1e6), float(t[w].max() * 1e6)], v_d=v_d, v_d_first=v_0, v_bands=bands,
                 v_d_first_over_v_ref_capillary=v_0 / v_ref_c if v_ref_c else float("nan"), T_s=Ts,
                 T_cell=float(np.nanmedian(g("T_cell"))), p_r_bar=recoil(Ts) / 1e5, u_B=uB,
                 u_melt_p95=u_m, u_melt_max=float(np.median(g("u_melt_max"))),
@@ -335,11 +343,13 @@ def table(out):
         rows.append(s)
     rows.sort(key=lambda r: (r["I_GW"], r["surface_T"], r["h_order"], -r["dx_um"]))
     print("speeds in m/s, temperatures in C, pressure in bar; v_0: first descent 0.25 a -> a; v_d: 0.5 a -> 2 a; "
-          "_c: the recoil less 2 sigma / a; *: unfinished (log so far)")
-    print(f"{'run':30s} {'v_0':>5s} {'v_d':>5s} {'v_ref(Ts)':>9s} {'_c':>5s} {'v_ref':>5s} {'_c':>5s} {'T_s':>5s} {'T_ref':>5s} "
-          f"{'_c':>5s} {'p_r':>5s} {'u_B':>5s} {'_c':>5s} {'u_melt':>6s} {'evap':>5s}")
+          "bands: 0.25-0.5 a, 0.5-1 a, 1-2 a; _c: the recoil less 2 sigma / a; *: unfinished (log so far)")
+    print(f"{'run':30s} {'v_0':>5s} {'v_d':>5s} {'bands':>16s} {'v_ref(Ts)':>9s} {'_c':>5s} {'v_ref':>5s} {'_c':>5s} {'T_s':>5s} "
+          f"{'T_ref':>5s} {'_c':>5s} {'p_r':>5s} {'u_B':>5s} {'_c':>5s} {'u_melt':>6s} {'evap':>5s}")
     for r in rows:
-        print(f"{r['file'][:-5] + ('*' if r['unfinished'] else ''):30s} {r['v_d_first']:5.2f} {r['v_d']:5.2f} {r['v_ref_Ts']:9.2f} {r['v_ref_Ts_capillary']:5.2f} "
+        bands = " ".join(f"{v:5.2f}" for v in r["v_bands"].values())
+        print(f"{r['file'][:-5] + ('*' if r['unfinished'] else ''):30s} {r['v_d_first']:5.2f} {r['v_d']:5.2f} {bands:>16s} "
+              f"{r['v_ref_Ts']:9.2f} {r['v_ref_Ts_capillary']:5.2f} "
               f"{r['v_ref']:5.2f} {r['v_ref_capillary']:5.2f} {r['T_s']:5.0f} {r['T_ref']:5.0f} {r['T_ref_capillary']:5.0f} "
               f"{r['p_r_bar']:5.2f} {r['u_B']:5.1f} {r['u_B_capillary']:5.1f} {r['u_melt_p95']:6.1f} {r['evap_fraction']:5.2f}")
     with open(os.path.join(out, "drill_summary.json"), "w") as fh:
@@ -347,9 +357,125 @@ def table(out):
     return rows
 
 
+def figure(out_dir, png=None):
+    """(a) depth against time at 20 GW/m^2, with the model's speeds; (b) drilling speed and (c)
+    surface temperature against the intensity, the solver's runs on the model's curves."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    INK, MUTED, GRID, ORANGE = "#0b0b0b", "#52514e", "#e4e3df", "#eb6834"
+    BLUES = {5.0: "#9ec5f0", 3.33: "#5a9be3", 2.5: "#1f5fae", 1.67: "#0d3570", 1.25: "#061c3d", 0.83: "#000000"}
+    e_of_T = e_table()
+    runs = []
+    for p in sorted(glob.glob(os.path.join(out_dir, "drill_*.json"))):
+        if p.endswith("drill_summary.json"):
+            continue
+        info = json.load(open(p))
+        if abs(info["radius"] - 30e-6) > 1e-9 or info["h_order"] != 1:
+            continue
+        runs.append((info, summarise(info, e_of_T)))
+    a = 30e-6
+    p_cap = 2.0 * D["sigma_N_m"] / a
+
+    def style(ax):
+        ax.grid(True, color=GRID, lw=0.6)
+        ax.set_axisbelow(True)
+        for k in ("top", "right"):
+            ax.spines[k].set_visible(False)
+        ax.tick_params(colors=MUTED, labelsize=7.5)
+
+    def colour(info):
+        if info["surface_T"] == "cell":
+            return ORANGE
+        return min(BLUES.items(), key=lambda kv: abs(kv[0] - info["dx"] * 1e6))[1]
+
+    def label(info, s):
+        return (f"{s['dx_um']:g} µm" + (", cell T" if info["surface_T"] == "cell" else "")
+                + (" (unfinished)" if info.get("ended") == "running" else ""))
+
+    fig, axs = plt.subplots(1, 3, figsize=(14, 4.4))
+    fig.subplots_adjust(left=0.05, right=0.99, top=0.83, bottom=0.13, wspace=0.27)
+    ax = axs[0]
+    for info, s in sorted(runs, key=lambda r: (r[0]["surface_T"], -r[0]["dx"])):
+        if abs(info["I"] - 20e9) > 1e6:
+            continue
+        t = 1e6 * np.array([r["t"] for r in info["log"]])
+        d = 1e6 * np.array([r["depth"] for r in info["log"]])
+        ax.plot(t, d, color=colour(info), lw=1.1, ls="--" if info["surface_T"] == "cell" else "-",
+                label=label(info, s))
+    T_c, (v_c, *_r) = solve_reference(20e9, a, e_of_T, p_cap=p_cap)
+    T_n, (v_n, *_r) = solve_reference(20e9, a, e_of_T)
+    # the model's speeds, through the point where the finest run first reaches 0.25 a
+    info0 = min((r[0] for r in runs if abs(r[0]["I"] - 20e9) < 1e6 and r[0]["surface_T"] != "cell"),
+                key=lambda i: i["dx"], default=None)
+    if info0 is not None:
+        t = np.array([r["t"] for r in info0["log"]])
+        d = np.array([r["depth"] for r in info0["log"]])
+        t_q, d_q = 1e6 * t[np.argmax(d >= 0.25 * a)], 0.25 * a * 1e6
+        for v, ls, txt in ((v_n, ":", "model"), (v_c, "--", "model with capillary")):
+            ax.plot([t_q, t_q + (65.0 - d_q) / v], [d_q, 65.0], color=MUTED, lw=0.9, ls=ls,
+                    label=f"{txt}, {v:.2f} m/s")
+    ax.axhspan(0.25 * a * 1e6, a * 1e6, color=GRID, alpha=0.5, lw=0)
+    ax.text(81, 0.62 * a * 1e6, "first descent (v_0)", fontsize=7, color=MUTED, va="center", ha="right")
+    ax.set_xlim(0, 82)
+    ax.set_ylim(0, 72)
+    ax.set_xlabel("time [µs]", fontsize=8.5)
+    ax.set_ylabel("hole depth [µm]", fontsize=8.5)
+    ax.set_title("(a) drilling at 20 GW/m², a = 30 µm", fontsize=9.5, loc="left")
+    ax.legend(fontsize=7, frameon=False, loc="upper left")
+    style(ax)
+
+    Is = np.linspace(6e9, 44e9, 39)
+    curves = [solve_reference(I, a, e_of_T) for I in Is]
+    curves_c = [solve_reference(I, a, e_of_T, p_cap=p_cap) for I in Is]
+    ax = axs[1]
+    ax.plot(Is / 1e9, [c[1][0] for c in curves], color=MUTED, lw=1.0, ls=":", label="model")
+    ax.plot(Is / 1e9, [c[1][0] for c in curves_c], color=MUTED, lw=1.0, ls="--", label="model with capillary")
+    for info, s in runs:
+        c = colour(info)
+        ax.plot([s["I_GW"]], [s["v_d_first"]], "o", color=c, ms=6)
+        ax.plot([s["I_GW"]], [s["v_d"]], "o", color=c, ms=6, mfc="white")
+    ax.plot([], [], "o", color=MUTED, label="solver, first descent (v_0)")
+    ax.plot([], [], "o", color=MUTED, mfc="white", label="solver, 0.5 a to 2 a (v_d)")
+    ax.set_xlim(0, 45)
+    ax.set_ylim(0, None)
+    ax.set_xlabel("absorbed intensity [GW/m²]", fontsize=8.5)
+    ax.set_ylabel("drilling speed [m/s]", fontsize=8.5)
+    ax.set_title("(b) drilling speed", fontsize=9.5, loc="left")
+    ax.legend(fontsize=7, frameon=False, loc="upper left")
+    style(ax)
+
+    ax = axs[2]
+    ax.plot(Is / 1e9, [c[0] for c in curves], color=MUTED, lw=1.0, ls=":", label="model")
+    ax.plot(Is / 1e9, [c[0] for c in curves_c], color=MUTED, lw=1.0, ls="--", label="model with capillary")
+    ax.axhline(D["T_boil_K"] - K0, color=MUTED, lw=0.7, ls="-.")
+    ax.text(44, D["T_boil_K"] - K0, "boiling point ", fontsize=7, color=MUTED, ha="right", va="bottom")
+    for info, s in runs:
+        ax.plot([s["I_GW"]], [s["T_s"]], "o", color=colour(info), ms=6)
+    ax.set_xlim(0, 45)
+    ax.set_xlabel("absorbed intensity [GW/m²]", fontsize=8.5)
+    ax.set_ylabel("surface temperature at the bottom [°C]", fontsize=8.5)
+    ax.set_title("(c) surface temperature (median over the window)", fontsize=9.5, loc="left")
+    style(ax)
+    seen = {}
+    for info, s in sorted(runs, key=lambda r: (r[0]["surface_T"], -r[0]["dx"])):
+        seen.setdefault(label(info, s).replace(" (unfinished)", ""), colour(info))
+    handles = [plt.Line2D([], [], color=c, marker="o", ls="", ms=6) for c in seen.values()]
+    ax.add_artist(ax.legend(handles, list(seen), fontsize=7, frameon=False, loc="upper left",
+                            title="solver, cell size", title_fontsize=7))
+    ax.legend(*axs[2].get_legend_handles_labels(), fontsize=7, frameon=False, loc="lower right")
+    fig.suptitle("Keyhole v1.1 diagnosis, step 2d: a stationary top-hat beam drills Ti-6Al-4V "
+                 "(free-surface LBM, column deposit, no rays) against a Semak–Matsunawa type model",
+                 fontsize=10.5, x=0.02, ha="left")
+    png = png or os.path.join(HERE, "..", "..", "docs", "img", "keyhole_drill.png")
+    fig.savefig(png, dpi=140)
+    print("wrote", os.path.normpath(png))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("what", choices=["run", "table", "reference"])
+    ap.add_argument("what", choices=["run", "table", "reference", "figure"])
     ap.add_argument("--dx", type=float, default=2.5e-6)
     ap.add_argument("--dt", type=float, default=None)
     ap.add_argument("--I", type=float, default=10e9, help="absorbed intensity inside the top-hat [W/m^2]")
@@ -371,6 +497,8 @@ def main():
         run(args)
     elif args.what == "table":
         table(args.out)
+    elif args.what == "figure":
+        figure(args.out)
     else:                                  # the model alone, for the intensities of the runs
         e_of_T = e_table()
         p_cap = 2.0 * D["sigma_N_m"] / args.radius
