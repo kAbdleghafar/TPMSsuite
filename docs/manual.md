@@ -1113,7 +1113,13 @@ print(f"keyhole depth {[round(1e6 * d) for d in kh]} um, absorbed {md.ray_stats[
   and capillary pressures. `table` fits the drilling speed over 0.25–0.5 a, 0.5–1 a and 1–2 a
   and compares it with a Semak–Matsunawa type model; `figure` draws `docs/img/keyhole_drill.png`.
   `--surface-T`, `--h-order`, `--sigma-scale` (the capillary surface tension only) and
-  `--sigma-T` change the physics. See [keyhole.md](keyhole.md), steps 2d and 2e.
+  `--sigma-T` change the physics. `--beam` chooses how the beam is absorbed: `column` (default:
+  all of the intensity into the top metal of each column), `rays` (the solver's ray tracer with
+  the validation runs' optics; a flat plate absorbs the given intensity, a deepening hole more)
+  or `rays-fixed` (the rays rescaled to the column runs' absorbed power). Every run logs where
+  the absorbed power lands (bottom, tip walls, walls above, rim), the bottom's own temperature
+  and the tip radius; `figure-rays` draws `docs/img/keyhole_drill_rays.png`. See
+  [keyhole.md](keyhole.md), steps 2d to 2f.
 * **Long runs.** `md.save_state(path)` / `md.load_state(path)` checkpoint; `run` resumes from
   `md.t` along the same path.
 

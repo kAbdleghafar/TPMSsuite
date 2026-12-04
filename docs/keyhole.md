@@ -816,7 +816,8 @@ float64, results in `keyhole_runs/drill_gpu/`; float32 on the CPU):
     intensity of 21–29 GW/m² (the Gaussian's peak, projected on the fitted wall).
   * The first hit absorbs 0.30–0.42 of it (the solver's Fresnel law at those angles), so about
     8–9 GW/m² before reflections. That is close to the 10 GW/m² run, where the stationary hole
-    barely deepens.
+    barely deepens. (With the ray tracer instead of the column deposit, the same intensity
+    drills the stationary hole to 60 µm in 77 µs: step 2f.)
 * A scanning front wall is not a stationary hole: the scan brings cold metal at v, so less heat
   goes sideways. The stationary speeds do not transfer directly.
 * No wall in this check is compared with a measured drilling speed. So the check cannot say the
@@ -944,6 +945,8 @@ surface temperature, median over 0.5–2 a; the model with capillary at σ(T_s) 
   0.833 µm, the hole slows below about a to 0.43–0.66 m/s. What is left is the heat balance at
   the bottom (heat into the walls, cooler melt flowing back), the resolution at a scanning front
   wall, and the vapour flow. Without an absolute measurement none of these can be judged.
+  *Step 2f:* the stall comes from the check's beam, which holds the absorbed power fixed while
+  the hole deepens. With the validation runs' ray tracer the hole drills through.
 
 **Next.**
 * *What σ(T) does to the validation keyholes* (GPU):
@@ -965,6 +968,132 @@ surface temperature, median over 0.5–2 a; the model with capillary at σ(T_s) 
     geometry and energy absorption measured in real time during laser-based manufacturing":
     Ti-6Al-4V bare plate and powder, absorption with synchrotron X-ray imaging.
 * Vapour flow, as in step 2d.
+
+### v1.1 diagnosis, step 2f: the drilling check with the solver's ray tracer
+
+**Why.**
+* In steps 2d and 2e the stationary hole stalls below about a, whatever the surface tension,
+  the surface temperature or the grid. Snapshots of the 3.33 µm, 20 GW/m² run (every 1 µs,
+  rerun bit for bit) show why its bottom cools:
+  * the hole narrows into a tip: 12 µm in radius a/6 above the deepest point, against a = 30 µm;
+  * the column deposit puts each column's power into the first metal it meets, so most of the
+    beam lands on the walls. Below a, 15 % reaches the bottom (within a/6 of the deepest point)
+    and 60 % the walls higher up;
+  * the bottom's temperature follows the share it gets (correlation 0.57 over the snapshots
+    deeper than a).
+* The drop is in the bottom cells themselves, not only in the logged median over the a/2
+  column (which also takes in wall cells): their median is 3454 °C at 1–2 a, against 3670 °C at
+  0.5–1 a. (The check never uses the active window, which plays no part here.)
+* The column deposit is the check's own simplification. The validation runs absorb the beam
+  with the ray tracer: Fresnel absorption at each hit and multiple reflections, which send
+  light from steep walls down the hole and trap it in a deep one.
+* The question: does the stall survive the validation runs' optics?
+
+**What changed** (`keyhole_drill_check.py --beam`; the default stays `column`).
+* `rays`: the solver's ray tracer with the validation optics (flat-melt absorptivity 0.26,
+  k/n = 1, a trace every 10 steps), and the same top-hat as rays of equal power
+  (`TopHatRays`). The incident power is I πa²/0.26, so a flat plate absorbs I; a deepening
+  hole traps reflections and absorbs more.
+* `rays-fixed`: the same rays, every trace rescaled to the column runs' absorbed power. Only
+  where the power lands differs from the column deposit.
+* Every run now logs where the absorbed power lands, by height above the deepest point: the
+  bottom (below a/6), the tip walls (a/6 to a/2), the walls above, and the rim (above the
+  plate). It also logs the bottom's own temperature and the tip radius (`landing` in the
+  summary). The 3.33 µm column run was repeated with this logging; it matches the saved run to
+  rounding.
+* *Checks.* On a flat plate the rays absorb 0.260 of the incident power, and the absorbed power
+  equals the column runs'. The column mode repeats the saved 5 µm run exactly.
+
+![drilling with the ray tracer](img/keyhole_drill_rays.png)
+
+**Drilling** (constant σ, extrapolated surface temperature, float64; speeds in m/s, fitted
+over the depth bands as in step 2d; the absorbed intensity is the mean over the top-hat at
+1–2 a):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a | 30 µm at | 60 µm at | absorbed intensity |
+|---|---|---|---|---|---|---|
+| 20 GW/m², 3.33 µm, column (step 2d) | 1.28 | 0.92 | 0.44 | 27.8 µs | not in 80 µs (57.5 µm) | 20 GW/m² |
+| 20 GW/m², 3.33 µm, rays, same absorbed power | 1.15 | 1.72 | 0.73 | 22.8 µs | 51.1 µs | 20 GW/m² |
+| 20 GW/m², 3.33 µm, rays, physical | 2.08 | 3.27 | 2.23 | 16.7 µs | 28.3 µs | 42 GW/m² |
+| 10 GW/m², 2.5 µm, column (step 2d) | 0.29 | 0.13 (reaches 0.8 a) | – | not in 120 µs (24.6 µm) | – | 10 GW/m² |
+| 10 GW/m², 2.5 µm, rays, same absorbed power | 0.24 | 0.20 | spurts | 105.5 µs | not in 120 µs | 10 GW/m² |
+| 10 GW/m², 2.5 µm, rays, physical | 0.32 | 1.37 | 1.35 | 56.5 µs | 76.5 µs | 22 GW/m² |
+
+**Where the power lands, and what drives the melt out** (20 GW/m², 3.33 µm; shares of the
+absorbed power, means per band; the bottom's temperature and the recoil less the capillary
+pressure at the bottom, medians):
+
+| run | band | bottom | tip walls | walls above | rim | bottom temperature | recoil − capillary | tip radius |
+|---|---|---|---|---|---|---|---|---|
+| column | 0.5–1 a | 30 % | 34 % | 25 % | 12 % | 3670 °C | 2.44 − 1.28 = +1.16 bar | 14.6 µm |
+| | 1–2 a | 15 % | 19 % | 60 % | 6 % | 3454 °C | 1.36 − 1.55 = −0.19 bar | 11.6 µm |
+| rays, same absorbed power | 0.5–1 a | 33 % | 35 % | 24 % | 7 % | 3669 °C | 2.41 − 1.41 = +1.00 bar | 15.5 µm |
+| | 1–2 a | 20 % | 20 % | 54 % | 6 % | 3555 °C | 1.42 − 1.67 = −0.25 bar | 9.2 µm |
+| rays, physical | 0.5–1 a | 37 % | 32 % | 26 % | 5 % | 3813 °C | 3.42 − 1.11 = +2.31 bar | 12.4 µm |
+| | 1–2 a | 22 % | 29 % | 45 % | 4 % | 3837 °C | 3.60 − 1.14 = +2.46 bar | 11.9 µm |
+
+At 10 GW/m², 1–2 a: the rays with the same absorbed power put 22 % on the bottom, which sits at
+3328 °C with −1.10 bar of drive; with physical absorption 16 % of a power 2.2 times larger, at
+3707 °C and +0.34 bar.
+
+* *Conservation.* Mass error at most 1.3e-12; booked energy residual 0.20–0.47 % of the
+  absorbed energy. The speed limit acted on at most one cell; recoil was clipped only in the
+  20 GW/m² physical run (4 interface cells).
+
+**Reading.**
+* *With the absorbed power held fixed, the stall stays.* The rays put a little more of it on
+  the bottom below a (20–22 % against 15 %), and the median drive there is still negative
+  (−0.25 bar at 20 GW/m², −1.1 bar at 10 GW/m²).
+  * The timing differs. At 20 GW/m² the ray-traced hole reaches 60 µm at 51 µs. At
+    10 GW/m² it is shallower than the column run for the first 70 µs (12.3 against 17.2 µm at
+    60 µs), then collapses and reopens between 7.5 and 40.8 µm.
+  * These are single runs of a hole that collapses and refills, so the difference is not a
+    settled gain.
+* *With physical absorption, the stall goes.*
+  * As the hole deepens it traps reflections. The absorbed share rises from 0.26 to 0.55–0.58
+    below a (up to 0.61–0.66; 2.6–2.8 hits per ray), and the absorbed intensity over the
+    top-hat roughly doubles (20 → 42 and 10 → 22 GW/m²).
+  * The bottom stays hot (3710–3840 °C below a), the drive stays positive (+0.3 to +2.5 bar),
+    and the hole drills through. It reaches 60 µm at 28 µs (20 GW/m²) and 77 µs (10 GW/m²),
+    against 57.5 µm after 80 µs and 24.6 µm after 120 µs with the column deposit.
+  * At 10 GW/m² the hole first creeps as with the column deposit (16.8 µm at 50 µs). Once it
+    is about half of a deep, the trapped light raises the absorbed power, and it breaks out:
+    from 19 to 60 µm in 23 µs, while the absorbed share climbs from 0.40 to 0.63.
+  * At 20 GW/m², absorbing 42 GW/m² below a, it drills at 2.2 m/s, near the yardstick at
+    40 GW/m² (2.85–2.92 m/s). The 40 GW/m² column run of step 2d agreed with it the same way.
+* *So the stall of steps 2d and 2e comes from the check's beam.* It holds the absorbed power
+  fixed while the hole deepens. A real deepening hole, and the solver's ray tracer, absorb
+  more. The step 2e reading (the bottom cools until the drive is about what it was) holds for
+  that fixed-power beam only.
+
+**What it means for the validation.**
+* With the validation optics, the solver drills a stationary hole at about the rate its
+  absorbed intensity implies. The drilling check therefore no longer points at the melt
+  physics at the bottom of a hole. Step 2d's comparison of the validation front walls
+  (8–9 GW/m² at the first hit) with the stalled 10 GW/m² column run no longer holds either.
+* The validation runs trace rays and absorb at least the measured fraction (T2 0.35 against
+  Gan's 0.36; T3–T6 more than his), yet drill too shallow. A keyhole shallower than the
+  measured one that absorbs as much either puts its power where it does not deepen the keyhole,
+  or turns it into less drilling. What is left is specific to the scanning keyhole:
+  * *Where its absorbed power lands:* the lower front wall, against the upper front wall, the
+    rear and side walls, and the rim. The validation logs keep only the total.
+  * *The resolution of the scanning front wall:* its thermal layer α/v is about 9 µm (under 4
+    cells) at T2's 1.1 m/s, against 17 µm at T3's 0.6 m/s.
+  * *The recoil law:* the yardstick uses the same 0.54 p_sat, so agreeing with it does not test
+    the law.
+  * *The optics:* the flat-melt absorptivity 0.26 and k/n = 1 set how much each hit absorbs
+    and how much light goes down the hole. They are not checked against a stationary-beam
+    measurement.
+* Not tested: σ(T) with the ray tracer, and grids other than 3.33 µm (20 GW/m²) and 2.5 µm
+  (10 GW/m²) for the ray-traced beam.
+
+**Next.**
+* *Log where the absorbed power lands in the validation runs* (`keyhole_ti64.py`): the front
+  wall by depth against the rest of the keyhole and the rim. The step 2e GPU runs (`sigmaT`,
+  then `grid`) would then measure it.
+* The GPU runs of step 2e and the grid check, as listed there.
+* *An absolute drilling test* (step 2e's candidates). Depth and absorptance measured together
+  under a stationary beam would also judge the optics.
 
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
