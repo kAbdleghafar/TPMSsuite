@@ -34,16 +34,18 @@ Summary over the drilling window (depth from 0.5 a to 2 a, or what is reached):
               I = (v_ej + v_ev) (e(T_s) - e(T0)) + q_evap(T_s): an independent estimate of the
               drilling speed and the surface temperature for intensity I.
   ..._capillary   the same with the melt driven by the recoil less the capillary pressure
-              2 sigma / a of a hemispherical bottom of radius a: u = sqrt(2 (p_r - 2 sigma / a) / rho).
+              2 sigma / a of a hemispherical bottom of radius a: u = sqrt(2 (p_r - 2 sigma / a) / rho);
+              with --sigma-T, sigma at T_s (the solver's law, FreeSurfaceMeltPool.capillary_sigma).
 The model ignores viscous losses, the melt's inertia and lateral conduction, and surface tension
 except in the _capillary variant: a yardstick, not an exact solution. The grid series (the same run at several cell sizes) is the other test.
 
     python tools/lbm/keyhole_drill_check.py reference                          # the model alone
     python tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9          # one run (CPU: ~30 min)
     python tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9 --surface-T cell
+    python tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9 --sigma-T  # capillary sigma(T) (step 2e)
     python tools/lbm/keyhole_drill_check.py table                              # all runs in --out
     python tools/lbm/keyhole_drill_check.py figure                             # docs/img/keyhole_drill.png
-Results: tools/lbm/keyhole_runs/drill/drill_I<GW>_dx<um>um[_cell][_h2][_f32].json and
+Results: tools/lbm/keyhole_runs/drill/drill_I<GW>_dx<um>um[_cell][_h2][_sigma<x>][_sigT][_f32].json and
 drill_summary.json.
 """
 import argparse
@@ -127,10 +129,12 @@ def q_evap(Ts):
 def reference(Ts, a, e_of_T, T0=25.0, p_cap=0.0):
     """Semak-Matsunawa type drilling speed at surface temperature Ts [degC] (see the module
     docstring): (v_ej + v_ev, v_ej, v_ev, u_B, absorbed intensity this balance needs). With
-    ``p_cap`` [Pa] the melt is driven by the recoil less that capillary pressure."""
+    ``p_cap`` [Pa], or a function of T_s giving it, the melt is driven by the recoil less that
+    capillary pressure."""
     if Ts <= T_MELT + 1.0:
         return 0.0, 0.0, 0.0, 0.0, 0.0
-    uB = math.sqrt(2.0 * max(recoil(Ts) - p_cap, 0.0) / RHO)
+    pc = p_cap(Ts) if callable(p_cap) else p_cap
+    uB = math.sqrt(2.0 * max(recoil(Ts) - pc, 0.0) / RHO)
     v_ej = math.sqrt(2.0 * ALPHA * uB * math.log((Ts - T0) / (T_MELT - T0)) / a)
     qv = q_evap(Ts)
     v_ev = qv / (TM.evaporation().L_v * RHO)
@@ -151,6 +155,21 @@ def solve_reference(I, a, e_of_T, p_cap=0.0):
     return T, reference(T, a, e_of_T, p_cap=p_cap)
 
 
+def sigma_at(T, info):
+    """Surface tension [N/m] of the capillary pressure at T [degC] in the run ``info``: the
+    constant one, or with --sigma-T the solver's law (FreeSurfaceMeltPool.capillary_sigma)."""
+    s = D["sigma_N_m"] * info.get("sigma_scale", 1.0)
+    if not info.get("sigma_T"):
+        return s
+    return max(s + D["dsigma_dT"] * (max(T, info["T_solidus"]) - info["sigma_T_ref"]), info["sigma_min"] * s)
+
+
+def sigma_T_defaults():
+    """The solver's defaults for --sigma-T with this material (for the model alone)."""
+    md = FreeSurfaceMeltPool(TM.material(), 1e-5, np.ones((3, 3, 3), bool), dt=1e-8, T0=25.0, T_max=9000.0)
+    return dict(sigma_T=True, T_solidus=md.Ts, sigma_T_ref=md.sigma_T_ref, sigma_min=md.sigma_min)
+
+
 def build(args):
     dx = args.dx
     a = args.radius
@@ -169,6 +188,7 @@ def build(args):
                     dtype=np.dtype(args.dtype).type)
     md.lbm.smagorinsky = args.smagorinsky
     md.surface_T = args.surface_T
+    md.sigma_T = args.sigma_T
     md.lbm.h_order = args.h_order
     z_surf = (1 + nmet) * dx
     xc = yc = 0.5 * nxy * dx
@@ -185,6 +205,8 @@ def tag_of(args):
         t += "_h2"
     if args.sigma_scale != 1.0:
         t += f"_sigma{args.sigma_scale:g}"
+    if args.sigma_T:
+        t += "_sigT"
     if args.dtype == "float32":
         t += "_f32"
     return t
@@ -212,7 +234,7 @@ def run(args):
     m0 = md.lbm.total_mass()
     t_wall = time.time()
     print(f"{tag}: {shape} cells ({np.prod(shape) / 1e6:.2f} M), dt {dt * 1e9:.3g} ns, a {a * 1e6:g} um, "
-          f"P_abs {P:.2f} W, surface_T {args.surface_T}, h_order {args.h_order}", flush=True)
+          f"P_abs {P:.2f} W, surface_T {args.surface_T}, h_order {args.h_order}, sigma_T {args.sigma_T}", flush=True)
 
     sigma_phys = D["sigma_N_m"] * args.sigma_scale
 
@@ -234,10 +256,13 @@ def run(args):
         absorbed = m._acc.get("absorbed", 0.0)
         p_r = recoil(Ts_med) if np.isfinite(Ts_med) else float("nan")
         # capillary pressure at the bottom: sigma times the curvature the solver uses (positive for a
-        # hollow, i.e. pushing the melt back into the hole)
+        # hollow, i.e. pushing the melt back into the hole); with sigma_T at the temperature it reads
         kap = getattr(m.lbm, "kappa", None)
         k_itf = asnumpy(kap[itf]) if (kap is not None and Ts.size) else np.zeros(0)
-        p_cap = float(-np.median(k_itf) * sigma_phys / dx) if k_itf.size else float("nan")
+        s_itf = sigma_phys
+        if m.sigma_T and k_itf.size:
+            s_itf = asnumpy(m.capillary_sigma((Ts_f if m.surface_T == "extrapolated" else m.T)[itf]))
+        p_cap = float(-np.median(k_itf * s_itf) / dx) if k_itf.size else float("nan")
         rec = dict(t=t, depth=depth, Ts=Ts_med, T_cell=Tc_med, T_s_max=float(Ts.max()) if Ts.size else float("nan"),
                    p_r=p_r, u_B=math.sqrt(2.0 * p_r / RHO) if np.isfinite(p_r) else float("nan"), p_cap=p_cap,
                    u_melt_max=float(sp.max()) if sp.size else 0.0,
@@ -259,6 +284,7 @@ def run(args):
     def save(ended):
         info = dict(tag=tag, I=args.I, dx=dx, dt=dt, radius=a, P_abs=P, shape=list(shape), z_surface=z_surf,
                     surface_T=args.surface_T, h_order=args.h_order, sigma_scale=args.sigma_scale, dtype=args.dtype, smagorinsky=args.smagorinsky,
+                    sigma_T=args.sigma_T, T_solidus=md.Ts, sigma_T_ref=md.sigma_T_ref, sigma_min=md.sigma_min,
                     stop_depth=args.stop_depth, t_end=args.t_end, ended=ended, seconds=time.time() - t_wall,
                     mass_error=(md.lbm.total_mass() - m0) / m0,
                     energy_residual=md.lbm.h_residual * dx ** 3 / max(md._acc.get("absorbed", 0.0), 1e-30),
@@ -319,7 +345,7 @@ def summarise(info, e_of_T=None):
     Ts = float(np.nanmedian(g("Ts")))
     v_ts, v_ej, v_ev, uB, I_need = reference(Ts, a, e_of_T)
     T_ref, (v_ref, *_rest) = solve_reference(info["I"], a, e_of_T)
-    p_cap = 2.0 * D["sigma_N_m"] * info.get("sigma_scale", 1.0) / a
+    p_cap = lambda T: 2.0 * sigma_at(T, info) / a                 # noqa: E731
     v_ts_c, _, _, uB_c, _ = reference(Ts, a, e_of_T, p_cap=p_cap)
     T_ref_c, (v_ref_c, *_rest) = solve_reference(info["I"], a, e_of_T, p_cap=p_cap)
     u_m = float(np.median(g("u_melt_p95")))
@@ -347,7 +373,8 @@ def summarise(info, e_of_T=None):
                 v_ref_capillary=v_ref_c, T_ref_capillary=T_ref_c,
                 v_ref_Ts=v_ts, v_ref_Ts_ejection=v_ej, v_ref_Ts_evaporation=v_ev, v_d_over_v_ref_Ts=v_d / v_ts if v_ts else float("nan"),
                 I_needed_by_model_at_T_s_GW=I_need / 1e9, v_ref=v_ref, T_ref=T_ref,
-                capillary_bar=p_cap / 1e5, sigma_scale=info.get("sigma_scale", 1.0), bottom_pressures=pc_log,
+                capillary_bar=p_cap(Ts) / 1e5, sigma_scale=info.get("sigma_scale", 1.0),
+                sigma_T=bool(info.get("sigma_T", False)), bottom_pressures=pc_log,
                 evap_fraction=float(log[-1]["evap_fraction"]), limited=int(log[-1]["limited"]),
                 recoil_clipped=int(log[-1]["recoil_clipped"]), mass_error=info["mass_error"],
                 energy_residual=info["energy_residual"], ended=info["ended"], seconds=info["seconds"])
@@ -364,9 +391,10 @@ def table(out):
         s["file"] = os.path.basename(p)
         s["unfinished"] = info.get("ended") == "running"
         rows.append(s)
-    rows.sort(key=lambda r: (r["I_GW"], r["surface_T"], r["h_order"], -r["sigma_scale"], -r["dx_um"]))
+    rows.sort(key=lambda r: (r["I_GW"], r["surface_T"], r["h_order"], -r["sigma_scale"], r["sigma_T"], -r["dx_um"]))
     print("speeds in m/s, temperatures in C, pressure in bar; v_0: first descent 0.25 a -> a; v_d: 0.5 a -> 2 a; "
-          "bands: 0.25-0.5 a, 0.5-1 a, 1-2 a; _c: the recoil less 2 sigma / a; p_r: as applied (cell runs: at T_cell); "
+          "bands: 0.25-0.5 a, 0.5-1 a, 1-2 a; _c: the recoil less 2 sigma / a (_sigT: sigma at T_s); "
+          "p_r: as applied (cell runs: at T_cell); "
           "*: unfinished (log so far)")
     print(f"{'run':30s} {'v_0':>5s} {'v_d':>5s} {'bands':>16s} {'v_ref(Ts)':>9s} {'_c':>5s} {'v_ref':>5s} {'_c':>5s} {'T_s':>5s} "
           f"{'T_ref':>5s} {'_c':>5s} {'p_r':>5s} {'u_B':>5s} {'_c':>5s} {'u_melt':>6s} {'evap':>5s}")
@@ -399,7 +427,8 @@ def figure(out_dir, png=None):
         if (abs(info["radius"] - 30e-6) < 1e-9 and info["h_order"] == 1 and info["surface_T"] != "cell"
                 and info["log"] and all("p_cap" in r for r in info["log"])):
             logged.append(info)
-        if abs(info["radius"] - 30e-6) > 1e-9 or info["h_order"] != 1 or info.get("sigma_scale", 1.0) != 1.0:
+        if (abs(info["radius"] - 30e-6) > 1e-9 or info["h_order"] != 1 or info.get("sigma_scale", 1.0) != 1.0
+                or info.get("sigma_T")):
             continue
         runs.append((info, summarise(info, e_of_T)))
     a = 30e-6
@@ -542,6 +571,8 @@ def main():
     ap.add_argument("--smagorinsky", type=float, default=0.15)
     ap.add_argument("--sigma-scale", type=float, default=1.0,
                     help="surface tension (the capillary pressure, not the Marangoni slope) times this: a test of the capillary limit")
+    ap.add_argument("--sigma-T", action="store_true",
+                    help="surface tension of the capillary pressure at the surface temperature (FreeSurfaceMeltPool.sigma_T)")
     ap.add_argument("--dtype", default="float64", choices=["float64", "float32"])
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--redo", action="store_true", help="rerun a run that has already finished")
@@ -556,10 +587,13 @@ def main():
         e_of_T = e_table()
         p_cap = 2.0 * D["sigma_N_m"] / args.radius
         print(f"a {args.radius * 1e6:g} um, capillary 2 sigma / a {p_cap / 1e5:.2f} bar")
+        st = sigma_T_defaults()
+        p_cap_T = lambda T: 2.0 * sigma_at(T, st) / args.radius     # noqa: E731
         for I in (10e9, 20e9, 40e9):
-            for pc in (0.0, p_cap):
+            for pc, name in ((0.0, ""), (p_cap, " (capillary)"), (p_cap_T, " (capillary, sigma(T_s))")):
                 T, (v, v_ej, v_ev, uB, _) = solve_reference(I, args.radius, e_of_T, p_cap=pc)
-                print(f"I {I / 1e9:4.0f} GW/m^2{' (capillary)' if pc else '            '}: T_s {T:6.0f} C  "
+                print(f"I {I / 1e9:4.0f} GW/m^2{name:26s}: T_s {T:6.0f} C  "
+                      f"sigma {sigma_at(T, st) if callable(pc) else D['sigma_N_m']:.3f} N/m  "
                       f"p_r {recoil(T) / 1e5:6.2f} bar  u_B {uB:5.1f} m/s  v {v:5.2f} m/s (ejection {v_ej:.2f}, "
                       f"evaporation {v_ev:.3f})  evaporation {q_evap(T) / I:.2f} of I")
 

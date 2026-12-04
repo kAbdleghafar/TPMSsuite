@@ -109,6 +109,9 @@ class FreeSurfaceLBM:
         self.f = self._feq(self.rho, self.u)
         self.set_tau(tau, magic)
         self.sigma = float(sigma)
+        # per-cell surface tension (lattice units) for the Laplace pressure, set by a coupler
+        # (FreeSurfaceMeltPool.sigma_T): where given it replaces ``sigma``; None: ``sigma`` everywhere
+        self.sigma_field = None
         self.g = np.asarray(gravity, float)
         self.rho_gas = float(rho_gas)
         self.off = float(fill_offset)
@@ -361,7 +364,8 @@ class FreeSurfaceLBM:
             kap = self.height_function_curvature(nrm, fallback=kap)
         if self.sigma != 0.0:
             self.kappa = xp.clip(kap, -0.5, 0.5)
-            rho_g = self.rho_gas + 3.0 * self.sigma * self.kappa
+            sig = self.sigma if self.sigma_field is None else self.sigma_field
+            rho_g = self.rho_gas + 3.0 * sig * self.kappa
         else:
             rho_g = xp.full(self.shape, self.rho_gas, dtype=self.dtype)
         if self.gas_pressure is not None:
@@ -890,7 +894,7 @@ class FreeSurfaceMeltPool:
         self.lbm = FreeSurfaceLBM(flag, fill, tau=tau, sigma=sigma_lat if smooth_surface_tension else 0.0,
                                   magic=magic, dtype=dtype, gravity=g_lat)
         self.mushy_C = float(mushy_C)
-        self.tau, self.sigma_lat = tau, sigma_lat
+        self.tau, self.sigma_lat, self.sigma = tau, sigma_lat, float(sigma)
         # heat
         self.H = xp.full(self.shape, float(np.interp(T0, tt, HH * 1e6)), dtype=dtype)
         self.T = xp.full(self.shape, T0, dtype=dtype)
@@ -916,6 +920,15 @@ class FreeSurfaceMeltPool:
         # see _surface_temperature)
         self.surface_T = "cell"
         self.surface_T_depths = (1.0, 2.0)       # sample depths [cells] of the extrapolation
+        # surface tension of the capillary (Laplace) pressure: False keeps the constant ``sigma``
+        # (the v1.0 physics); True takes it at the temperature the recoil reads (``surface_T``):
+        # sigma + dsigma_dT (T - sigma_T_ref) for a number dsigma_dT, or the model's sigma(T)
+        # (e.g. SahooSurfaceTension), with T no lower than the solidus and sigma no lower than
+        # sigma_min * sigma. The Marangoni term already uses that slope; with it the capillary
+        # pressure of a keyhole wall at 3300-3600 C drops by 25-30 % (Ti-6Al-4V, -2.6e-4 N/(m K)).
+        self.sigma_T = False
+        self.sigma_T_ref = self.Tl            # [degC] where ``sigma`` holds (the liquidus)
+        self.sigma_min = 0.1
         self.recoil_cap = 0.1                 # largest recoil density jump on the lattice (3 p dt^2 / rho dx^2)
         self.recoil_clipped = 0               # most interface cells clipped in one step
         # keyhole physics (tpmsfem.process.keyhole): a RayTracer replaces the vertical
@@ -1291,6 +1304,16 @@ class FreeSurfaceMeltPool:
         out[I, J, K] = Ts.astype(T.dtype)
         return out
 
+    def capillary_sigma(self, T):
+        """Surface tension [N/m] of the capillary pressure at T [degC] with ``sigma_T`` on:
+        sigma + dsigma_dT (T - sigma_T_ref), or the model's sigma(T), with T no lower than the
+        solidus and the result no lower than sigma_min * sigma."""
+        xp = self.xp
+        Tq = xp.maximum(T, self.Ts)                                       # self.Ts: the solidus
+        ds = self.dsigma_dT
+        sig = ds.sigma(Tq, xp) if hasattr(ds, "sigma") else self.sigma + ds * (Tq - self.sigma_T_ref)
+        return xp.maximum(sig, self.sigma_min * self.sigma)
+
     def _surface_terms(self):
         """Marangoni force and recoil pressure for the lattice, and the surface heat loss
         [W/m^3], with the interface spread over the cells by |grad eps| (continuum surface
@@ -1313,6 +1336,14 @@ class FreeSurfaceMeltPool:
         Tk = xp.where(m, T, 0.0)
         # the temperature the surface physics reads (Marangoni keeps the cell field)
         Ts = self._surface_temperature(n) if self.surface_T == "extrapolated" else T
+        if self.sigma_T and self.lbm.sigma != 0.0:
+            # the capillary pressure with the surface tension at that temperature (interface
+            # cells), as a ratio to sigma, so the lattice value is exact at the reference
+            ratio = self.capillary_sigma(Ts) / self.sigma
+            self.lbm.sigma_field = xp.where(flag == INTERFACE, self.lbm.sigma * ratio,
+                                            self.lbm.sigma).astype(self.dtype, copy=False)
+        else:
+            self.lbm.sigma_field = None
         loss = None
         if self.emissivity > 0.0 or self.evaporation is not None:
             q = xp.zeros(self.shape, dtype=self.dtype)

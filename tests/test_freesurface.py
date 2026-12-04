@@ -137,6 +137,103 @@ def test_sahoo_surface_tension():
     assert m.dsigma_dT(np.array(Tc - 100.0)) > 0.0 > m.dsigma_dT(np.array(Tc + 100.0))
 
 
+def test_sigma_field_sets_the_laplace_pressure():
+    """A per-cell surface tension replaces the scalar in the Laplace term: equal to the scalar
+    it gives the same run to the bit; at half the scalar, half the pressure jump."""
+    flag, fill = _droplet()
+    sigma = 0.01
+    runs = {}
+    for name, field in (("scalar", None), ("same", sigma), ("half", 0.5 * sigma)):
+        s = FreeSurfaceLBM(flag, fill, tau=0.8, sigma=sigma)
+        if field is not None:
+            s.sigma_field = s.xp.full(s.shape, field, dtype=s.dtype)
+        for _ in range(300):
+            s.step()
+        runs[name] = s
+    a, b, c = runs["scalar"], runs["same"], runs["half"]
+    np.testing.assert_array_equal(asnumpy(b.f), asnumpy(a.f))
+    R = (3.0 * c.total_mass() / (4.0 * np.pi)) ** (1.0 / 3.0)
+    core = float(asnumpy(c.rho)[10:14, 10:14, 10:14].mean())
+    assert core - 1.0 == pytest.approx(2.0 * 0.5 * sigma / R * 3.0, rel=0.08)  # the scalar would be 2x
+
+
+def test_capillary_surface_tension_follows_the_surface_temperature():
+    """sigma_T: on interface cells the Laplace term takes sigma + dsigma/dT (T - T_liquidus) at
+    the temperature the recoil reads (no lower than the solidus; floored at sigma_min sigma),
+    or a model's sigma(T); off, or at the liquidus, it is the constant sigma."""
+    from tpmsfem.process.freesurface import SahooSurfaceTension
+
+    h = 5e-6
+    metal = np.zeros((20, 6, 12), bool)
+    metal[1:-1, 1:-1, 1:7] = True
+    md = FreeSurfaceMeltPool(_const_material(), h, metal, dt=1e-7, T0=25.0, T_max=4000.0, sigma=1.8,
+                             dsigma_dT=-1e-4)
+    xp = md.xp
+    itf = asnumpy(md.lbm.flag) == INTERFACE
+
+    def field():                                                          # N/m
+        md._surface_terms()
+        return asnumpy(md.lbm.sigma_field) / md.lbm.sigma * 1.8
+
+    md._surface_terms()
+    assert md.lbm.sigma_field is None                                     # off by default
+    md.sigma_T = True
+    md.T = xp.full(md.shape, md.Tl, dtype=md.dtype)
+    md._surface_terms()
+    assert (asnumpy(md.lbm.sigma_field) == md.lbm.sigma).all()             # exact at the liquidus
+    x = (np.arange(20) + 0.5) * h
+    T = np.broadcast_to((2e8 * x - 500.0)[:, None, None], md.shape).copy()  # 1000 C (solid) to 18000 C
+    md.T = xp.asarray(T)
+    f = field()
+    expect = np.maximum(1.8 - 1e-4 * (np.maximum(T, md.Ts) - md.Tl), 0.1 * 1.8)
+    np.testing.assert_allclose(f[itf], expect[itf], rtol=1e-12)
+    assert (f[~itf] == 1.8).all()
+    assert f[itf].min() == pytest.approx(0.18) and f[itf].max() == pytest.approx(1.8 + 1e-4 * (md.Tl - md.Ts))
+    # the extrapolated surface temperature, as for the recoil: hotter than the cell under a
+    # temperature rising towards the surface
+    md.surface_T = "extrapolated"
+    z = (np.arange(12) + 0.5) * h
+    T = np.broadcast_to((1500.0 + 2e7 * z)[None, None, :], md.shape).copy()
+    md.T = xp.asarray(T)
+    f = field()
+    n_arr, _ = md.lbm.normal_curvature(1)
+    Tsurf = asnumpy(md._surface_temperature([n_arr[a] for a in range(3)]))
+    assert (Tsurf[itf] > T[itf] + 40.0).all()
+    np.testing.assert_allclose(f[itf], (1.8 - 1e-4 * (Tsurf - md.Tl))[itf], rtol=1e-12)
+    # a surface-tension model
+    model = SahooSurfaceTension(a_s=0.005, sigma_m=1.8, T_m=1350.0)
+    md.dsigma_dT, md.surface_T = model, "cell"
+    T = np.broadcast_to((1400.0 + 1e7 * x)[:, None, None], md.shape).copy()
+    md.T = xp.asarray(T)
+    np.testing.assert_allclose(field()[itf], model.sigma(T)[itf], rtol=1e-12)
+    md.sigma_T = False
+    md._surface_terms()
+    assert md.lbm.sigma_field is None
+
+
+def test_hotter_droplet_has_lower_laplace_pressure():
+    """With sigma_T a droplet 3000 K above the liquidus, at dsigma/dT = -3e-4 N/(m K), carries
+    the Laplace pressure of half the surface tension; at the liquidus it matches the
+    constant-sigma run exactly."""
+    _, fill = _droplet()
+    for name, T0, on in (("const", 1350.0, False), ("liquidus", 1350.0, True), ("hot", 4350.0, True)):
+        md = FreeSurfaceMeltPool(_const_material(), 5e-6, fill, dt=1e-7, T0=T0, T_max=5000.0, viscosity=0.2,
+                                 sigma=1.8, dsigma_dT=-3e-4, gravity=(0.0, 0.0, 0.0))
+        md.sigma_T = on
+        for _ in range(300):
+            md._surface_terms()
+            md._couple()
+            md.lbm.step()
+        R = (3.0 * md.lbm.total_mass() / (4.0 * np.pi)) ** (1.0 / 3.0)
+        core = float(asnumpy(md.lbm.rho)[10:14, 10:14, 10:14].mean())
+        sig = md.sigma_lat * (0.5 if name == "hot" else 1.0)
+        assert core - 1.0 == pytest.approx(2.0 * sig / R * 3.0, rel=0.08), name
+        if name == "const":
+            f0 = asnumpy(md.lbm.f)
+        elif name == "liquidus":
+            np.testing.assert_array_equal(asnumpy(md.lbm.f), f0)
+
+
 @pytest.mark.parametrize("h_order", [1, 2])
 def test_energy_conserved_with_flow_and_mass_carried_heat(h_order):
     """Marangoni flow with the enthalpy carried by the lattice mass flux (upwind and second
