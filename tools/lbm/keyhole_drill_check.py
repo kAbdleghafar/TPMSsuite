@@ -162,8 +162,9 @@ def build(args):
     metal = np.zeros(shape, bool)
     metal[1:-1, 1:-1, 1:1 + nmet] = True
     dt = args.dt or dx / 250.0
-    md = TopHatPool(TM.material(), dx, metal, dt=dt, viscosity=D["viscosity_Pa_s"], sigma=D["sigma_N_m"],
-                    mushy_C=1e9, T0=25.0, T_max=9000.0, dsigma_dT=D["dsigma_dT"], evaporation=TM.evaporation(),
+    md = TopHatPool(TM.material(), dx, metal, dt=dt, viscosity=D["viscosity_Pa_s"],
+                    sigma=D["sigma_N_m"] * args.sigma_scale, mushy_C=1e9, T0=25.0, T_max=9000.0,
+                    dsigma_dT=D["dsigma_dT"], evaporation=TM.evaporation(),
                     recoil_factor=0.54, emissivity=D["emissivity"], energy_transport="lbm",
                     dtype=np.dtype(args.dtype).type)
     md.lbm.smagorinsky = args.smagorinsky
@@ -182,6 +183,8 @@ def tag_of(args):
         t += "_cell"
     if args.h_order == 2:
         t += "_h2"
+    if args.sigma_scale != 1.0:
+        t += f"_sigma{args.sigma_scale:g}"
     if args.dtype == "float32":
         t += "_f32"
     return t
@@ -247,7 +250,7 @@ def run(args):
 
     def save(ended):
         info = dict(tag=tag, I=args.I, dx=dx, dt=dt, radius=a, P_abs=P, shape=list(shape), z_surface=z_surf,
-                    surface_T=args.surface_T, h_order=args.h_order, dtype=args.dtype, smagorinsky=args.smagorinsky,
+                    surface_T=args.surface_T, h_order=args.h_order, sigma_scale=args.sigma_scale, dtype=args.dtype, smagorinsky=args.smagorinsky,
                     stop_depth=args.stop_depth, t_end=args.t_end, ended=ended, seconds=time.time() - t_wall,
                     mass_error=(md.lbm.total_mass() - m0) / m0,
                     energy_residual=md.lbm.h_residual * dx ** 3 / max(md._acc.get("absorbed", 0.0), 1e-30),
@@ -308,7 +311,7 @@ def summarise(info, e_of_T=None):
     Ts = float(np.nanmedian(g("Ts")))
     v_ts, v_ej, v_ev, uB, I_need = reference(Ts, a, e_of_T)
     T_ref, (v_ref, *_rest) = solve_reference(info["I"], a, e_of_T)
-    p_cap = 2.0 * D["sigma_N_m"] / a
+    p_cap = 2.0 * D["sigma_N_m"] * info.get("sigma_scale", 1.0) / a
     v_ts_c, _, _, uB_c, _ = reference(Ts, a, e_of_T, p_cap=p_cap)
     T_ref_c, (v_ref_c, *_rest) = solve_reference(info["I"], a, e_of_T, p_cap=p_cap)
     u_m = float(np.median(g("u_melt_p95")))
@@ -324,7 +327,7 @@ def summarise(info, e_of_T=None):
                 v_ref_capillary=v_ref_c, T_ref_capillary=T_ref_c,
                 v_ref_Ts=v_ts, v_ref_Ts_ejection=v_ej, v_ref_Ts_evaporation=v_ev, v_d_over_v_ref_Ts=v_d / v_ts if v_ts else float("nan"),
                 I_needed_by_model_at_T_s_GW=I_need / 1e9, v_ref=v_ref, T_ref=T_ref,
-                capillary_bar=2.0 * D["sigma_N_m"] / a / 1e5,
+                capillary_bar=p_cap / 1e5, sigma_scale=info.get("sigma_scale", 1.0),
                 evap_fraction=float(log[-1]["evap_fraction"]), limited=int(log[-1]["limited"]),
                 recoil_clipped=int(log[-1]["recoil_clipped"]), mass_error=info["mass_error"],
                 energy_residual=info["energy_residual"], ended=info["ended"], seconds=info["seconds"])
@@ -341,7 +344,7 @@ def table(out):
         s["file"] = os.path.basename(p)
         s["unfinished"] = info.get("ended") == "running"
         rows.append(s)
-    rows.sort(key=lambda r: (r["I_GW"], r["surface_T"], r["h_order"], -r["dx_um"]))
+    rows.sort(key=lambda r: (r["I_GW"], r["surface_T"], r["h_order"], -r["sigma_scale"], -r["dx_um"]))
     print("speeds in m/s, temperatures in C, pressure in bar; v_0: first descent 0.25 a -> a; v_d: 0.5 a -> 2 a; "
           "bands: 0.25-0.5 a, 0.5-1 a, 1-2 a; _c: the recoil less 2 sigma / a; *: unfinished (log so far)")
     print(f"{'run':30s} {'v_0':>5s} {'v_d':>5s} {'bands':>16s} {'v_ref(Ts)':>9s} {'_c':>5s} {'v_ref':>5s} {'_c':>5s} {'T_s':>5s} "
@@ -372,7 +375,7 @@ def figure(out_dir, png=None):
         if p.endswith("drill_summary.json"):
             continue
         info = json.load(open(p))
-        if abs(info["radius"] - 30e-6) > 1e-9 or info["h_order"] != 1:
+        if abs(info["radius"] - 30e-6) > 1e-9 or info["h_order"] != 1 or info.get("sigma_scale", 1.0) != 1.0:
             continue
         runs.append((info, summarise(info, e_of_T)))
     a = 30e-6
@@ -489,6 +492,8 @@ def main():
     ap.add_argument("--surface-T", default="extrapolated", choices=["cell", "extrapolated"])
     ap.add_argument("--h-order", type=int, default=1, choices=[1, 2])
     ap.add_argument("--smagorinsky", type=float, default=0.15)
+    ap.add_argument("--sigma-scale", type=float, default=1.0,
+                    help="surface tension (the capillary pressure, not the Marangoni slope) times this: a test of the capillary limit")
     ap.add_argument("--dtype", default="float64", choices=["float64", "float32"])
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--redo", action="store_true", help="rerun a run that has already finished")
