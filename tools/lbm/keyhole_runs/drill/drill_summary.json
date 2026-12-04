@@ -66,6 +66,72 @@
   "unfinished": false
  },
  {
+  "I_GW": 10.0,
+  "dx_um": 2.5,
+  "radius_um": 30.0,
+  "surface_T": "extrapolated",
+  "h_order": 1,
+  "window_um": [
+   15.027044453966404,
+   28.285416118441304
+  ],
+  "window_us": [
+   40.5000000000039,
+   119.99999999997665
+  ],
+  "v_d": 0.13852359931733108,
+  "v_d_first": NaN,
+  "v_bands": {
+   "0.25-0.5a": 0.3583148032809993,
+   "0.5-1a": 0.14147670340547583,
+   "1-2a": NaN
+  },
+  "v_d_first_over_v_ref_capillary": NaN,
+  "T_s": 3544.2140941649486,
+  "T_cell": 3500.534989074142,
+  "p_r_bar": 1.5050571039140679,
+  "u_B": 8.762912058825979,
+  "p_r_applied_bar": 1.5050571039140679,
+  "u_melt_p95": 4.148116901234992,
+  "u_melt_max": 14.595139000966508,
+  "u_melt_over_u_B": 0.4733719650943001,
+  "u_B_capillary": 6.109879142936637,
+  "u_melt_over_u_B_capillary": 0.6789196323188239,
+  "v_ref_Ts_capillary": 1.819088864810542,
+  "v_d_over_v_ref_Ts_capillary": 0.07614999024896911,
+  "v_ref_capillary": 0.8243081406120736,
+  "T_ref_capillary": 3389.836796810375,
+  "v_ref_Ts": 2.1728696674333277,
+  "v_ref_Ts_ejection": 2.144266192094658,
+  "v_ref_Ts_evaporation": 0.028603475338669856,
+  "v_d_over_v_ref_Ts": 0.06375145338604693,
+  "I_needed_by_model_at_T_s_GW": 26.94091341678464,
+  "v_ref": 0.9906773029978391,
+  "T_ref": 2955.394515487119,
+  "capillary_bar": 0.7733768903447421,
+  "sigma_scale": 1.0,
+  "sigma_T": true,
+  "bottom_pressures": {
+   "0.25-0.5a": {
+    "p_r_bar": 1.4912246105424543,
+    "p_cap_bar": 0.7976586902934537
+   },
+   "0.5-1a": {
+    "p_r_bar": 1.5050571039140679,
+    "p_cap_bar": 0.9776920076634726
+   }
+  },
+  "evap_fraction": 0.05506953758961649,
+  "limited": 1,
+  "recoil_clipped": 0,
+  "mass_error": -1.3434494088587741e-12,
+  "energy_residual": 0.0029720512899479045,
+  "ended": "t_end",
+  "seconds": 4517.419304132462,
+  "file": "drill_I10_dx2.5um_sigT.json",
+  "unfinished": false
+ },
+ {
   "I_GW": 20.0,
   "dx_um": 2.5,
   "radius_um": 30.0,
@@ -457,6 +523,76 @@
   "ended": "t_end",
   "seconds": 861.1332216262817,
   "file": "drill_I20_dx3.33um_sigT.json",
+  "unfinished": false
+ },
+ {
+  "I_GW": 20.0,
+  "dx_um": 2.5,
+  "radius_um": 30.0,
+  "surface_T": "extrapolated",
+  "h_order": 1,
+  "window_um": [
+   15.239707982130449,
+   59.420313895707366
+  ],
+  "window_us": [
+   11.4999999999999,
+   71.00000000000202
+  ],
+  "v_d": 0.6399616311543947,
+  "v_d_first": 1.052115914777663,
+  "v_bands": {
+   "0.25-0.5a": 1.573681528901561,
+   "0.5-1a": 0.8767269922379595,
+   "1-2a": 0.5443212465456212
+  },
+  "v_d_first_over_v_ref_capillary": 0.6475511959792066,
+  "T_s": 3452.5758747232676,
+  "T_cell": 3472.73263809005,
+  "p_r_bar": 1.0667019265580453,
+  "u_B": 7.377233064064936,
+  "p_r_applied_bar": 1.0667019265580453,
+  "u_melt_p95": 5.616845086126865,
+  "u_melt_max": 15.535057628025857,
+  "u_melt_over_u_B": 0.7613755777199104,
+  "u_B_capillary": 3.7623339896710304,
+  "u_melt_over_u_B_capillary": 1.492915063241897,
+  "v_ref_Ts_capillary": 1.4011548704981915,
+  "v_d_over_v_ref_Ts_capillary": 0.45673868365946685,
+  "v_ref_capillary": 1.6247609784531187,
+  "T_ref_capillary": 3497.4948924966784,
+  "v_ref_Ts": 1.9538094614118362,
+  "v_ref_Ts_ejection": 1.9332890885388754,
+  "v_ref_Ts_evaporation": 0.020520372872960733,
+  "v_d_over_v_ref_Ts": 0.32754556869222756,
+  "I_needed_by_model_at_T_s_GW": 23.453667171463024,
+  "v_ref": 1.7263910999216838,
+  "T_ref": 3350.9533681054127,
+  "capillary_bar": 0.7892608483813002,
+  "sigma_scale": 1.0,
+  "sigma_T": true,
+  "bottom_pressures": {
+   "0.25-0.5a": {
+    "p_r_bar": 1.9707096051527755,
+    "p_cap_bar": 0.5673758417203468
+   },
+   "0.5-1a": {
+    "p_r_bar": 2.0003551026515076,
+    "p_cap_bar": 0.8154407056685145
+   },
+   "1-2a": {
+    "p_r_bar": 0.8421294815055803,
+    "p_cap_bar": 0.8842258705928205
+   }
+  },
+  "evap_fraction": 0.06763700742962772,
+  "limited": 0,
+  "recoil_clipped": 0,
+  "mass_error": -7.840049809527259e-13,
+  "energy_residual": 0.0027508221275282627,
+  "ended": "stop_depth",
+  "seconds": 2836.4361221790314,
+  "file": "drill_I20_dx2.5um_sigT.json",
   "unfinished": false
  },
  {

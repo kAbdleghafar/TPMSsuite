@@ -841,6 +841,131 @@ float64, results in `keyhole_runs/drill_gpu/`; float32 on the CPU):
 * Stationary-beam X-ray drilling of Ti-6Al-4V (depth against time) with a known absorbed power,
   if such data can be found: the only absolute test of the slow-down near the limit.
 
+### v1.1 diagnosis, step 2e: surface tension at the wall temperature
+
+**Why.**
+* The solver held the keyhole shut with a constant surface tension, σ = 1.65 N/m, while its
+  Marangoni term used the slope of the same property set, dσ/dT = −2.6e-4 N/(m K). With that
+  slope σ is 1.15–1.22 N/m at a 3300–3600 °C keyhole wall, so the capillary pressure there was
+  25–30 % too high.
+* Step 2d found that near the capillary limit, where the validation front walls sit, the
+  drilling follows the recoil less the capillary pressure.
+* Making the two terms consistent is a correction, not a fit: σ, dσ/dT and the reference
+  temperature come from the property set and are not adjusted to the X-ray depths.
+
+**What changed** (`FreeSurfaceMeltPool.sigma_T`; off by default, so the v1.0 results stand).
+* The Laplace pressure of each interface cell takes σ(T) = σ + dσ/dT (T − T_liquidus), at the
+  temperature the recoil reads (`surface_T`).
+  * σ = 1.65 N/m is taken to hold at the liquidus (1660 °C), the usual reference of a tabulated
+    surface tension.
+  * T is taken no lower than the solidus, and σ no lower than 0.1 σ (never reached here).
+  * With a surface-tension model such as `SahooSurfaceTension`, the model's σ(T).
+* The Marangoni force is unchanged: it already used the slope.
+* In the lattice, `FreeSurfaceLBM.sigma_field` holds σ per cell. The gas-side density is formed
+  before the kernels, so the numba and CUDA paths need no change.
+* *Tests* (`tests/test_freesurface.py`):
+  * a per-cell σ equal to the constant repeats the run to the bit; half of it gives half the
+    Laplace jump (within the 8 % of the existing Laplace test);
+  * the field follows the linear law, the solidus clamp, the floor, the extrapolated surface
+    temperature and the Sahoo model;
+  * a droplet 3000 K above the liquidus with dσ/dT = −3e-4 N/(m K) carries the Laplace pressure
+    of half σ (1.07 times it, against 2.13 times without the option). At the liquidus the
+    option repeats the constant-σ run to the bit.
+* Switches: `keyhole_ti64.py --sigma-T` and `keyhole_drill_check.py --sigma-T` (files `*_sigT*`).
+
+**Drilling check** (the step 2d setup; the capillary pressure is logged with the local σ, and
+the model's capillary pressure is taken at σ(T_s)):
+
+![drilling with sigma(T)](img/keyhole_drill_sigmaT.png)
+
+**Drilling speed** (m/s, fitted over the depth bands as in step 2d; T_s: the extrapolated
+surface temperature, median over 0.5–2 a; the model with capillary at σ(T_s) for the σ(T) runs):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a | 60 µm deep at | T_s | model with capillary |
+|---|---|---|---|---|---|---|
+| 20 GW/m², 3.33 µm, constant σ (step 2d) | 1.28 | 0.92 | 0.44 | not in 80 µs (57.5 µm) | 3579 °C | 1.59 m/s, 3547 °C |
+| 20 GW/m², 3.33 µm, σ(T) | 1.33 | 0.99 | 0.50 | not in 80 µs (59.5 µm) | 3450 °C | 1.62 m/s, 3497 °C |
+| 20 GW/m², 3.33 µm, half σ (step 2d) | 1.60 | 1.29 | 0.66 | 64.8 µs | 3335 °C | 1.65 m/s, 3458 °C |
+| 20 GW/m², 2.5 µm, constant σ (step 2d) | 1.27 | 0.98 | 0.56 | 77.0 µs | 3501 °C | 1.59 m/s, 3547 °C |
+| 20 GW/m², 2.5 µm, σ(T) | 1.57 | 0.88 | 0.54 | 71.5 µs | 3453 °C | 1.62 m/s, 3497 °C |
+| 10 GW/m², 2.5 µm, constant σ (step 2d) | 0.29 | 0.13 (reaches 0.8 a) | – | 24.6 µm after 120 µs | 3619 °C | 0.79 m/s, 3467 °C |
+| 10 GW/m², 2.5 µm, σ(T) | 0.36 | 0.14 (reaches 0.9 a) | – | 26.1 µm after 120 µs | 3544 °C | 0.82 m/s, 3390 °C |
+
+**What drives the melt out** (median recoil and capillary pressure at the bottom, bar):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a |
+|---|---|---|---|
+| 20 GW/m², 3.33 µm, constant σ | 2.51 − 0.91 = +1.60 | 2.44 − 1.28 = +1.16 | 1.36 − 1.55 = −0.19 |
+| 20 GW/m², 3.33 µm, σ(T) | 2.27 − 0.60 = +1.66 | 1.79 − 0.94 = +0.85 | 0.94 − 1.14 = −0.20 |
+| 20 GW/m², 3.33 µm, half σ | 1.87 − 0.37 = +1.50 | 1.27 − 0.59 = +0.68 | 0.60 − 0.77 = −0.17 |
+| 20 GW/m², 2.5 µm, constant σ | 2.39 − 0.98 = +1.41 | 2.70 − 1.35 = +1.35 | 0.91 − 1.48 = −0.57 |
+| 20 GW/m², 2.5 µm, σ(T) | 1.97 − 0.57 = +1.40 | 2.00 − 0.82 = +1.18 | 0.84 − 0.88 = −0.04 |
+| 10 GW/m², 2.5 µm, constant σ | 1.83 − 1.07 = +0.76 | 1.97 − 1.37 = +0.60 | – |
+| 10 GW/m², 2.5 µm, σ(T) | 1.49 − 0.80 = +0.69 | 1.51 − 0.98 = +0.53 | – |
+
+* *Conservation* (σ(T) runs). Mass error at most 1.3e-12; booked energy residual 0.3–0.7 % of
+  the absorbed energy; one cell hit the speed limit once (10 GW/m²); no recoil was clipped.
+
+**Reading.**
+* *σ(T) lowers the capillary pressure as intended.* At the bottom it drops by a quarter to two
+  fifths: at 20 GW/m², from 0.91 / 1.28 / 1.55 to 0.60 / 0.94 / 1.14 bar (3.33 µm) and from
+  0.98 / 1.35 / 1.48 to 0.57 / 0.82 / 0.88 bar (2.5 µm). σ itself falls by about 28 % (to
+  1.18 N/m at 3450 °C); at 2.5 µm the bottom is also less curved.
+* *The bottom runs cooler, and the drive stays about where it was.*
+  * T_s falls by 50–130 K at 20 GW/m² (to about 3450 °C) and by 75 K at 10 GW/m², and the
+    recoil falls with it.
+  * While the hole is shallower than a, the recoil less the capillary pressure stays within
+    about 0.3 bar of the constant-σ runs.
+  * Below about a it is near zero in every run: −0.6 to 0 bar, with constant σ, σ(T) or half σ.
+* *The hole drills a little faster and still stalls.*
+  * At 20 GW/m², 2.5 µm, it reaches 60 µm 7 % sooner (71.5 against 77.0 µs). At 3.33 µm the two
+    runs reach 30 and 45 µm within 1 µs of each other and end 2 µm apart after 80 µs. Half σ,
+    a larger change, reaches 60 µm at 64.8 µs.
+  * The band speeds move by −10 to +24 %; the shallow band spans only 5–7 µs and is the
+    noisiest. Below about a the hole still advances in spurts, at 0.50–0.54 m/s (0.44–0.56 with
+    constant σ).
+  * At 10 GW/m², near the absorbed intensity of the validation front walls (step 2d), the hole
+    reaches 20 µm in 66 µs instead of 81 µs and is 26 µm deep after 120 µs instead of 25 µm. It
+    still drills at 0.14–0.36 m/s, against the model's 0.82 m/s.
+* *Why so little* (a reading, not tested). The bottom cools until the drive is about what it
+  was. Weaker capillarity lets the melt leave at a lower temperature, but heating the metal to
+  that temperature still takes most of the absorbed intensity. A bottom 130 K cooler saves
+  3.5 % of the heat per cubic metre of metal (e(3450 °C) against e(3579 °C)), about the size of
+  the gains here.
+
+**What it means for the validation.**
+* σ(T) is the consistent physics, costs no run time and conserves as before. It is recommended
+  for the v1.1 runs that follow.
+* On its own it is unlikely to close much of the deficit (after step 2c: T2 −52 %, T4 −30 %).
+  Near the front-wall intensities it deepens the stationary hole by about 6 % in 120 µs. That
+  is an expectation from the drilling check; the GPU runs below measure it.
+* Within this check, the capillary term is not what stalls the hole: with constant σ, σ(T) or
+  half σ, with the cell or the extrapolated surface temperature, and on grids from 5 µm to
+  0.833 µm, the hole slows below about a to 0.43–0.66 m/s. What is left is the heat balance at
+  the bottom (heat into the walls, cooler melt flowing back), the resolution at a scanning front
+  wall, and the vapour flow. Without an absolute measurement none of these can be judged.
+
+**Next.**
+* *What σ(T) does to the validation keyholes* (GPU):
+  `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh sigmaT` runs T2 and T4 at 2.5 µm (float32,
+  extrapolated surface temperature) with σ(T) and compares them with the step 2c runs in
+  `keyhole_runs/sigmaT_comparison.json` (about 6–8 h).
+* *The grid check on the worst case, with σ(T)*:
+  `SIGMA_T=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid` (T2 at 1.67 µm, about 25 M
+  cells, compared with the 2.5 µm σ(T) run in `keyhole_runs/grid_comparison.json`, so it needs
+  the sigmaT group first). A scanning front wall keeps meeting fresh metal, like the shallow
+  hole, whose speed rose on the finer GPU grids (step 2d). Its thermal layer also thins as the
+  scan speeds up, which would fit a deficit that grows with the scan speed. Not tested.
+* *An absolute drilling test.* Stationary-beam measurements of depth and absorptance taken
+  together would judge the slow-down near the capillary limit, which the model here cannot.
+  Candidates (material, spot and power still to be checked):
+  * Allen et al., Phys. Rev. Applied 13, 064070 (2020): inline coherent imaging of the
+    vapour-depression depth with integrating-sphere absorptance under a stationary beam;
+  * Simonds et al., Applied Materials Today (2021), "The causal relationship between melt pool
+    geometry and energy absorption measured in real time during laser-based manufacturing":
+    Ti-6Al-4V bare plate and powder, absorption with synchrotron X-ray imaging.
+* Vapour flow, as in step 2d.
+
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
 ## Closed keyholes
