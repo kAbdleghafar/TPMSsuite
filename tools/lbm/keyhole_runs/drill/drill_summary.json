@@ -1,5 +1,61 @@
 [
  {
+  "I_GW": 10.0,
+  "dx_um": 2.5,
+  "radius_um": 30.0,
+  "surface_T": "extrapolated",
+  "h_order": 1,
+  "window_um": [
+   1.4135129707375644,
+   5.994212827508801
+  ],
+  "window_us": [
+   10.49999999999991,
+   20.00000000000062
+  ],
+  "v_d": 0.4637816061018333,
+  "v_d_first": NaN,
+  "v_bands": {
+   "0.25-0.5a": NaN,
+   "0.5-1a": NaN,
+   "1-2a": NaN
+  },
+  "v_d_first_over_v_ref_capillary": NaN,
+  "T_s": 3469.458393193374,
+  "T_cell": 3407.9424871900537,
+  "p_r_bar": 1.137987463565054,
+  "u_B": 7.619749659652085,
+  "p_r_applied_bar": 1.137987463565054,
+  "u_melt_p95": 3.671607566435032,
+  "u_melt_max": 5.781202413477775,
+  "u_melt_over_u_B": 0.4818540936950777,
+  "u_B_capillary": 1.392169492617991,
+  "u_melt_over_u_B_capillary": 2.637327987650793,
+  "v_ref_Ts_capillary": 0.864463813098545,
+  "v_d_over_v_ref_Ts_capillary": 0.5364962640130365,
+  "v_ref_capillary": 0.7897262110993669,
+  "T_ref_capillary": 3466.7503757545264,
+  "v_ref_Ts": 1.9931610160218542,
+  "v_ref_Ts_ejection": 1.9713187394632212,
+  "v_ref_Ts_evaporation": 0.021842276558633085,
+  "v_d_over_v_ref_Ts": 0.23268647257986913,
+  "I_needed_by_model_at_T_s_GW": 24.068492080890827,
+  "v_ref": 0.9906773029978391,
+  "T_ref": 2955.394515487119,
+  "capillary_bar": 1.0999999999999999,
+  "sigma_scale": 1.0,
+  "bottom_pressures": {},
+  "evap_fraction": 0.019049506011026753,
+  "limited": 0,
+  "recoil_clipped": 0,
+  "mass_error": -2.2223666932778517e-13,
+  "energy_residual": 0.0014963722368654165,
+  "ended": "running",
+  "seconds": 653.0452375411987,
+  "file": "drill_I10_dx2.5um.json",
+  "unfinished": true
+ },
+ {
   "I_GW": 20.0,
   "dx_um": 2.5,
   "radius_um": 30.0,
@@ -350,14 +406,27 @@
   "T_ref": 3820.937321297646,
   "capillary_bar": 1.0999999999999999,
   "sigma_scale": 1.0,
-  "bottom_pressures": {},
+  "bottom_pressures": {
+   "0.25-0.5a": {
+    "p_r_bar": 9.069394783903682,
+    "p_cap_bar": 0.24446992317666494
+   },
+   "0.5-1a": {
+    "p_r_bar": 8.555118141445494,
+    "p_cap_bar": 0.352124573651318
+   },
+   "1-2a": {
+    "p_r_bar": 3.738713035737411,
+    "p_cap_bar": 1.2276716609777063
+   }
+  },
   "evap_fraction": 0.07676150773017368,
   "limited": 8,
   "recoil_clipped": 8,
   "mass_error": -2.6015266684655975e-13,
   "energy_residual": 0.010315878288991652,
   "ended": "stop_depth",
-  "seconds": 1003.4152021408081,
+  "seconds": 919.0259988307953,
   "file": "drill_I40_dx2.5um.json",
   "unfinished": false
  }
