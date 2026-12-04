@@ -187,6 +187,13 @@ def tag_of(args):
 
 
 def run(args):
+    tag = tag_of(args)
+    out_path = os.path.join(args.out, tag + ".json")
+    if os.path.exists(out_path) and not args.redo:
+        with open(out_path) as fh:
+            if json.load(fh).get("ended") in ("t_end", "stop_depth"):
+                print(f"{tag}: already finished ({out_path}); --redo to run it again")
+                return
     md, shape, z_surf, xc, yc = build(args)
     xp, dx, dt, a = md.xp, md.dx, md.dt, args.radius
     area = tophat_area(shape, dx, xc, yc, a)
@@ -200,7 +207,6 @@ def run(args):
     log = []
     m0 = md.lbm.total_mass()
     t_wall = time.time()
-    tag = tag_of(args)
     print(f"{tag}: {shape} cells ({np.prod(shape) / 1e6:.2f} M), dt {dt * 1e9:.3g} ns, a {a * 1e6:g} um, "
           f"P_abs {P:.2f} W, surface_T {args.surface_T}, h_order {args.h_order}", flush=True)
 
@@ -233,8 +239,26 @@ def run(args):
                   f"p_r {p_r / 1e5:5.2f} bar  u_B {rec['u_B']:5.1f}  u_melt {rec['u_melt_p95']:5.1f} / "
                   f"{rec['u_melt_max']:5.1f} m/s  evap {rec['evap_fraction']:.2f}  ({time.time() - t_wall:.0f} s)",
                   flush=True)
+        if len(log) % 20 == 0:                 # a run that is killed keeps its log ("ended": "running")
+            save("running")
         if depth >= args.stop_depth:
             raise Done
+
+    def save(ended):
+        info = dict(tag=tag, I=args.I, dx=dx, dt=dt, radius=a, P_abs=P, shape=list(shape), z_surface=z_surf,
+                    surface_T=args.surface_T, h_order=args.h_order, dtype=args.dtype, smagorinsky=args.smagorinsky,
+                    stop_depth=args.stop_depth, t_end=args.t_end, ended=ended, seconds=time.time() - t_wall,
+                    mass_error=(md.lbm.total_mass() - m0) / m0,
+                    energy_residual=md.lbm.h_residual * dx ** 3 / max(md._acc.get("absorbed", 0.0), 1e-30),
+                    log=log)
+        if ended != "running":
+            info["summary"] = summarise(info)
+        os.makedirs(args.out, exist_ok=True)
+        tmp = out_path + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(info, fh, indent=1)
+        os.replace(tmp, out_path)
+        return info
 
     laser = Laser(P, 1.0, a, profile="tophat", depth=0.0)
     path = [ScanVector(xc, yc, xc + 1e-12, yc, 1e-12 / args.t_end)]
@@ -243,19 +267,9 @@ def run(args):
         md.run(laser, path, callback=record, callback_every=every)
     except Done:
         finished = "stop_depth"
-    info = dict(tag=tag, I=args.I, dx=dx, dt=dt, radius=a, P_abs=P, shape=list(shape), z_surface=z_surf,
-                surface_T=args.surface_T, h_order=args.h_order, dtype=args.dtype, smagorinsky=args.smagorinsky,
-                stop_depth=args.stop_depth, t_end=args.t_end, ended=finished, seconds=time.time() - t_wall,
-                mass_error=(md.lbm.total_mass() - m0) / m0,
-                energy_residual=md.lbm.h_residual * dx ** 3 / max(md._acc.get("absorbed", 0.0), 1e-30),
-                log=log)
-    info["summary"] = summarise(info)
-    os.makedirs(args.out, exist_ok=True)
-    path = os.path.join(args.out, tag + ".json")
-    with open(path, "w") as fh:
-        json.dump(info, fh, indent=1)
+    info = save(finished)
     print(json.dumps(info["summary"], indent=1))
-    print(f"wrote {path}")
+    print(f"wrote {out_path}")
 
 
 def e_table():
@@ -317,14 +331,15 @@ def table(out):
         info = json.load(open(p))
         s = summarise(info, e_of_T)
         s["file"] = os.path.basename(p)
+        s["unfinished"] = info.get("ended") == "running"
         rows.append(s)
     rows.sort(key=lambda r: (r["I_GW"], r["surface_T"], r["h_order"], -r["dx_um"]))
     print("speeds in m/s, temperatures in C, pressure in bar; v_0: first descent 0.25 a -> a; v_d: 0.5 a -> 2 a; "
-          "_c: the recoil less 2 sigma / a")
+          "_c: the recoil less 2 sigma / a; *: unfinished (log so far)")
     print(f"{'run':30s} {'v_0':>5s} {'v_d':>5s} {'v_ref(Ts)':>9s} {'_c':>5s} {'v_ref':>5s} {'_c':>5s} {'T_s':>5s} {'T_ref':>5s} "
           f"{'_c':>5s} {'p_r':>5s} {'u_B':>5s} {'_c':>5s} {'u_melt':>6s} {'evap':>5s}")
     for r in rows:
-        print(f"{r['file'][:-5]:30s} {r['v_d_first']:5.2f} {r['v_d']:5.2f} {r['v_ref_Ts']:9.2f} {r['v_ref_Ts_capillary']:5.2f} "
+        print(f"{r['file'][:-5] + ('*' if r['unfinished'] else ''):30s} {r['v_d_first']:5.2f} {r['v_d']:5.2f} {r['v_ref_Ts']:9.2f} {r['v_ref_Ts_capillary']:5.2f} "
               f"{r['v_ref']:5.2f} {r['v_ref_capillary']:5.2f} {r['T_s']:5.0f} {r['T_ref']:5.0f} {r['T_ref_capillary']:5.0f} "
               f"{r['p_r_bar']:5.2f} {r['u_B']:5.1f} {r['u_B_capillary']:5.1f} {r['u_melt_p95']:6.1f} {r['evap_fraction']:5.2f}")
     with open(os.path.join(out, "drill_summary.json"), "w") as fh:
@@ -350,6 +365,7 @@ def main():
     ap.add_argument("--smagorinsky", type=float, default=0.15)
     ap.add_argument("--dtype", default="float64", choices=["float64", "float32"])
     ap.add_argument("--out", default=OUT)
+    ap.add_argument("--redo", action="store_true", help="rerun a run that has already finished")
     args = ap.parse_args()
     if args.what == "run":
         run(args)
