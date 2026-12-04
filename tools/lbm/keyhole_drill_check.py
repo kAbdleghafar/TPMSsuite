@@ -338,6 +338,8 @@ def summarise(info, e_of_T=None):
                 window_us=[float(t[w].min() * 1e6), float(t[w].max() * 1e6)], v_d=v_d, v_d_first=v_0, v_bands=bands,
                 v_d_first_over_v_ref_capillary=v_0 / v_ref_c if v_ref_c else float("nan"), T_s=Ts,
                 T_cell=float(np.nanmedian(g("T_cell"))), p_r_bar=recoil(Ts) / 1e5, u_B=uB,
+                # what the solver applies: the cell temperature in a "cell" run (T_s is then a diagnostic)
+                p_r_applied_bar=recoil(float(np.nanmedian(g("T_cell"))) if info["surface_T"] == "cell" else Ts) / 1e5,
                 u_melt_p95=u_m, u_melt_max=float(np.median(g("u_melt_max"))),
                 u_melt_over_u_B=u_m / uB if uB > 0 else float("nan"),
                 u_B_capillary=uB_c, u_melt_over_u_B_capillary=u_m / uB_c if uB_c > 0 else float("nan"),
@@ -364,7 +366,8 @@ def table(out):
         rows.append(s)
     rows.sort(key=lambda r: (r["I_GW"], r["surface_T"], r["h_order"], -r["sigma_scale"], -r["dx_um"]))
     print("speeds in m/s, temperatures in C, pressure in bar; v_0: first descent 0.25 a -> a; v_d: 0.5 a -> 2 a; "
-          "bands: 0.25-0.5 a, 0.5-1 a, 1-2 a; _c: the recoil less 2 sigma / a; *: unfinished (log so far)")
+          "bands: 0.25-0.5 a, 0.5-1 a, 1-2 a; _c: the recoil less 2 sigma / a; p_r: as applied (cell runs: at T_cell); "
+          "*: unfinished (log so far)")
     print(f"{'run':30s} {'v_0':>5s} {'v_d':>5s} {'bands':>16s} {'v_ref(Ts)':>9s} {'_c':>5s} {'v_ref':>5s} {'_c':>5s} {'T_s':>5s} "
           f"{'T_ref':>5s} {'_c':>5s} {'p_r':>5s} {'u_B':>5s} {'_c':>5s} {'u_melt':>6s} {'evap':>5s}")
     for r in rows:
@@ -372,7 +375,7 @@ def table(out):
         print(f"{r['file'][:-5] + ('*' if r['unfinished'] else ''):30s} {r['v_d_first']:5.2f} {r['v_d']:5.2f} {bands:>16s} "
               f"{r['v_ref_Ts']:9.2f} {r['v_ref_Ts_capillary']:5.2f} "
               f"{r['v_ref']:5.2f} {r['v_ref_capillary']:5.2f} {r['T_s']:5.0f} {r['T_ref']:5.0f} {r['T_ref_capillary']:5.0f} "
-              f"{r['p_r_bar']:5.2f} {r['u_B']:5.1f} {r['u_B_capillary']:5.1f} {r['u_melt_p95']:6.1f} {r['evap_fraction']:5.2f}")
+              f"{r['p_r_applied_bar']:5.2f} {r['u_B']:5.1f} {r['u_B_capillary']:5.1f} {r['u_melt_p95']:6.1f} {r['evap_fraction']:5.2f}")
     with open(os.path.join(out, "drill_summary.json"), "w") as fh:
         json.dump(rows, fh, indent=1)
     return rows
