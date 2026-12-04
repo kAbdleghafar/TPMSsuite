@@ -1098,6 +1098,13 @@ print(f"keyhole depth {[round(1e6 * d) for d in kh]} um, absorbed {md.ray_stats[
   extrema, with about 1 % of the upwind spreading on a smooth profile; the new value is bounded
   by the cell's link partners, and what the bound removes is booked in `energy_residual`
   (`tools/lbm/keyhole_ti64.py --h-order 2`). See [keyhole.md](keyhole.md), v1.1 diagnosis.
+* **Drilling check (v1.1 diagnosis).** `tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9`
+  drills a plate with a stationary top-hat beam of known absorbed intensity (radius `--radius`,
+  default 30 µm) and logs the depth and, at the bottom, the surface temperature and the recoil
+  and capillary pressures. `table` fits the drilling speed over 0.25–0.5 a, 0.5–1 a and 1–2 a
+  and compares it with a Semak–Matsunawa type model; `figure` draws `docs/img/keyhole_drill.png`.
+  `--surface-T`, `--h-order` and `--sigma-scale` (the capillary surface tension only) change the
+  physics. See [keyhole.md](keyhole.md), step 2d.
 * **Long runs.** `md.save_state(path)` / `md.load_state(path)` checkpoint; `run` resumes from
   `md.t` along the same path.
 

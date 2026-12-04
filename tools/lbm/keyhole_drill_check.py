@@ -388,7 +388,7 @@ def figure(out_dir, png=None):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    MUTED, GRID, ORANGE, INK40 = "#52514e", "#e4e3df", "#eb6834", "#0b0b0b"
+    MUTED, GRID, ORANGE = "#52514e", "#e4e3df", "#eb6834"
     BLUES = {5.0: "#9ec5f0", 3.33: "#5a9be3", 2.5: "#1f5fae", 1.67: "#0d3570", 1.25: "#061c3d", 0.83: "#000000"}
     e_of_T = e_table()
     runs, logged = [], []                     # logged: runs with the bottom pressures, any sigma
@@ -505,8 +505,9 @@ def figure(out_dir, png=None):
                 mid.append(0.5 * (lo + hi))
                 med.append(np.median(net[sel]))
         sc = info.get("sigma_scale", 1.0)
-        c = GREEN if sc != 1.0 else (INK40 if info["I"] > 30e9 else colour(info))
-        ax.plot(mid, med, "o-", color=c, lw=1.1, ms=4,
+        c = GREEN if sc != 1.0 else colour(info)
+        mk = {10: "^", 20: "o", 40: "s"}.get(int(round(info["I"] / 1e9)), "D")
+        ax.plot(mid, med, mk + "-", color=c, lw=1.1, ms=4.5,
                 label=f"{info['I'] / 1e9:g} GW/m², {info['dx'] * 1e6:g} µm" + (f", σ × {sc:g}" if sc != 1.0 else ""))
     ax.axhline(0.0, color=MUTED, lw=0.7)
     ax.set_xlim(0, 62)

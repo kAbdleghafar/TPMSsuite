@@ -657,8 +657,162 @@ in the validation runs; the only change is `--surface-T extrapolated`.
       `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid`, about 25 M cells, compared in
       `keyhole_runs/grid_comparison.json`);
     * the front wall: the simulated walls are flatter than the X-ray fits, and the deficit grows
-      with scan speed, as it would if the wall drilled too slowly for the intensity it absorbs;
+      with scan speed, as it would if the wall drilled too slowly for the intensity it absorbs
+      (step 2d below);
     * multiple reflections in a deep keyhole, the recoil model and the material data.
+
+### v1.1 diagnosis, step 2d: how fast the solver drills a wall
+
+**Question.** The validation keyholes absorb at least the measured power yet drill too shallow,
+their front walls are flatter than the X-ray fits, and the deficit grows with the scan speed.
+* The finished T2–T6 walls have 0.46–0.56 of the tangent the X-ray fit gives at the X-ray depth
+  (0.67–0.88 of the fit at their own, shallower depth).
+* A wall that drills too slowly for the intensity it absorbs would settle flatter. In a steady
+  keyhole the front wall recedes along its normal at v sin θ while it absorbs I cos θ per unit
+  area. If the drilling speed were proportional to the absorbed intensity (an assumption), then
+  tan θ = k I / v, and a wall drilling at a fraction f of the right speed would settle at f times
+  the right tangent.
+* This check measures how fast the solver drills under a known absorbed intensity, without the
+  scan, the rays or the reflections.
+
+**Setup** (`tools/lbm/keyhole_drill_check.py`).
+* A stationary top-hat beam of radius a = 30 µm drills a Ti-6Al-4V plate: 110 µm of metal,
+  30 µm of gas, 130 µm wide.
+* The absorbed intensity I goes into the top metal of each column inside the beam (the solver's
+  column deposit, area-weighted at the rim; no rays, no reflections).
+* The physics is that of the validation runs: flow, Marangoni, recoil (0.54 p_sat), evaporation
+  and radiation, the sub-grid viscosity 0.15, and the extrapolated surface temperature (step 2a)
+  unless marked "cell".
+* A run ends at 80 µs (10 GW/m²: 120 µs) or once the hole is 60 µm deep.
+* Logged every 0.5 µs, at the bottom (interface cells within a/2 of the axis, medians):
+  * the depth;
+  * the surface temperature T_s;
+  * the recoil pressure at T_s;
+  * the capillary pressure σκ, with the curvature the solver applies;
+  * the melt speed;
+  * the share of the absorbed energy lost to evaporation and radiation.
+* Drilling speeds are straight-line fits of depth against time over three depth bands:
+  0.25–0.5 a, 0.5–1 a and 1–2 a.
+
+**Yardstick: a Semak–Matsunawa type model.**
+* The recoil pushes the melt at the bottom out through the rim of the hole at the Bernoulli
+  speed u_B = √(2 p_r / ρ). The melt layer is as thick as the steady thermal layer above the
+  melting point.
+* Mass balance gives the ejection speed v_ej = √(2 α u_B ln((T_s − T₀)/(T_m − T₀)) / a). The
+  evaporative recession adds to it.
+* The energy balance at the bottom, I = v (e(T_s) − e(T₀)) + q_evap(T_s), then fixes the drilling
+  speed and the surface temperature for an intensity I.
+* Variant "with capillary": the melt is driven by the recoil less 2σ/a = 1.10 bar, the capillary
+  pressure of a hemispherical bottom of radius a.
+* The model ignores viscous losses, lateral conduction, melt flowing back from the walls, and
+  the depth of the hole. It is a yardstick, not an exact solution.
+
+| absorbed intensity | model: T_s, v | with capillary: T_s, v |
+|---|---|---|
+| 10 GW/m² | 2955 °C, 0.99 m/s | 3467 °C, 0.79 m/s |
+| 20 GW/m² | 3351 °C, 1.73 m/s | 3547 °C, 1.59 m/s |
+| 40 GW/m² | 3821 °C, 2.92 m/s | 3867 °C, 2.85 m/s |
+
+![drilling check](img/keyhole_drill.png)
+
+**Drilling speed** (m/s; T_s: the extrapolated surface temperature, median over 0.5–2 a; the
+cell run applies the cell temperature, in brackets):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a | T_s | model with capillary |
+|---|---|---|---|---|---|
+| 20 GW/m², 5 µm | 1.23 | 0.88 | 0.43 | 3557 °C | 1.59 m/s, 3547 °C |
+| 20 GW/m², 3.33 µm | 1.28 | 0.92 | 0.44 | 3579 °C | |
+| 20 GW/m², 2.5 µm | 1.27 | 0.98 | 0.56 | 3501 °C | |
+| 20 GW/m², 2.5 µm, cell temperature | 1.22 | 0.83 | 0.51 | 3631 °C (cell 3589 °C) | |
+| 20 GW/m², 3.33 µm, half the surface tension | 1.60 | 1.29 | 0.66 | 3335 °C | 1.65 m/s, 3458 °C |
+| 40 GW/m², 2.5 µm | 2.84 | 2.93 | 2.26 | 3879 °C | 2.85 m/s, 3867 °C |
+| 10 GW/m², 2.5 µm | 0.29 | 0.13 (reaches 0.8 a) | – | 3619 °C | 0.79 m/s, 3467 °C |
+
+**What drives the melt out** (median recoil and capillary pressure at the bottom, bar):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a |
+|---|---|---|---|
+| 20 GW/m², 3.33 µm | 2.51 − 0.91 = +1.60 | 2.44 − 1.28 = +1.16 | 1.36 − 1.55 = −0.19 |
+| 20 GW/m², 3.33 µm, half σ | 1.87 − 0.37 = +1.50 | 1.27 − 0.59 = +0.68 | 0.60 − 0.77 = −0.17 |
+| 20 GW/m², 2.5 µm | 2.39 − 0.98 = +1.41 | 2.70 − 1.35 = +1.35 | 0.91 − 1.48 = −0.57 |
+| 40 GW/m², 2.5 µm | 9.07 − 0.24 = +8.82 | 8.56 − 0.35 = +8.20 | 3.74 − 1.23 = +2.51 |
+| 10 GW/m², 2.5 µm | 1.83 − 1.07 = +0.76 | 1.97 − 1.37 = +0.60 | – |
+
+* *Conservation.* Mass error at most 1e-12. The booked energy residual is 0.3–1 % of the
+  absorbed energy. At most 8 cells hit the speed limit in any one step; recoil was clipped only
+  at 40 GW/m² (at most 8 interface cells in a step).
+* *Reproducible.* The runs repeated with the capillary logging (3.33 µm full and half σ, 40 GW/m²
+  and 20 GW/m² at 2.5 µm) gave the same depths and speeds.
+
+**Reading.**
+* *Where the model's assumptions hold, the solver drills as the model says.*
+  * At 40 GW/m² the recoil at the bottom is about 9 bar, against 0.2–0.4 bar of capillary
+    pressure while the hole is shallow. The heat stays near the bottom: the thermal layer α/v is
+    about 4 µm against a = 30 µm (Péclet number v a/α ≈ 8).
+  * There the solver drills at 2.84–2.93 m/s at 3879 °C, against the model's 2.85–2.92 m/s at
+    3821–3867 °C.
+  * So the solver reproduces the drilling mechanism the model describes: the recoil pushes the
+    melt out.
+* *Nearer the capillary limit the solver drills slower, and the hole stalls as it deepens.*
+  * At 20 GW/m², while the hole is shallower than a/2, the recoil is 2.4–2.5 bar against
+    0.9–1.0 bar. The solver drills at 1.23–1.28 m/s, 0.8 of the model with capillary.
+  * As the hole deepens, the bottom cools (the recoil drops to 0.9–1.4 bar at 1–2 a) and narrows
+    (the capillary pressure rises to 1.5–1.6 bar).
+  * The two balance at about 1.2 a; the median net drive below that is −0.2 to −0.6 bar. From
+    there the hole grows only in spurts and partly refills in between: 0.43–0.56 m/s.
+  * At 10 GW/m² the hole hardly deepens: 0.29 m/s, then 0.13 m/s, and 24 µm (0.8 a) after
+    120 µs.
+    * The bottom is hot (3619 °C, 150 K above the model with capillary) and its recoil exceeds
+      the capillary pressure by 0.6–0.8 bar. The melt moves at about 4 m/s, yet little of it
+      leaves.
+    * At these speeds the thermal layer (α/v = 35–80 µm) is wider than the beam, so most of the
+      heat goes sideways. The model, which is one-dimensional, does not apply here.
+* *Capillarity sets the pace near the limit.*
+  * With half the surface tension the shallow hole drills at 1.60 m/s; the model with half the
+    capillary pressure gives 1.65 m/s.
+  * The deep band rises to 0.66 m/s. The bottom then runs cooler, so the net drive comes out
+    about the same (+1.5 / +0.7 / −0.2 bar).
+  * The hole still stalls below about a. Weaker capillarity lets it get there sooner; it does
+    not remove the stall.
+* *Grid.*
+  * While the hole is shallow, the speed is the same on the three grids: 1.23 / 1.28 / 1.27 m/s.
+  * The deep band is not settled: 0.43 / 0.44 / 0.56 m/s, from a noisy hole that keeps
+    refilling.
+* *Surface temperature.* With the cell temperature the hole drills 4–15 % slower than with the
+  extrapolated one (20 GW/m²), in line with step 2c.
+* *What the check cannot judge.*
+  * The model has no depth, no melt flowing back from the walls and no lateral conduction. So
+    the slow-down below the limit and the stall cannot be judged against it.
+  * Why the bottom cools as the hole deepens (heat into the walls, or cooler melt draining back
+    from them) was not tested.
+
+**What it means for the validation.**
+* A rough estimate puts the validation front walls near the capillary limit, where the solver
+  drills slower than the model, not at 40 GW/m², where it matches.
+  * The X-ray front walls of T2–T6 lean 61–81° from the horizontal and take an incident
+    intensity of 21–29 GW/m² (the Gaussian's peak, projected on the fitted wall).
+  * The first hit absorbs 0.30–0.42 of it (the solver's Fresnel law at those angles), so about
+    8–9 GW/m² before reflections. That is close to the 10 GW/m² run, where the stationary hole
+    barely deepens.
+* A scanning front wall is not a stationary hole: the scan brings cold metal at v, so less heat
+  goes sideways. The stationary speeds do not transfer directly.
+* No wall in this check is compared with a measured drilling speed. So the check cannot say the
+  solver drills too slowly near the limit, and it does not explain why the deficit grows with
+  the scan speed.
+* What it does is narrow the question to the balance at a hot, curved wall between:
+  * the recoil (the 0.54 p_sat law sets how fast the drive grows with temperature);
+  * the surface temperature the wall reaches;
+  * the capillary pressure;
+  * the heat that leaves sideways.
+
+**Next, if wanted:**
+* GPU: `bash tools/lbm/run_closed_keyhole_gpu.sh drill` (20 GW/m² at 1.67, 1.25 and 0.83 µm),
+  to settle the deep band.
+* A sensitivity run on the worst validation case, T2, with half the surface tension or a
+  stronger recoil, to see whether the validation depth responds as the drilling does. This is
+  a diagnostic, not a fix.
+* Stationary-beam X-ray drilling of Ti-6Al-4V (depth against time) with a known absorbed power,
+  if such data can be found: the only absolute test of the slow-down near the limit.
 
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
