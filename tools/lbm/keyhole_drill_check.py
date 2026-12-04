@@ -364,7 +364,7 @@ def figure(out_dir, png=None):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    INK, MUTED, GRID, ORANGE = "#0b0b0b", "#52514e", "#e4e3df", "#eb6834"
+    MUTED, GRID, ORANGE = "#52514e", "#e4e3df", "#eb6834"
     BLUES = {5.0: "#9ec5f0", 3.33: "#5a9be3", 2.5: "#1f5fae", 1.67: "#0d3570", 1.25: "#061c3d", 0.83: "#000000"}
     e_of_T = e_table()
     runs = []
