@@ -1156,6 +1156,10 @@ means for both runs.
 `--jets F` adds the push of the vapour thrown off one wall on the wall it reaches (`VapourJets`;
 F = 1 the upper bound, off by default); `keyhole_jets_reach.py` estimates, from a run's saved
 sections, how much of the recoil would reach another wall. See keyhole.md, step 2g.
+`--props mohr2020` swaps in the liquid ρ, c_p, k, σ(T) and viscosity measured on the ISS by Mohr et
+al. 2020 (default `gan2021`, the v1.0 set). The sourced property dataset behind it, with the
+alloy vapour pressure over Ti, Al and V and the list of what is still missing, is
+[benchmarks/literature/ti64/](../benchmarks/literature/ti64/README.md).
 
 **Results so far** (details in [keyhole.md](keyhole.md)):
 

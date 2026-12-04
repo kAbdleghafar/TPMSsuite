@@ -1,0 +1,241 @@
+{
+  "material": "Ti-6Al-4V",
+  "version": "1.0",
+  "units": "SI throughout: K, Pa, kg/m^3, J/(kg K), W/(m K), N/m, Pa s, Ohm m, J/mol",
+  "status_legend": {
+    "verified": "read by us in the primary source's full text; numbers copied unchanged",
+    "baseline": "the keyhole solver's current value (Gan et al. 2021 set, as transcribed in ti64_material.py)",
+    "secondary": "read by us, but quoted by a later paper rather than taken from the original",
+    "derived": "computed here from verified values; the formula is given in 'model'",
+    "unverified": "reported by a source we could not read, or a reading we could not confirm; do not use without checking"
+  },
+  "composition": {
+    "wt_percent": {"Ti": 90.0, "Al": 6.0, "V": 4.0},
+    "mole_fraction": {"Ti": 0.862, "Al": 0.102, "V": 0.036},
+    "molar_mass_kg_mol": {"Ti": 0.047867, "Al": 0.026982, "V": 0.050942, "alloy": 0.04586},
+    "notes": "Mole fractions as stated by Mohr et al. 2020 (Ti-10.2Al-3.6V at%). The alloy molar mass is derived from the nominal wt% and the element molar masses (standard atomic weights); the solver uses 0.048 kg/mol (Gan et al.)."
+  },
+  "sources": {
+    "mohr2020": {
+      "citation": "Mohr M., Wunderlich R., Novakovic R., Ricci E., Fecht H.-J. Precise Measurements of Thermophysical Properties of Liquid Ti-6Al-4V (Ti64) Alloy On Board the International Space Station. Adv. Eng. Mater. 22 (2020) 2000169.",
+      "doi": "10.1002/adem.202000169",
+      "access": "full text read (open access, CC BY)",
+      "method": "electromagnetic levitation on the ISS (ISS-EML), Ar 3.5e4 Pa; stable and up to 200 K undercooled liquid"
+    },
+    "mondal2022": {
+      "citation": "Mondal B., Mukherjee T., Finch N.W., Saha A., Gao M.Z., Palmer T.A., DebRoy T. Vapor Pressure versus Temperature Relations of Common Elements. Materials 16 (2023) 50.",
+      "doi": "10.3390/ma16010050",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9821539/",
+      "access": "full text read (open access, CC BY 4.0)",
+      "method": "fits of literature vapour pressures (1e-8 to 10 atm) extended above the boiling point with Clausius-Clapeyron; pure elements only"
+    },
+    "wikipedia_vp": {
+      "citation": "Vapor pressures of the elements (data page), Wikipedia, rows 'CR2' (equation log10(P/Pa) = A - B/T) and element infoboxes (boiling point, heat of vaporisation).",
+      "url": "https://en.wikipedia.org/wiki/Vapor_pressures_of_the_elements_(data_page)",
+      "access": "read (tertiary source)",
+      "notes": "The CR2 key likely refers to the CRC Handbook / Alcock et al. 1984; we have not checked that original (unverified)."
+    },
+    "gan2021": {
+      "citation": "Gan Z., Kafka O.L., Parab N., Zhao C., Fang L., Heinonen O., Sun T., Liu W.K. Universal scaling laws of keyhole stability and porosity in 3D printing of metals. Nat. Commun. 12 (2021) 2379, Supplementary Table 1.",
+      "doi": "10.1038/s41467-021-22704-0",
+      "access": "the solver's property set (benchmarks/literature/ti64_material.py; liquid values also in data/gan2021_keyhole_xray.json)"
+    },
+    "mills2002_via_mohr": {
+      "citation": "Mills K.C. Recommended Values of Thermophysical Properties for Selected Commercial Alloys (2002), as quoted by Mohr et al. 2020 (their ref. 53).",
+      "access": "secondary: quoted values only; the handbook itself was not read"
+    },
+    "kaschnitz2002": {
+      "citation": "Kaschnitz E., Reiter P., McClure J.L. Thermophysical Properties of Solid and Liquid 90Ti-6Al-4V in the Temperature Range 1400 to 2300 K Measured by Millisecond and Microsecond Pulse-Heating Techniques. Int. J. Thermophys. 23 (2002), no. 1.",
+      "url": "https://www.nist.gov/publications/thermophysical-properties-solid-and-liquid-90ti-6al-4v-temperature-range-1400-2300k",
+      "access": "abstract only (heat capacity and electrical resistivity, liquid to about 300 K above melting); no numbers extracted; DOI not checked"
+    },
+    "boivineau2006": {
+      "citation": "Boivineau M., Cagran C., Doytier D., Eyraud V., Nadal M.-H., Wilthan B., Pottlacher G. Thermophysical Properties of Solid and Liquid Ti-6Al-4V (TA6V) Alloy. Int. J. Thermophys. 27 (2006) 507-529.",
+      "doi": "10.1007/PL00021868",
+      "access": "not read (paywalled; abstract pages unavailable). Pulse heating well into the liquid: the most important missing source for k, cp and rho above 2300 K"
+    },
+    "derimow2021": {
+      "citation": "Derimow N., Schwalbach E., Benzing J., Killgore J., Artusio-Glimpse A., Hrabe N., Simonds B. In situ absorption synchrotron measurements, predictive modeling, microstructural analysis, and scanning probe measurements of laser melted Ti-6Al-4V single tracks for additive manufacturing applications. J. Alloys Compd. (2021) 163494.",
+      "doi": "10.1016/j.jallcom.2021.163494",
+      "access": "abstract only (integrating-sphere absorptance during X-ray imaging, varied power and speed); the PDF (> 10 MB) could not be fetched, no numbers extracted"
+    },
+    "htmp2016_review": {
+      "citation": "High Temp. Mater. Processes (2016), review; title and authors not checked.",
+      "doi": "10.1515/htmp-2015-0220",
+      "access": "not read; Al activity coefficients attributed to it by a search summary only"
+    }
+  },
+  "properties": {
+    "T_solidus": [
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 1877.0, "units": "K"}
+    ],
+    "T_liquidus": [
+      {"source": "mohr2020", "status": "verified", "model": "constant", "value": 1933.0, "units": "K"},
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 1933.0, "units": "K"}
+    ],
+    "latent_heat_fusion": [
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 2.86e5, "units": "J/kg"}
+    ],
+    "density_solid": [
+      {"source": "mohr2020", "status": "verified", "model": "linear", "a": 4163.0, "b": -0.145, "T_ref": 1933.0,
+       "units": "kg/m^3", "T_range_K": [1650, 1900], "uncertainty": "a +/- 3, b +/- 0.001 (95% fit CI); ~0.2% measurement",
+       "notes": "Eq. 20: (4.163 - 0.145e-3 (T - T_liq)) g/cm^3"},
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 4420.0, "units": "kg/m^3",
+       "notes": "used below the liquidus; the solver only uses it to scale the solid c_p"}
+    ],
+    "density_liquid": [
+      {"source": "mohr2020", "status": "verified", "model": "linear", "a": 4087.0, "b": -0.204, "T_ref": 1933.0,
+       "units": "kg/m^3", "T_range_K": [1733, 2000], "uncertainty": "a +/- 1, b +/- 0.007 (95% fit CI); ~0.2% measurement",
+       "notes": "Eq. 21: (4.087 - 0.204e-3 (T - T_liq)) g/cm^3. Range: stable liquid and ~200 K undercooled (upper bound approximate). Mohr et al. note the Mills handbook liquid density is 28-32% lower."},
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 3920.0, "units": "kg/m^3"}
+    ],
+    "cp_solid": [
+      {"source": "gan2021", "status": "baseline", "model": "poly1", "c0": 452.72, "c1": 0.1734, "units": "J/(kg K)",
+       "T_range_K": [300, 1933]}
+    ],
+    "cp_liquid": [
+      {"source": "mohr2020", "status": "verified", "model": "constant", "value": 930.0, "units": "J/(kg K)",
+       "T_range_K": [1733, 1933], "uncertainty": "+/- 20 (about 2.4%)",
+       "notes": "0.93 J/(g K) = 43.34 +/- 1.00 J/(mol K), modulation calorimetry in the undercooled liquid"},
+      {"source": "mills2002_via_mohr", "status": "secondary", "model": "constant", "value": 830.0, "units": "J/(kg K)"},
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 830.0, "units": "J/(kg K)"}
+    ],
+    "k_solid": [
+      {"source": "gan2021", "status": "baseline", "model": "poly1", "c0": 1.3097, "c1": 0.0136, "units": "W/(m K)",
+       "T_range_K": [300, 1933]}
+    ],
+    "k_liquid": [
+      {"source": "mohr2020", "status": "verified", "model": "constant", "value": 29.8, "units": "W/(m K)",
+       "T_range_K": [1933, 1933], "notes": "Wiedemann-Franz from the measured resistivity at T_liq (L = 2.45e-8 W Ohm/K^2); see k_liquid_wf() for the T dependence"},
+      {"source": "mills2002_via_mohr", "status": "secondary", "model": "constant", "value": 33.3, "units": "W/(m K)",
+       "T_range_K": [1919, 1919], "notes": "from thermal diffusivity measurements"},
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 33.4, "units": "W/(m K)",
+       "notes": "held constant to 6000 K in the solver"}
+    ],
+    "resistivity_liquid": [
+      {"source": "mohr2020", "status": "verified", "model": "poly1", "c0": 180.8e-8, "c1": -1.12e-10, "units": "Ohm m",
+       "T_range_K": [1750, 2000], "uncertainty": "c0 +/- 2.2e-8, c1 +/- 0.12e-10 (95%)",
+       "notes": "Eq. 18: (180.8 - 1.12e-2 T) uOhm cm; 158 +/- 2 uOhm cm at T_liq"}
+    ],
+    "resistivity_solid": [
+      {"source": "mohr2020", "status": "verified", "model": "poly1", "c0": 152.7e-8, "c1": 4.76e-11, "units": "Ohm m",
+       "T_range_K": [1650, 1900], "uncertainty": "c0 +/- 0.4e-8, c1 +/- 0.23e-11 (95%)",
+       "notes": "Eq. 19: (152.7 + 4.76e-3 T) uOhm cm; 162 +/- 1 uOhm cm at T_liq; depends on microstructure"}
+    ],
+    "surface_tension": [
+      {"source": "mohr2020", "status": "verified", "model": "linear", "a": 1.493, "b": -1.9e-4, "T_ref": 1933.0,
+       "units": "N/m", "T_range_K": [1700, 1950], "uncertainty": "a +/- 0.008, b +/- 0.5e-4",
+       "notes": "Eq. 23. Other Ti64 data at 1973 K quoted there: 1.353 (ground EML), 1.497 (parabolic flight); Butler model 1.479"},
+      {"source": "gan2021", "status": "baseline", "model": "linear", "a": 1.65, "b": -2.6e-4, "T_ref": 1933.0, "units": "N/m",
+       "notes": "the solver's sigma; dsigma/dT drives Marangoni, and with --sigma-T also the capillary pressure (reference T_liquidus)"}
+    ],
+    "viscosity": [
+      {"source": "mohr2020", "status": "verified", "model": "constant", "value": 4.0e-3, "units": "Pa s",
+       "T_range_K": [1933, 1933],
+       "notes": "'about 4 mPa s' at T_liq from an Arrhenius fit; measured 5-8 mPa s at 1700-1850 K (undercooled). Fit parameters not given in the text."},
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 2.66e-3, "units": "Pa s"}
+    ],
+    "emissivity": [
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 0.3, "units": "-"}
+    ],
+    "absorptivity_flat_1070nm": [
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 0.26, "units": "-",
+       "notes": "minimal (flat-melt) absorptivity eta_m; the ray tracer's A0"}
+    ],
+    "T_boil": [
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 3560.0, "units": "K", "notes": "pure Ti used for the alloy"}
+    ],
+    "L_vap": [
+      {"source": "gan2021", "status": "baseline", "model": "constant", "value": 9.255e6, "units": "J/kg"},
+      {"source": "wikipedia_vp", "status": "derived", "model": "constant", "value": 8.879e6, "units": "J/kg",
+       "notes": "Ti 425 kJ/mol / 0.047867 kg/mol"}
+    ],
+    "vapour_pressure_alloy": [
+      {"source": "gan2021", "status": "baseline", "model": "clausius_clapeyron", "T_boil": 3560.0, "L": 9.255e6, "M": 0.048,
+       "p0": 101325.0, "units": "Pa", "notes": "pure-Ti Clausius-Clapeyron, as in the solver's recoil and evaporation"}
+    ]
+  },
+  "elements": {
+    "Ti": {
+      "T_boil": [
+        {"source": "wikipedia_vp", "status": "verified", "value": 3560.0, "units": "K"},
+        {"source": "mondal2022", "status": "verified", "value": 3533.0, "units": "K", "notes": "Table 1"}
+      ],
+      "H_vap": [
+        {"source": "wikipedia_vp", "status": "verified", "value": 425e3, "units": "J/mol"},
+        {"source": "mondal2022", "status": "verified", "value": 427e3, "units": "J/mol"}
+      ],
+      "vapour_pressure": [
+        {"source": "mondal2022", "status": "verified", "model": "mondal_atm", "A": 26910.0, "B": 28.53, "C": -6.305, "D": 0.413,
+         "T_range_K": [1600, 4190], "units": "Pa", "notes": "log10(p/atm) = -A/T + B + C log10 T + 1e-3 D T (Table 2, RMSE 0.080); gives 1.00 atm at 3533 K"},
+        {"source": "wikipedia_vp", "status": "verified", "model": "log10_AB_Pa", "A": 11.364, "B": 22747.0,
+         "T_range_K": [1941, 2400], "units": "Pa", "notes": "CR2, liquid; m.p. to 2400 K"}
+      ],
+      "surface_tension_pure": [
+        {"source": "mohr2020", "status": "verified", "model": "linear", "a": 1.560, "b": -0.165e-3, "T_ref": 1941.0, "units": "N/m",
+         "notes": "Table 1 (their ref. 58); minus sign of dgamma/dT lost in text extraction, negative by convention"}
+      ]
+    },
+    "Al": {
+      "T_boil": [
+        {"source": "wikipedia_vp", "status": "verified", "value": 2743.0, "units": "K"},
+        {"source": "mondal2022", "status": "verified", "value": 2743.0, "units": "K"}
+      ],
+      "H_vap": [
+        {"source": "wikipedia_vp", "status": "verified", "value": 284e3, "units": "J/mol"},
+        {"source": "mondal2022", "status": "verified", "value": 284e3, "units": "J/mol"}
+      ],
+      "vapour_pressure": [
+        {"source": "mondal2022", "status": "verified", "model": "mondal_atm", "A": 12210.0, "B": -27.06, "C": 10.09, "D": -1.16,
+         "T_range_K": [1200, 3370], "units": "Pa", "notes": "Table 2, RMSE 0.062; gives 1.00 atm at 2743 K. Used beyond 3370 K only as an extrapolation"},
+        {"source": "wikipedia_vp", "status": "verified", "model": "log10_AB_Pa", "A": 10.917, "B": 16211.0,
+         "T_range_K": [934, 1800], "units": "Pa", "notes": "CR2, liquid; m.p. to 1800 K"}
+      ],
+      "surface_tension_pure": [
+        {"source": "mohr2020", "status": "verified", "model": "linear", "a": 0.866, "b": -0.146e-3, "T_ref": 934.0, "units": "N/m",
+         "notes": "Table 1 (their ref. 57); sign as for Ti"}
+      ]
+    },
+    "V": {
+      "T_boil": [
+        {"source": "wikipedia_vp", "status": "verified", "value": 3680.0, "units": "K"},
+        {"source": "mondal2022", "status": "verified", "value": 3680.0, "units": "K"}
+      ],
+      "H_vap": [
+        {"source": "wikipedia_vp", "status": "verified", "value": 444e3, "units": "J/mol"},
+        {"source": "mondal2022", "status": "verified", "value": 444e3, "units": "J/mol"}
+      ],
+      "vapour_pressure": [
+        {"source": "mondal2022", "status": "verified", "model": "mondal_atm", "A": 37240.0, "B": 73.27, "C": -18.97, "D": 1.221,
+         "T_range_K": [1800, 4375], "units": "Pa", "notes": "Table 2, RMSE 0.160; gives 1.00 atm at 3680 K"},
+        {"source": "wikipedia_vp", "status": "verified", "model": "log10_AB_Pa", "A": 11.935, "B": 25011.0,
+         "T_range_K": [2183, 2500], "units": "Pa", "notes": "CR2, liquid; m.p. to 2500 K"}
+      ],
+      "surface_tension_pure": [
+        {"source": "mohr2020", "status": "verified", "model": "linear", "a": 1.935, "b": -0.270e-3, "T_ref": 2183.0, "units": "N/m",
+         "notes": "Table 1 (their ref. 59); sign as for Ti"}
+      ]
+    }
+  },
+  "activity": {
+    "Al_in_Ti64_reported": [
+      {"source": "htmp2016_review", "status": "unverified", "value": 0.028, "notes": "attributed to Semiatin et al.; not read"},
+      {"source": "htmp2016_review", "status": "unverified", "value": 0.063, "notes": "not read"},
+      {"source": "htmp2016_review", "status": "unverified", "value": 0.1179, "T_K": 2073.0, "notes": "the review's own calculation for Ti64 at 1800 degC; not read"}
+    ],
+    "redlich_kister_liquid": {
+      "source": "mohr2020",
+      "status": "unverified",
+      "notes": "Mohr et al. Table 1 (Al-Ti from their ref. 54). The leading minus of the Al-Ti and Al-V L0 constants and the signs of the Al-V L1 and Ti-V terms were lost in text extraction; with the Al-Ti reading below (L0 = -118048 + 41.972 T) the binary gives gamma_Al = 0.16 at 2073 K (reported for Ti64: 0.028-0.118, unverified), 0.61 at 3000 K and 0.94 at 3500 K (an extrapolation of the assessment). Check the PDF before relying on it. G_ex = x_A x_B sum_v L_v (x_A - x_B)^v, A = Al, B = Ti.",
+      "Al-Ti": {"L0": [-118048.0, 41.972], "L1": [-23613.0, 19.704], "L2": [34757.0, -13.844], "units": "J/mol, L = c0 + c1 T"}
+    }
+  },
+  "gaps": [
+    "Optical constants n, k of liquid Ti-6Al-4V (or Ti) at 1070 nm and their temperature dependence: no source read. The solver uses A0 = 0.26 and k/n = 1.",
+    "Liquid k, cp and density above ~2000-2300 K (the keyhole wall runs at 3000-4000 K): only extrapolations. Boivineau 2006 and Kaschnitz 2002 (pulse heating) are the sources to read.",
+    "Viscosity versus temperature: only 5-8 mPa s at 1700-1850 K and ~4 mPa s at T_liq; no Arrhenius parameters given.",
+    "Total hemispherical emissivity of the liquid: Mohr et al. 2020 show it in a figure only.",
+    "Al activity in liquid Ti-6Al-4V at keyhole temperatures: reported values unverified; the Redlich-Kister estimate is an extrapolation of a binary assessment with an uncertain sign reading.",
+    "In-situ absorptance versus keyhole depth (Derimow et al. 2021, Cunningham et al. 2019): numbers not extracted."
+  ]
+}

@@ -14,10 +14,16 @@ The lattice works with one density, the liquid's (the flow is in the liquid). Th
 larger volumetric heat capacity is kept by scaling its c_p with rho_solid / rho_liquid, so
 the heat equation sees the measured rho c_p everywhere.
 
+Other property sets come from the sourced dataset in ti64/ (properties.json, README.md):
+``property_set("mohr2020")`` swaps in the liquid properties measured on the ISS by Mohr et al. 2020.
+
 Validation data: the X-ray keyhole depths of Cunningham et al., Science 363 (2019) 849
 (bare Ti-6Al-4V plates, argon, 1070 nm, 1/e^2 radius 47.5 or 70 um), as compiled in Gan et
 al.'s Supplementary Data 1 (data/gan2021_keyhole_xray.json).
 """
+import os
+import sys
+
 import numpy as np
 
 from tpmsfem.fem.materials import Material, ThermalProperties
@@ -31,22 +37,36 @@ GAN2021 = dict(
     emissivity=0.3, eta_min=0.26,
 )
 
+SETS = ("gan2021", "mohr2020")
 
-def thermal_properties():
-    d = GAN2021
+
+def property_set(name="gan2021"):
+    """GAN2021 itself, or a set built by the sourced dataset (ti64/__init__.py)."""
+    if name == "gan2021":
+        return dict(GAN2021, cp_liquid=830.0, k_liquid=33.4)
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import ti64
+    return ti64.property_set(name)
+
+
+def thermal_properties(d=None):
+    d = d or property_set()
     TK = np.r_[np.arange(300.0, 1933.0, 50.0), 1932.9, 1933.0, 6000.0]
-    cp = np.where(TK < d["T_liquidus_K"], 0.1734 * TK + 452.72, 830.0)
-    k = np.where(TK < d["T_liquidus_K"], 0.0136 * TK + 1.3097, 33.4)
+    cp = np.where(TK < d["T_liquidus_K"], 0.1734 * TK + 452.72, d.get("cp_liquid", 830.0))
+    k = np.where(TK < d["T_liquidus_K"], 0.0136 * TK + 1.3097, d.get("k_liquid", 33.4))
     rho = np.where(TK < d["T_liquidus_K"], d["rho_solid"], d["rho_liquid"])
     cp_eff = cp * rho / d["rho_liquid"]                 # keep rho c_p with one lattice density
     return ThermalProperties.from_si(TK - K0, k, cp_eff, d["rho_liquid"], d["latent_J_kg"],
                                      d["T_solidus_K"] - K0, d["T_liquidus_K"] - K0)
 
 
-def material():
-    return Material("Ti-6Al-4V", 110_000.0, 0.34, thermal=thermal_properties(), density=GAN2021["rho_liquid"] * 1e-12)
+def material(d=None):
+    d = d or property_set()
+    return Material("Ti-6Al-4V", 110_000.0, 0.34, thermal=thermal_properties(d), density=d["rho_liquid"] * 1e-12)
 
 
-def evaporation():
-    d = GAN2021
+def evaporation(d=None):
+    d = d or GAN2021
     return Evaporation(T_boil=d["T_boil_K"] - K0, L_v=d["L_v_J_kg"], M=d["M_kg_mol"])

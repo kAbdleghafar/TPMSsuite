@@ -1175,6 +1175,47 @@ reaches it.
   2.5 µm, about 3 h) would measure the 3-D effect; on the evidence above it is not a priority
   for T2.
 
+### v1.1 diagnosis, step 2h: a sourced Ti-6Al-4V property set
+
+Every v1.0 run uses Gan et al.'s property set. We gathered what has been measured into
+[benchmarks/literature/ti64/](../benchmarks/literature/ti64/README.md). In that dataset, every
+value has its source, temperature range and status (verified, baseline, secondary, derived or
+unverified), and a loader evaluates the properties as functions of T.
+
+**Liquid at the liquidus.** Mohr et al. 2020 measured the liquid in levitation on the ISS. Against
+the solver's values:
+
+| property | Mohr et al. 2020 | solver |
+|---|---|---|
+| ρ | 4087 kg/m³ | 3920 kg/m³ |
+| c_p | 930 J/(kg K) | 830 J/(kg K) |
+| k | 29.8 W/(m K) | 33.4 W/(m K) |
+| σ | 1.493 − 1.9e-4 (T − T_liq) N/m | 1.65 − 2.6e-4 (T − T_liq) N/m |
+| μ | ≈ 4 mPa s | 2.66 mPa s |
+
+These are differences of 10–50%. The larger ρ·c_p (+17%) would make the keyhole shallower, the
+lower k and σ deeper. `--props mohr2020` runs this set.
+
+**Vapour pressure: the larger lever.** The solver's recoil uses pure Ti (T_b = 3560 K).
+- **Raoult's law** over Ti, Al and V, with the element fits of Mondal et al. 2022, gives 2.9× the
+  solver's pressure at 3500 K. Al is 65% of the vapour.
+- **Equal recoil 230–280 K cooler.** The alloy reaches the recoil the solver needs at 3,400 °C
+  (or 3,600 °C) at 3,120 °C (or 3,370 °C).
+- **Activity coefficient.** With the Redlich–Kister activity of Al (an unverified reading,
+  extrapolated), the factor at 3500 K is 2.8.
+- **Fit for the solver.** An effective Clausius–Clapeyron fit over 3000–4000 K gives
+  T_b = 3259 K and L_v·M/R = 38,050 K (the solver uses 53,430 K).
+
+**Caveats.** The Al fit ends at 3370 K. The Al activity in liquid Ti-6Al-4V at these temperatures
+is not settled. No source for the 1070 nm optical constants of the liquid has been read.
+
+**What it means.** At the temperatures the walls reach, the alloy's vapour pushes about 3× harder
+than the solver assumes. That acts on the side the step 2g analysis points to: how hot the lower
+front wall must get. It is the first material-property candidate that could move T2.
+
+**Next.** An alloy vapour-pressure option for the recoil and evaporation (the effective fit
+above), then T2 and T4 at 2.5 µm with it and with `--props mohr2020`.
+
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
 ## Closed keyholes

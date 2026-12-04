@@ -3,7 +3,8 @@ laser (Fresnel, multiple reflections) and bubble pressures, against the operando
 depths of Cunningham et al., Science 363 (2019) 849 (as compiled by Gan et al. 2021,
 benchmarks/literature/data/gan2021_keyhole_xray.json).
 
-Physics: Gan et al.'s Ti-6Al-4V property set (benchmarks/literature/ti64_material.py); recoil
+Physics: Gan et al.'s Ti-6Al-4V property set (benchmarks/literature/ti64_material.py; ``--props
+mohr2020`` swaps in the liquid properties measured by Mohr et al. 2020, benchmarks/literature/ti64/); recoil
 0.54 p_sat, evaporation cooling, Marangoni (-2.6e-4 N/(m K)), radiation (0.3), gravity, heat
 carried with the lattice mass. Laser: 1/e^2 radius 47.5 um, rays every ``--ray-every`` steps,
 flat-melt absorptivity 0.26 (k = n). Bubbles: isothermal ideal gas, ambient pressure at
@@ -136,10 +137,10 @@ def build(args):
         bed_fill, bed_label = voxelise(bed, dx, n, labels=True)
         bed_label[:, :, :npl + 1] = -1           # the plate is dense metal
         metal = np.maximum(metal, bed_fill)
-    d = TM.GAN2021
+    d = TM.property_set(args.props)
     dt = args.dt or dx / 250.0
-    md = FreeSurfaceMeltPool(TM.material(), dx, metal, dt=dt, viscosity=d["viscosity_Pa_s"], sigma=d["sigma_N_m"],
-                             mushy_C=1e9, T0=25.0, T_max=9000.0, dsigma_dT=d["dsigma_dT"], evaporation=TM.evaporation(),
+    md = FreeSurfaceMeltPool(TM.material(d), dx, metal, dt=dt, viscosity=d["viscosity_Pa_s"], sigma=d["sigma_N_m"],
+                             mushy_C=1e9, T0=25.0, T_max=9000.0, dsigma_dT=d["dsigma_dT"], evaporation=TM.evaporation(d),
                              recoil_factor=0.54, emissivity=d["emissivity"], energy_transport="lbm",
                              dtype=np.dtype(args.dtype).type)
     md.rays = RayTracer(A0=d["eta_min"], k_over_n=args.k_over_n)
@@ -252,6 +253,9 @@ def main():
                     help="vapour jets (tpmsfem.process.keyhole.VapourJets): each hot wall cell's recoil force "
                          "times FACTOR pushes the wall its vapour reaches; 1: a straight jet that stagnates "
                          "there (the upper bound); 0: off (default). Files *_jet<FACTOR>*")
+    ap.add_argument("--props", default="gan2021", choices=TM.SETS,
+                    help="Ti-6Al-4V property set: gan2021 (v1.0) or mohr2020 (Gan's set with the liquid rho, c_p, "
+                         "k, sigma and viscosity measured by Mohr et al. 2020; benchmarks/literature/ti64/)")
     ap.add_argument("--jet-every", type=int, default=10, help="steps between vapour-jet updates")
     ap.add_argument("--checkpoint", type=float, default=20.0, help="minutes between checkpoints")
     ap.add_argument("--redo", action="store_true", help="rerun a case that has already finished")
@@ -288,6 +292,9 @@ def main():
     if args.jets > 0.0:
         tag += f"_jet{args.jets:g}"
         info.update(jets=args.jets, jet_every=args.jet_every)
+    if args.props != "gan2021":
+        tag += f"_{args.props}"
+        info["props"] = args.props
     if args.label:
         tag += f"_{args.label}"
     if args.perturb:
