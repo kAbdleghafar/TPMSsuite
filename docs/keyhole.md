@@ -744,6 +744,28 @@ cell run applies the cell temperature, in brackets):
 * *Reproducible.* The runs repeated with the capillary logging (3.33 µm full and half σ, 40 GW/m²
   and 20 GW/m² at 2.5 µm) gave the same depths and speeds.
 
+**Finer grids (GPU) and float32** (20 GW/m²; `run_closed_keyhole_gpu.sh drill` on an A100,
+float64, results in `keyhole_runs/drill_gpu/`; float32 on the CPU):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a | net drive at 1–2 a | T_s |
+|---|---|---|---|---|---|
+| 2.5 µm, GPU | 1.27 | 0.98 | 0.54 | −0.64 bar | 3480 °C |
+| 1.67 µm, GPU | 1.51 | 1.20 | 0.54 | −0.03 bar | 3512 °C |
+| 1.25 µm, GPU | 1.72 | 1.24 | 0.50 | +0.05 bar | 3533 °C |
+| 0.833 µm, GPU (stopped at 60 µs, 54 µm deep) | 1.42 | 0.88 | 0.57 | −0.51 bar | 3480 °C |
+| 3.33 µm, float32 (CPU) | 1.31 | 0.94 | 0.49 | −0.07 bar | 3572 °C |
+| 3.33 µm, float64 (CPU, above) | 1.28 | 0.92 | 0.44 | −0.19 bar | 3579 °C |
+
+* The GPU reproduces the CPU at 2.5 µm (1.27 / 0.98 / 0.54 against 1.27 / 0.98 / 0.56 m/s).
+* *The stall does not depend on the grid.* At 1–2 a the hole drills at 0.50–0.57 m/s from 5 µm
+  down to 0.833 µm, and the net drive there stays near zero. The 0.833 µm run collapses and
+  refills at the same depth as the 2.5 µm one (from about 45 µm to 35 µm).
+* *The shallow hole is not settled.* At 0.25–0.5 a the speed rises from 1.27 m/s (2.5 µm) to 1.51
+  (1.67 µm) and 1.72 (1.25 µm), above the model's 1.59. Then it falls to 1.42 at 0.833 µm.
+  This band spans only 5–7 µs, so it is noisy.
+* *float32 is not the cause.* float32 drills like float64 (1.31 / 0.94 / 0.49 against
+  1.28 / 0.92 / 0.44 m/s), within the scatter between grids. Its mass error is 1e-9.
+
 **Reading.**
 * *Where the model's assumptions hold, the solver drills as the model says.*
   * At 40 GW/m² the recoil at the bottom is about 9 bar, against 0.2–0.4 bar of capillary
@@ -775,9 +797,10 @@ cell run applies the cell temperature, in brackets):
   * The hole still stalls below about a. Weaker capillarity lets it get there sooner; it does
     not remove the stall.
 * *Grid.*
-  * While the hole is shallow, the speed is the same on the three grids: 1.23 / 1.28 / 1.27 m/s.
-  * The deep band is not settled: 0.43 / 0.44 / 0.56 m/s, from a noisy hole that keeps
-    refilling.
+  * The stall is a property of the solver, not of its grid: from 5 µm down to 0.833 µm the
+    deep band stays at 0.43–0.57 m/s.
+  * The shallow band agrees on the CPU grids (1.23 / 1.28 / 1.27 m/s at 5 / 3.33 / 2.5 µm).
+    It rises on the finer GPU grids (1.5–1.7 m/s at 1.67 and 1.25 µm), which is not settled.
 * *Surface temperature.* With the cell temperature the hole drills 4–15 % slower than with the
   extrapolated one (20 GW/m²), in line with step 2c.
 * *What the check cannot judge.*
@@ -805,12 +828,19 @@ cell run applies the cell temperature, in brackets):
   * the capillary pressure;
   * the heat that leaves sideways.
 
-**Next, if wanted:**
-* GPU: `bash tools/lbm/run_closed_keyhole_gpu.sh drill` (20 GW/m² at 1.67, 1.25 and 0.83 µm),
-  to settle the deep band.
-* A sensitivity run on the worst validation case, T2, with half the surface tension or a
-  stronger recoil, to see whether the validation depth responds as the drilling does. This is
-  a diagnostic, not a fix.
+**Next.**
+* *A physical correction (proposed, not yet implemented).* The capillary pressure uses a
+  constant σ = 1.65 N/m, the value near the melting point. The Marangoni term already uses
+  dσ/dT = −2.6e-4 N/(m K), so σ at a 3300–3600 °C keyhole wall is 1.15–1.22 N/m: the solver
+  holds the keyhole shut with 25–30 % too much capillary pressure. Near the limit, where the
+  validation front walls sit, drilling follows the recoil less that pressure.
+  * Plan: σ(T) in the capillary term, at the surface temperature the recoil uses.
+  * Then this drilling check, then T2 and T4 at 2.5 µm against the step 2c runs.
+  * It is not fitted to the X-ray depths, so step 3 would still test it on held-out tracks.
+* T2 at 1.67 µm (`WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid`): a scanning front wall
+  is closer to the shallow hole, whose speed rose on the finer GPU grids.
+* Vapour flow: the solver applies the vapour as a pressure only. The shear of the vapour jet,
+  which carries melt up and out along the walls, is not modelled.
 * Stationary-beam X-ray drilling of Ti-6Al-4V (depth against time) with a known absorbed power,
   if such data can be found: the only absolute test of the slow-down near the limit.
 
