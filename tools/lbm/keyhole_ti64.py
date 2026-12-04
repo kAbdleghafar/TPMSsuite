@@ -30,9 +30,12 @@ Martin et al.'s turn cases: M100, M200, M300 (W) at 1.0 m/s with a 50 um beam (r
 Ti-6Al-4V; they saw pores at all powers with constant power, none with power modulation.
 
 Every ``--every`` steps a line of diagnostics is appended to the JSON (keyhole depth, front-wall
-tangent, opening, absorbed fraction, bounces, bubbles, peak temperature and speed, limiter and
-recoil-cap counts), and a centreline section (fill, temperature) to the NPZ. A checkpoint is
-written every ``--checkpoint`` minutes; rerunning the same command resumes from it.
+tangent, opening, absorbed fraction, bounces, where the absorbed power lands (``power_*``:
+shares by depth quarter ahead of and behind the deepest point and on the rim, and ``T_abs_*``:
+the temperature there; tpmsfem.process.keyhole.power_landing), bubbles, peak temperature and
+speed, limiter and recoil-cap counts), and a centreline section (fill, temperature) to the NPZ.
+A checkpoint is written every ``--checkpoint`` minutes; rerunning the same command resumes from
+it.
 
     python tools/lbm/keyhole_ti64.py T3 --dx 2.5e-6          # GPU (CuPy): set TPMSFEM_BACKEND=cupy
     python tools/lbm/keyhole_ti64.py T3 --dx 5e-6 --track 150e-6   # small CPU check
@@ -56,7 +59,7 @@ from tpmsfem.backend import asnumpy  # noqa: E402
 from tpmsfem.process import Laser, ScanVector  # noqa: E402
 from tpmsfem.process.freesurface import FreeSurfaceMeltPool  # noqa: E402
 from tpmsfem.process import defects as DF  # noqa: E402
-from tpmsfem.process.keyhole import BubbleModel, RayTracer, keyhole_metrics, melt_diagnostics  # noqa: E402
+from tpmsfem.process.keyhole import BubbleModel, RayTracer, keyhole_metrics, melt_diagnostics, power_landing  # noqa: E402
 from tpmsfem.process.scanpath import ramp_down, turn_point  # noqa: E402
 from runfiles import read_json, resume, savez, write_json  # noqa: E402
 from snapshots import Snapshots  # noqa: E402
@@ -326,14 +329,28 @@ def main():
             savez(npz, t=np.array([s[0] for s in sections]),
                                 fill=np.stack([s[1] for s in sections]), T=np.stack([s[2] for s in sections]), **ret)
 
+    # keep the last ray trace's absorbed power density for the landing diagnostics (a closure,
+    # not an array on md: the active window copies md's full-size arrays)
+    ray_q = {}
+    trace = md._ray_source
+
+    def ray_source(x_l, y_l, power, radius):
+        ray_q["q"] = trace(x_l, y_l, power, radius)
+        return ray_q["q"]
+    md._ray_source = ray_source
     last = {}
 
     def cb(m, t, x_l, y_l):
         row = dict(t=t, x_l=x_l, laser_on=x_l is not None)
         if x_l is not None:
-            last.update(x=x_l, y=y_l)
+            moved = x_l - last["x"] if last else 0.0
+            direction = float(np.sign(moved)) if moved else last.get("dir", 1.0)
+            last.update(x=x_l, y=y_l, dir=direction)
             row.update(keyhole_metrics(m, x_l, y_l, info["r0"], info["z_surface"]))
             row.update({f"ray_{k}": v for k, v in m.ray_stats.items()})
+            if "q" in ray_q:                     # where the absorbed power lands
+                row.update(power_landing(m, ray_q["q"], x_l, info["z_surface"], row["depth"], row["x_bottom"],
+                                         direction))
         elif last:                                   # laser off: follow the closing keyhole where the beam stopped
             row.update(keyhole_metrics(m, last["x"], last["y"], info["r0"], info["z_surface"]))
             row["x_last"] = last["x"]
@@ -358,7 +375,10 @@ def main():
         snaps(m, t)
         if len(log) % 10 == 0:
             d = row.get("depth", float("nan"))
+            front = sum(row.get(f"power_front_q{i}", float("nan")) for i in range(1, 5))
+            low = row.get("power_front_q3", float("nan")) + row.get("power_front_q4", float("nan"))
             print(f"t {t * 1e6:7.1f} us  depth {d * 1e6:6.1f} um  absorbed {row.get('ray_absorbed', float('nan')):.2f}  "
+                  f"lands: front {front:.2f} (lower half {low:.2f}) rim {row.get('power_rim', float('nan')):.2f}  "
                   f"bubbles {len(row.get('bubbles', []))} (pores {sum(b['pore'] for b in row.get('bubbles', []))})  "
                   f"T_max {row['T_max']:6.0f} C  u_max {row['u_max']:5.1f} m/s  "
                   f"drops {row['drops']} (u {row['u_max_drops']:4.1f} m/s)  "

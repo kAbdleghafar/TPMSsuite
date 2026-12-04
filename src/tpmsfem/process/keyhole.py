@@ -24,7 +24,9 @@
   seen (``T_wall_hist``); ``pore`` marks a frozen bubble whose walls were molten at some time:
   a pore made by the melt, not a void sealed between cold powder particles.
 * **Diagnostics** (:func:`keyhole_metrics`): depression depth below the original surface,
-  front-wall angle and opening on the beam axis, and the bubbles (pores) with their sizes.
+  front-wall angle and opening on the beam axis, and the bubbles (pores) with their sizes;
+  (:func:`power_landing`) where the absorbed power lands: shares by depth quarter ahead of and
+  behind the deepest point, on the rim, and the temperature where it lands.
 
 Not modelled: the vapour plume itself (only its recoil pressure on the wall), plasma
 absorption, beam divergence (rays are vertical; the Rayleigh length of LPBF beams is mm, far
@@ -551,6 +553,76 @@ def keyhole_metrics(md, x_l, y_l, radius, z_surface, window=3.0):
         out["n_bubbles"] = int(vols.size)
         out["bubble_volume"] = float(vols.sum())
         out["bubble_d_eq"] = [float((6.0 * v / np.pi) ** (1.0 / 3.0)) for v in vols]
+    return out
+
+
+LANDING_QUARTERS = (0.0, 0.25, 0.5, 0.75)
+
+
+def power_landing(md, q, x_l, z_surface, depth, x_bottom, direction=1.0, temperature=True):
+    """Where the absorbed power lands on a keyhole scanning along x: shares of the absorbed
+    power density ``q`` [W/m^3] on the grid of ``md`` (e.g. the ray tracer's last trace) by
+    depth below the original surface ``z_surface`` [m] and by side of the keyhole's deepest point.
+
+    The keyhole is the one :func:`keyhole_metrics` measures with the beam at ``x_l`` [m]: depth
+    ``depth`` [m], deepest point at ``x_l + x_bottom``; the beam moves towards +x
+    (``direction`` = 1) or -x (-1). Ahead of the deepest point is the front (its side walls
+    included), behind it the rear.
+
+    * ``P_abs_W``: the absorbed power [W].
+    * ``power_rim``: share absorbed above the original surface (rim, humps, spatter).
+    * ``power_front_q1`` ... ``q4`` and ``power_rear_q1`` ... ``q4``: share absorbed in the
+      quarters of the depth below the surface (q1: the top 25 %), ahead of and behind the deepest
+      point. q4 also takes what lands below the deepest point. With the rim they add up to 1.
+    * ``power_depth_mean`` [m]: the absorbed-power-weighted mean depth below the original
+      surface (power above it counts negative).
+    * ``T_abs_front_lower``, ``T_abs_front_upper``, ``T_abs_rear`` [degC]: the
+      absorbed-power-weighted mean surface temperature (``md.surface_T``: the cell or the
+      extrapolated one) where the power lands: the lower and upper half of the front and the
+      rear, below the surface. Only with ``temperature``.
+
+    With a keyhole shallower than two cells the depth shares and temperatures are NaN."""
+    xp = get_xp()
+    dx = md.dx
+    nx, ny, nz = md.shape
+    nan = float("nan")
+    out = dict(P_abs_W=0.0, power_rim=nan, power_depth_mean=nan)
+    for side in ("front", "rear"):
+        out.update({f"power_{side}_q{i + 1}": nan for i in range(4)})
+    if temperature:
+        out.update(T_abs_front_lower=nan, T_abs_front_upper=nan, T_abs_rear=nan)
+    P = xp.asarray(q) * dx ** 3                                   # W per cell
+    Pxz = asnumpy(P.sum(axis=1)).astype(float)
+    tot = float(Pxz.sum())
+    out["P_abs_W"] = tot
+    if not tot > 0:
+        return out
+    x = (np.arange(nx) + 0.5) * dx
+    zeta = z_surface - (np.arange(nz) + 0.5) * dx                 # depth below the surface [m]
+    out["power_rim"] = float(Pxz[:, zeta < 0].sum() / tot)
+    out["power_depth_mean"] = float((Pxz.sum(axis=0) * zeta).sum() / tot)
+    if not depth >= 2 * dx:
+        return out
+    f = zeta / depth
+    ahead = (x - (x_l + x_bottom)) * np.sign(direction or 1.0) >= 0
+    edges = LANDING_QUARTERS + (np.inf,)
+    for i in range(4):
+        band = (f >= edges[i]) & (f < edges[i + 1])
+        out[f"power_front_q{i + 1}"] = float(Pxz[np.ix_(ahead, band)].sum() / tot)
+        out[f"power_rear_q{i + 1}"] = float(Pxz[np.ix_(~ahead, band)].sum() / tot)
+    if temperature:
+        if getattr(md, "surface_T", "cell") == "extrapolated":
+            n, _ = md.lbm.normal_curvature(1)
+            T = md._surface_temperature(n)
+        else:
+            T = md.T
+        PT = asnumpy((P * T).sum(axis=1)).astype(float)
+        for key, rows, cols in (("T_abs_front_lower", ahead, f >= 0.5),
+                                ("T_abs_front_upper", ahead, (f >= 0) & (f < 0.5)),
+                                ("T_abs_rear", ~ahead, f >= 0)):
+            p = Pxz[np.ix_(rows, cols)].sum()
+            if p > 1e-6 * tot:
+                out[key] = float(PT[np.ix_(rows, cols)].sum() / p)
     return out
 
 

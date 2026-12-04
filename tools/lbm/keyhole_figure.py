@@ -3,7 +3,9 @@ and draws the figure (docs/img/keyhole_ti64.png) and a summary (keyhole_summary.
 
 Per run, the quasi-steady window is the second half of the track (the beam between 50 and 100 %
 of the track length): mean, minimum and maximum keyhole depth (Gan et al.'s error bars are the
-same max/min over the middle of their tracks), mean absorbed fraction, mean front-wall tangent.
+same max/min over the middle of their tracks), mean absorbed fraction, mean front-wall tangent,
+and, for runs that log it, where the absorbed power lands (``landing``: mean shares and
+temperatures; tpmsfem.process.keyhole.power_landing).
 
     python tools/lbm/keyhole_figure.py [folder]
     python tools/lbm/keyhole_figure.py check <folder>     # one run: sections, depth, absorption
@@ -36,6 +38,7 @@ def summarise(path):
     dep = np.array([r["depth"] for r in log])
     ab = np.array([r.get("ray_absorbed", np.nan) for r in log])
     ft = np.array([r.get("front_tan", np.nan) for r in log])
+    landing = landing_means(log, w)
     last = d["log"][-1]
     pores = last.get("bubbles", [])
     frozen = [b for b in pores if b.get("pore", b.get("frozen"))]       # frozen in after being molten
@@ -51,7 +54,7 @@ def summarise(path):
                 measured_eta=d["measured_eta"], gan_depth_um=1e6 * float(DF.keyhole_depth(Ke, d["r0"])),
                 depth_um=1e6 * float(dep[w].mean()), depth_min_um=1e6 * float(dep[w].min()),
                 depth_max_um=1e6 * float(dep[w].max()), absorbed=float(np.nanmean(ab[w])),
-                front_tan=float(np.nanmean(ft[w])), aspect=float(dep[w].mean() / d["r0"]),
+                front_tan=float(np.nanmean(ft[w])), aspect=float(dep[w].mean() / d["r0"]), landing=landing,
                 pores=len(pores), pore_d_um=[(6.0 * p["volume_um3"] / np.pi) ** (1 / 3) for p in pores],
                 frozen=len(frozen), frozen_d_um=[(6.0 * p["volume_um3"] / np.pi) ** (1 / 3) for p in frozen],
                 track_mm=track_mm, formed_per_mm=last.get("bubbles_formed", 0) / track_mm if track_mm else float("nan"),
@@ -63,10 +66,36 @@ def summarise(path):
                 t=[r["t"] for r in log], depth_series=[r["depth"] for r in log])
 
 
+LANDING = (["power_rim"] + [f"power_{s}_q{i}" for s in ("front", "rear") for i in range(1, 5)]
+           + ["power_depth_mean", "T_abs_front_lower", "T_abs_front_upper", "T_abs_rear"])
+
+
+def landing_means(log, w):
+    """Means over the rows ``w`` of where the absorbed power lands (runs logged before
+    power_landing existed: None): the logged shares and temperatures, the front in total, the
+    lower half of the front (q3 + q4) and the mean landing depth in um."""
+    rows = [r for r, keep in zip(log, w) if keep and "power_rim" in r]
+    if not rows:
+        return None
+    out = {}
+    for k in LANDING:
+        v = np.array([r.get(k) for r in rows], dtype=float)
+        v = v[np.isfinite(v)]
+        out[k] = float(v.mean()) if v.size else None
+    q = {k: out[k] if out[k] is not None else float("nan") for k in LANDING}
+    out["power_front"] = sum(q[f"power_front_q{i}"] for i in range(1, 5))
+    out["power_front_lower"] = q["power_front_q3"] + q["power_front_q4"]
+    out["power_rear"] = sum(q[f"power_rear_q{i}"] for i in range(1, 5))
+    out["power_depth_mean_um"] = 1e6 * q["power_depth_mean"]
+    out["rows"] = len(rows)
+    return out
+
+
 def compare(paths, out=None):
     """Pairs of runs (baseline, variant), e.g. a v1.1 diagnosis run against the validation run
     of the same case: second-half depth against the X-ray depth, absorbed fraction, front-wall
-    tangent. Prints a table and writes ``out`` (JSON). No figure and no verdict: the pass rule
+    tangent and, when both runs log it, where the absorbed power lands. Prints a table and
+    writes ``out`` (JSON). No figure and no verdict: the pass rule
     belongs to the validation batch."""
     rows = []
     for a, b in zip(paths[0::2], paths[1::2]):
@@ -80,13 +109,20 @@ def compare(paths, out=None):
         for k, r in (("base", ra), ("variant", rb)):
             row.update({f"{k}_depth_um": r["depth_um"],
                         f"{k}_error_pct": None if meas is None else 100.0 * (r["depth_um"] / meas - 1.0),
-                        f"{k}_absorbed": r["absorbed"], f"{k}_front_tan": r["front_tan"]})
+                        f"{k}_absorbed": r["absorbed"], f"{k}_front_tan": r["front_tan"],
+                        f"{k}_landing": r["landing"]})
         rows.append(row)
         err = (lambda k: "" if meas is None else f" ({row[k]:+.0f} %)")
         print(f"{row['case']:>12s}  X-ray {meas or float('nan'):5.0f} um   base {row['base_depth_um']:5.0f} um"
               f"{err('base_error_pct')}  variant {row['variant_depth_um']:5.0f} um{err('variant_error_pct')}"
               f"{'' if rb['finished'] else ' (unfinished)'}   absorbed {row['base_absorbed']:.2f} -> "
               f"{row['variant_absorbed']:.2f}   front tan {row['base_front_tan']:.2f} -> {row['variant_front_tan']:.2f}")
+        la, lb = ra["landing"], rb["landing"]
+        if la and lb:
+            f = (lambda k, fmt: f"{la[k]:{fmt}} -> {lb[k]:{fmt}}" if la[k] is not None and lb[k] is not None else "-")
+            print(f"{'':>12s}  lands: front {f('power_front', '.2f')} (lower half {f('power_front_lower', '.2f')}), "
+                  f"rim {f('power_rim', '.2f')}, mean depth {f('power_depth_mean_um', '.0f')} um, "
+                  f"T there (front lower) {f('T_abs_front_lower', '.0f')} C")
     if out:
         with open(out, "w") as fh:
             json.dump(rows, fh, indent=1)

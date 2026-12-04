@@ -1088,10 +1088,19 @@ At 10 GW/m², 1–2 a: the rays with the same absorbed power put 22 % on the bot
   (10 GW/m²) for the ray-traced beam.
 
 **Next.**
-* *Log where the absorbed power lands in the validation runs* (`keyhole_ti64.py`): the front
-  wall by depth against the rest of the keyhole and the rim. The step 2e GPU runs (`sigmaT`,
-  then `grid`) would then measure it.
-* The GPU runs of step 2e and the grid check, as listed there.
+* *Log where the absorbed power lands in the validation runs*: done.
+  [`power_landing`](../src/tpmsfem/process/keyhole.py) books the ray tracer's last deposit to
+  the rim (above the original surface) and to the quarters of the keyhole depth, ahead of and
+  behind its deepest point. It also gives the power-weighted mean landing depth and the
+  power-weighted surface temperature where the power lands (lower front half, upper front half,
+  rear). `keyhole_ti64.py` logs it every microsecond (`power_*` and `T_abs_*`; laser on only).
+  `keyhole_figure.py compare` averages it over the track's second half. It changes no physics;
+  runs logged before it have no landing fields.
+* The GPU runs of step 2e and the grid check, as listed there: `grid` first (T2 at 1.67 µm
+  without σ(T)), then `sigmaT`. Both now log the landing. The 2.5 µm T2 run the grid check
+  compares with was logged before that, so `LANDING_BASE=1` reruns it first with the landing
+  logged (`*_landing*` files, about 1 h more), for a like-for-like landing comparison across the
+  two grids.
 * *An absolute drilling test* (step 2e's candidates). Depth and absorptance measured together
   under a stationary beam would also judge the optics.
 

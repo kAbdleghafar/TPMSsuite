@@ -289,6 +289,57 @@ def test_melt_pool_with_rays_and_bubbles(surface_T, h_order):
     assert abs(res.energy_balance + res.energy_residual) < 1e-9
 
 
+def test_power_landing_shares_and_temperatures():
+    """power_landing books each cell's power to the rim or to its depth quarter ahead of or
+    behind the deepest point, adds up to the total, swaps front and rear with the scan direction,
+    weights the temperature by the power, and gives NaN shares for a keyhole under two cells."""
+    import tpmsfem as tf
+    from tpmsfem.fem.materials import ThermalProperties
+    from tpmsfem.process.freesurface import FreeSurfaceMeltPool
+    from tpmsfem.process.keyhole import power_landing
+
+    th = ThermalProperties.from_si([0.0, 20000.0], [30.0, 30.0], [800.0, 800.0], 4000.0, 2.9e5, 1600.0, 1660.0)
+    mat = tf.Material("const", 110_000.0, 0.3, thermal=th)
+    h = 5e-6
+    metal = np.zeros((30, 20, 24), bool)
+    metal[1:-1, 1:-1, 1:15] = True
+    md = FreeSurfaceMeltPool(mat, h, metal, dt=5e-8, viscosity=3e-3, sigma=1.6, T0=25.0, T_max=8000.0)
+    zs, depth, x_l, x_b = 15 * h, 8 * h, 15 * h, 0.5 * h        # deepest point at x = 15.5 h
+    cells = {(20, 10, 13): (1.0, 2000.0),     # depth 1.5 h = 0.19 of the keyhole: front q1
+             (16, 10, 8): (2.0, 3000.0),      # 6.5 h = 0.81: front q4
+             (12, 10, 8): (3.0, 2500.0),      # rear q4
+             (10, 10, 16): (4.0, 1800.0),     # above the surface: rim
+             (5, 5, 3): (5.0, 1700.0)}        # below the deepest point: rear q4
+    q = np.zeros(md.shape)
+    for c, (p, T) in cells.items():
+        q[c] = p / h ** 3
+        md.T[c] = T
+    out = power_landing(md, q, x_l, zs, depth, x_b)
+    assert out["P_abs_W"] == pytest.approx(15.0)
+    shares = [out["power_rim"]] + [out[f"power_{s}_q{i}"] for s in ("front", "rear") for i in range(1, 5)]
+    assert sum(shares) == pytest.approx(1.0)
+    assert out["power_rim"] == pytest.approx(4 / 15)
+    assert out["power_front_q1"] == pytest.approx(1 / 15) and out["power_front_q4"] == pytest.approx(2 / 15)
+    assert out["power_rear_q4"] == pytest.approx(8 / 15)
+    assert out["power_front_q2"] == out["power_rear_q1"] == 0.0
+    zeta = {c: zs - (c[2] + 0.5) * h for c in cells}
+    assert out["power_depth_mean"] == pytest.approx(sum(cells[c][0] * zeta[c] for c in cells) / 15.0)
+    assert out["T_abs_front_upper"] == pytest.approx(2000.0)
+    assert out["T_abs_front_lower"] == pytest.approx(3000.0)
+    assert out["T_abs_rear"] == pytest.approx((3.0 * 2500.0 + 5.0 * 1700.0) / 8.0)
+    back = power_landing(md, q, x_l, zs, depth, x_b, direction=-1.0)   # scanning towards -x
+    assert back["power_front_q4"] == pytest.approx(8 / 15) and back["power_rear_q1"] == pytest.approx(1 / 15)
+    flat = power_landing(md, q, x_l, zs, 1.5 * h, x_b, temperature=False)
+    assert flat["power_rim"] == pytest.approx(4 / 15) and np.isnan(flat["power_front_q1"])
+    assert "T_abs_rear" not in flat
+    # the ray tracer on the flat plate: all of it lands in the top metal layer, below the surface
+    md.rays = RayTracer(A0=0.26)
+    qr = md._ray_source(15 * h, 10 * h, 300.0, 25e-6)
+    flat = power_landing(md, qr, 15 * h, zs, 0.0, 0.0)
+    assert flat["P_abs_W"] == pytest.approx(0.26 * 300.0, rel=1e-3)
+    assert flat["power_rim"] == 0.0 and 0.0 < flat["power_depth_mean"] < h
+
+
 def test_open_sides_and_breakthrough():
     from tpmsfem.process.keyhole import open_gas_reaches
     n = 16

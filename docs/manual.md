@@ -1148,6 +1148,11 @@ print(f"turn: {len(turn)} segments, {-2e3 * t0:.1f} ms, slowest {min(v.speed for
 turn | turn-ke`; Martin's M100–M300), `tools/lbm/keyhole_overhang.py` (slab over powder),
 `benchmarks/literature/keyhole_penetration.py` (break-through map of the gyroid), and the GPU
 batches `run_keyhole_gpu.sh`, `run_closed_keyhole_gpu.sh`. Analysis: `tools/lbm/keyhole_figure.py`.
+`keyhole_ti64.py` logs, every microsecond with the laser on, where the absorbed power lands
+(`power_landing` in `tpmsfem.process.keyhole`). The rim share and the shares by depth quarter
+ahead of and behind the keyhole's deepest point add up to 1. Also logged: the mean landing depth
+and the temperature where the power lands. `keyhole_figure.py compare` prints the second-half
+means for both runs.
 
 **Results so far** (details in [keyhole.md](keyhole.md)):
 

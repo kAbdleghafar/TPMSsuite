@@ -22,6 +22,7 @@
 #   bash tools/lbm/run_closed_keyhole_gpu.sh drill               # v1.1 drilling check, finer cells (< 1 h)
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh sigmaT     # v1.1 diagnosis 2e: T2, T4 with sigma(T) (~6-8 h)
 #   SIGMA_T=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid   # T2 at 1.67 um with sigma(T) (~5-6 h)
+#   LANDING_BASE=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid   # also T2 at 2.5 um again (~+1 h)
 #   DRILL_SIGMA_T=1 DRILL_DX="1.67e-6 1.25e-6" bash tools/lbm/run_closed_keyhole_gpu.sh drill   # 2e drilling, finer
 #
 # 3-D snapshots for ParaView movies: every SNAP us (default 10; about 2-3 GB per turn run, 0.2 GB
@@ -53,7 +54,9 @@
 #   grid     v1.1 grid check: T2 (GRID_CASES to change) at 1.67 um (GRID_DX), float32, in the
 #            validation box, surface temperature as SURFACE_T (default extrapolated), SIGMA_T=1 with
 #            the capillary sigma(T) (files *_sigT*); compared with the same case at 2.5 um in
-#            keyhole_runs/grid_comparison.json. About 25 M cells for T2
+#            keyhole_runs/grid_comparison.json. About 25 M cells for T2. LANDING_BASE=1 first
+#            reruns the case at 2.5 um (files *_landing*), logging where the absorbed power lands
+#            (runs before that logging have none), and compares it with the fine run too
 #   drill    v1.1 front-wall drilling check (keyhole_drill_check.py): a stationary top-hat beam,
 #            20 GW/m^2 absorbed (DRILL_I), drills a plate at 2.5, 1.67, 1.25 and 0.833 um (DRILL_DX),
 #            float64 unless DTYPE is given; results and drill_summary.json in keyhole_runs/drill_gpu/
@@ -172,10 +175,18 @@ for g in "${SETS[@]}"; do
       PAIRS=()
       for cw in ${GRID_CASES:-T2:150e-6}; do                  # case:half-width as in validate
         c=${cw%%:*}; hw=${cw#*:}
+        if [ "${LANDING_BASE:-0}" = 1 ]; then                 # the 2.5 um run again, with the landing logged
+          "$PY" tools/lbm/keyhole_ti64.py "$c" --dx 2.5e-6 --lead 300e-6 --gas 150e-6 --half-width "$hw" \
+            --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T "$ST" $SF $WFLAG --label landing \
+            || echo "grid: $c at 2.5 um (landing) failed (exit $?)"
+        fi
         "$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$GDX" --lead 300e-6 --gas 150e-6 --half-width "$hw" \
           --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T "$ST" $SF $WFLAG \
           || echo "grid: $c failed (exit $?)"
         PAIRS+=("tools/lbm/keyhole_runs/${c}_dx2.5um${vt}${sfx}.json" "tools/lbm/keyhole_runs/${c}_dx${um}um${vt}${sfx}.json")
+        if [ "${LANDING_BASE:-0}" = 1 ]; then
+          PAIRS+=("tools/lbm/keyhole_runs/${c}_dx2.5um${vt}_landing${sfx}.json" "tools/lbm/keyhole_runs/${c}_dx${um}um${vt}${sfx}.json")
+        fi
         "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/grid_comparison.json "${PAIRS[@]}" || true
       done
       ;;
