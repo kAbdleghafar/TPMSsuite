@@ -37,7 +37,7 @@ GAN2021 = dict(
     emissivity=0.3, eta_min=0.26,
 )
 
-SETS = ("gan2021", "mohr2020")
+SETS = ("gan2021", "mohr2020", "measured")
 
 
 def property_set(name="gan2021"):

@@ -181,6 +181,8 @@ def property_set(name="gan2021"):
     """A dict with the keys of ti64_material.GAN2021 (+ cp_liquid, k_liquid).
 
     * "gan2021": the solver's baseline, from this dataset;
+    * "measured": "mohr2020" with the flat-surface absorptivity (the ray tracer's A0) NIST measured
+      before the keyhole formed, 0.32 instead of 0.26;
     * "mohr2020": the baseline with the liquid properties Mohr et al. measured at the liquidus
       (rho 4087, c_p 930, k 29.8, sigma 1.493 - 1.9e-4 (T - T_liq), viscosity 4 mPa s); solid,
       phase-change, vapour and optical values stay Gan et al.'s (nothing measured to replace them).
@@ -206,6 +208,13 @@ def property_set(name="gan2021"):
                  sigma_N_m=float(st["a"] + st["b"] * (Tl - st["T_ref"])), dsigma_dT=float(st["b"]),
                  viscosity_Pa_s=float(value("viscosity", source="mohr2020")),
                  source="Gan et al. 2021 with the liquid properties of " + load()["sources"]["mohr2020"]["citation"])
+        return d
+    if name == "measured":
+        d = property_set("mohr2020")
+        a0 = next(e for e in load()["properties"]["absorptance_nist_mds2525"] if e["window_us"] == [0, 700])
+        d.update(eta_min=float(a0["value"]),
+                 source=d["source"] + "; flat-surface absorptivity 0.323 measured by NIST (mds2-2525) before the "
+                                      "keyhole formed")
         return d
     raise KeyError(name)
 

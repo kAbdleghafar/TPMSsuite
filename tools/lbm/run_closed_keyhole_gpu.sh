@@ -25,6 +25,8 @@
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh vapour     # v1.1 diagnosis 2h: T2, T4 with the alloy vapour (~3 h)
 #   PROPS=mohr2020 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh vapour   # ... and the measured liquid properties
 #   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh nist       # NIST/Zhang Z200: absorptance 0.495, depth 55 um, 2 runs (~3 h)
+#   WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh measured   # T2, T4, Z200 with the measured property set + alloy vapour (~5 h)
+#   WINDOW=1 KN=0.5 bash tools/lbm/run_closed_keyhole_gpu.sh measured   # the same with k/n = 0.5 (optics sensitivity)
 #   SIGMA_T=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid   # T2 at 1.67 um with sigma(T) (~5-6 h)
 #   LANDING_BASE=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid   # also T2 at 2.5 um again (~+1 h)
 #   DRILL_SIGMA_T=1 DRILL_DX="1.67e-6 1.25e-6" bash tools/lbm/run_closed_keyhole_gpu.sh drill   # 2e drilling, finer
@@ -81,6 +83,11 @@
 #   nist     absorptance and depth check, case Z200 (200 W, 0.7 m/s, r0 60 um): NIST mds2-2525's scan,
 #            measured absorptance 0.495 +/- 0.019 and X-ray keyhole depth 55 +/- 5 um (Zhang et al.
 #            2025); with the v1.0 vapour and with --vapour alloy, extrapolated surface temperature
+#   measured all the new material data together: --props measured (Mohr 2020 liquid rho, c_p, k,
+#            sigma(T), viscosity; NIST flat-surface absorptivity 0.32) and --vapour alloy, for
+#            MEASURED_CASES (default T2, T4, Z200), extrapolated surface temperature; KN sets the
+#            ray tracer's k/n (default 1); compared with the surfaceT runs (T2, T4) and the
+#            nist v1.0 run (Z200) in keyhole_runs/measured_comparison.json
 #   precision  timing breakdown (300 steps of M200, float64 and float32), then T3 abrupt and
 #            ramped in float32, compared with the float64 runs (compare_precision.py): PASS means
 #            the remaining runs can use DTYPE=float32 (float32 results go to *_f32* files)
@@ -222,6 +229,24 @@ for g in "${SETS[@]}"; do
         land="tools/lbm/keyhole_runs/${c}_dx${um}um_sTx_landing${sfx}.json"
         if [ -f "$land" ]; then PAIRS+=("$land" "$new"); fi
         "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/jets_comparison.json "${PAIRS[@]}" || true
+      done
+      ;;
+    measured)
+      VDX=${USER_DX:-2.5e-6}; VDT=${USER_DTYPE:-float32}; VSNAP=${USER_SNAP:-0}
+      sfx=""; [ "$VDT" = float32 ] && sfx="_f32"
+      um=$(python3 -c "print(f'{$VDX * 1e6:g}')")
+      KNV=${KN:-1}
+      kt=$(python3 -c "k=float($KNV); print('' if k == 1.0 else f'_kn{k:g}')")
+      PAIRS=()
+      for cw in ${MEASURED_CASES:-T2:150e-6 T4:200e-6 Z200:200e-6}; do
+        c=${cw%%:*}; hw=${cw#*:}
+        "$PY" tools/lbm/keyhole_ti64.py "$c" --dx "$VDX" --lead 300e-6 --gas 150e-6 --half-width "$hw" \
+          --checkpoint "$CKPT" --dtype "$VDT" --snapshots "$VSNAP" --surface-T extrapolated \
+          --props measured --vapour alloy --k-over-n "$KNV" $WFLAG \
+          || echo "measured: $c failed (exit $?)"
+        PAIRS+=("tools/lbm/keyhole_runs/${c}_dx${um}um_sTx${sfx}.json"
+                "tools/lbm/keyhole_runs/${c}_dx${um}um_sTx_vapAlloy_measured${kt}${sfx}.json")
+        "$PY" tools/lbm/keyhole_figure.py compare --out tools/lbm/keyhole_runs/measured_comparison.json "${PAIRS[@]}" || true
       done
       ;;
     nist)

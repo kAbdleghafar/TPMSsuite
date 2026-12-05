@@ -128,3 +128,31 @@ def test_zhang2025_absorptance_table():
     assert meas == [(200.0, 0.50), (254.0, 0.642)]          # Zhang et al. Table 2: 0.50, 0.64
     good = [r["absorptance"] for r in rows if "notes" not in r]
     assert len(good) == 24 and 0.4 < min(good) and max(good) <= 0.95
+
+
+def test_measured_property_set():
+    import ti64_material as TM
+    m, g = TM.property_set("measured"), TM.property_set("mohr2020")
+    assert m["eta_min"] == pytest.approx(0.323)
+    assert {k: v for k, v in m.items() if k not in ("eta_min", "source")} == \
+        {k: v for k, v in g.items() if k not in ("eta_min", "source")}
+
+
+def test_nist_xray_depths_and_segmentation():
+    rows = [r for r in ti64.load()["keyhole_xray"] if r["source"] == "nist_mds2525"]
+    assert {r["case"]: r["depth_um"] for r in rows} == {"scan": 63.5, "stationary spot": 116.0}
+    pytest.importorskip("scipy")
+    from ti64 import nist_mds2525_xray as X
+    # a synthetic frame on the spot figure's scale: tilted surface line, a bright V 80 um deep
+    fig = X.FIGURES["spot"]
+    g = np.full((400, 600), 128.0)
+    a, b = -0.1, 150.0
+    rr, cc = np.mgrid[0:400, 0:600]
+    g[np.abs(rr - (a * cc + b)) < 2] = 20.0
+    depth_px = 80.0 * fig["sy"]
+    d = rr - (a * cc + b)
+    g[(d > 3) & (d < depth_px) & (np.abs(cc - 300) < 40 * (1 - d / depth_px))] = 220.0
+    dep, x = X.keyhole_depth(g, a, b, fig)
+    assert dep == pytest.approx(80.0 * np.cos(np.arctan(a * fig["sx"] / fig["sy"])), abs=2.0)
+    assert x == pytest.approx((300 + fig["box"][2] - fig["x0"]) / fig["sx"], abs=3.0)
+    assert np.isnan(X.keyhole_depth(np.full((400, 600), 128.0), a, b, fig)[0])

@@ -1240,11 +1240,44 @@ absorptance their CFD needed to reproduce X-ray keyhole depths at r₀ 50 µm.
 Their values are model-dependent, but they point the same way as the measurements: our ray tracer
 absorbs too little, by 25–30% at these settings.
 
-The solver's flat-surface absorptivity is 0.26. The GPU group `nist` runs `Z200`, with the
-pure-Ti vapour and with the alloy vapour, and checks the absorbed fraction (0.495) and the depth (55 µm) together. If the
-model absorbs clearly less than 0.495, the optics (A0, k/n) are short too.
+**Keyhole depth from NIST's X-ray frames.** `benchmarks/literature/ti64/nist_mds2525_xray.py`
+segments the record's processed X-ray frames (50,000 frames/s) by simple thresholding of the
+bright keyhole against a fitted surface line:
 
-**Next.** The GPU groups `vapour` and `nist` (about 3 h each).
+| case | window | depth | absorptance |
+|---|---|---|---|
+| scan, 0.7 m/s, ~194 W | 0.49–1.95 ms, steady | 63.5 ± 2.9 µm | 0.495 |
+| stationary spot, 102 W | 1.5–2.0 ms | 116 ± 25 µm (oscillating) | 0.652 |
+
+Two checks support the scale and the timing:
+- **Scan:** the keyhole tip moves at 0.711 m/s through the frames; the nominal speed is 0.7 m/s.
+- **Stationary spot:** the keyhole opens at 0.85 ms, where the absorptance jumps (0.86 ms).
+
+Zhang et al. give 55 ± 5 µm for the scan; the 8 µm difference is not resolved. The Z200 target is
+therefore a depth of 55–64 µm at an absorptance of 0.495.
+
+**The measured set.** `--props measured` is `mohr2020` with A0 = 0.323, the flat-surface value NIST
+measured, in place of Gan's 0.26. `--A0` and `--k-over-n` set the optics directly.
+
+First CPU check: T2, 5 µm, an 80 µm track, float32. These depths are at 70 µs, before steady state
+(the measured depth is 79.5 µm):
+
+| run | depth | absorbed | T at the lower front wall |
+|---|---|---|---|
+| v1.0 (gan2021, Ti vapour) | 25.8 µm | 0.30 | 3185 °C |
+| alloy vapour | 32.4 µm | 0.35 | 3132 °C |
+| measured set + alloy vapour | 48.4 µm | 0.46 | 3001 °C |
+
+- **Depth:** the measured set with the alloy vapour drills 1.9× as fast as v1.0, and the keyhole is
+  still deepening at 70 µs.
+- **Absorption:** the higher A0 raises the absorbed fraction more than in proportion (0.35 → 0.46
+  for 0.26 → 0.32), because multiple reflections compound it. The value nears what Zhang et al.'s
+  model needed at this setting (0.49).
+
+The Z200 runs (v1.0, and measured set + alloy vapour) are running on the CPU.
+
+**Next.** The GPU groups `measured`, `vapour` and `nist`:
+`WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh measured vapour nist`.
 
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 

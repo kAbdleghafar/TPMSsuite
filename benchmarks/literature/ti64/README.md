@@ -7,6 +7,9 @@ This folder holds the sourced Ti-6Al-4V property data used by the keyhole solver
 | `properties.json` | The data: every value with its units, temperature range, uncertainty, source and status. |
 | `__init__.py` | The loader (`import ti64` with `benchmarks/literature` on `sys.path`). It evaluates each property as a function of T, gives the vapour pressure over the alloy, and builds solver property sets. |
 | `figure.py` | Writes `ti64_vs_solver.png` and `comparison.md`. |
+| `nist_mds2525.py` | Absorptance window means from NIST's two calibrated CSVs. |
+| `nist_mds2525_xray.py` | Keyhole depth versus time, segmented from NIST's processed X-ray frames. |
+| `zhang2025_gpr.py` | Reads the training rows out of Zhang et al.'s `GPRTi.mat`. |
 | `tests/test_ti64_dataset.py` | Tests: equations against the values printed in the papers, boiling points, the alloy sums, and the solver sets. |
 
 ## Rules
@@ -72,6 +75,8 @@ The solver uses pure-Ti Clausius–Clapeyron (T_b = 3560 K). Ti-6Al-4V is 10.2 a
 
 `tools/lbm/keyhole_ti64.py --props mohr2020` runs Gan's set with the Mohr 2020 liquid values for ρ, c_p, k, σ(T) and μ. The run tag gains `_mohr2020`. The default, `gan2021`, is unchanged.
 
+`--props measured` is `mohr2020` with the ray tracer's flat-surface absorptivity A0 = 0.323, the value NIST measured before the keyhole formed (Gan's is 0.26). The run tag gains `_measured`. `--A0 X` overrides A0 for any set (tag `_A0<X>`); `--k-over-n K` sets the ratio of the refractive index's imaginary to real part that the ray tracer derives n and k from (tag `_kn<K>`; default 1).
+
 `--vapour alloy` sets the recoil and evaporation from the alloy's vapour (`AlloyEvaporation` in `tpmsfem.process`).
 - **Model:** each element's Clausius–Clapeyron curve, using Mondal's boiling points and enthalpies of vaporisation, times its mole fraction. `--gamma-al G` sets the Al activity coefficient (default 1, ideal).
 - **Agreement:** the solver's curves are within 10% of Mondal's fitted curves over 2500–3800 K. The alloy boils at 3261 K.
@@ -111,17 +116,45 @@ At similar settings, our solver absorbs 25–30% less than their model needed to
 
 The Paulson et al. 2020 powder-bed X-ray set (MDF, [doi:10.18126/yjyd-kayg](https://doi.org/10.18126/yjyd-kayg)) has only raw frames: 15 runs, 9.9 GB, no depth table.
 
-The solver's flat-surface absorptivity A0 is 0.26; NIST measured 0.32 before the keyhole formed. The GPU group `nist` runs the scan case (`Z200`) with the solver, with the pure-Ti vapour and with the alloy vapour. Its absorbed fraction can then be compared with 0.495, and its depth with 55 µm.
+### Keyhole depth from the NIST X-ray frames
+
+The record's processed archives hold the X-ray video of both cases, 50,000 frames/s (20 µs apart), as MATLAB figures with axes in µm. `nist_mds2525_xray.py` measures the keyhole in each frame:
+- **Scale:** from the tick labels.
+- **Surface:** a straight line fitted to the plate surface in a temporal median image. For the scan, the median runs over laser-on frames, where the moving keyhole drops out. For the spot, it runs over frames after solidification.
+- **Keyhole:** the bright vapour region open to that line.
+- **Depth:** its deepest point, measured perpendicular to the line.
+
+This is simple thresholding: it sees the bright core of the keyhole, so a faint tip can be missed.
+
+| case | window | depth | absorptance, same window |
+|---|---|---|---|
+| scan 0.7 m/s, ~194 W | 0.13–0.49 ms, start-up | 102 ± 20 µm | 0.71 (0.1–0.3 ms) |
+| scan | 0.49–1.95 ms, steady | **63.5 ± 2.9 µm** (58–71) | 0.495 |
+| stationary, 102 W | 0.92–1.48 ms | 80 ± 24 µm | |
+| stationary | 1.5–2.0 ms | **116 ± 25 µm** (33–151; it oscillates) | 0.652 |
+
+Checks:
+- **Scan:** the keyhole tip moves through the frames at 0.711 m/s, against a nominal 0.7 m/s. The steady depth moves by less than 2 µm for thresholds of 25–40 grey levels.
+- **Stationary spot:**
+  - The keyhole opens at 0.85 ms, where the absorptance jumps (0.86 ms). This timing assumes the keyhole collapse between two frames marks the end of the 2.0 ms pulse.
+  - At a threshold of 40 the late depth is 95 ± 37 µm, because the narrow tip is fainter.
+- **Against Zhang et al.:** they give 55 ± 5 µm for the same scan video. We have not resolved whether the 8 µm difference comes from the method or the reference surface.
+
+The entries are in `keyhole_xray` (source `nist_mds2525`, status `derived`).
+
+### Runs with the measured set
+
+The GPU group `nist` runs the scan case (`Z200`) with the pure-Ti vapour and with the alloy vapour. The group `measured` runs T2, T4 and Z200 with `--props measured --vapour alloy`. Compare Z200 with an absorptance of 0.495 and a depth of 55–64 µm.
 
 ## Gaps (what is missing)
 
-1. **Optical constants.** We have no source for n and k of liquid Ti or Ti-6Al-4V at 1070 nm. The solver uses A0 = 0.26 with k/n = 1. NIST measured 0.32 before the keyhole formed (see above).
+1. **Optical constants.** We have no source for n and k of liquid Ti or Ti-6Al-4V at 1070 nm. The solver uses A0 = 0.26 with k/n = 1. NIST measured 0.32 before the keyhole formed (see above); `--props measured` uses it.
 2. **Liquid k, c_p and ρ above ~2000–2300 K.** The keyhole wall runs at 3000–4000 K.
    - The Wiedemann–Franz line extrapolated from Mohr's resistivity reaches 61 W/(m K) at 3500 K. That is an extrapolation of a fit made over 1750–2000 K.
    - Boivineau et al. 2006 (pulse heating far into the liquid) is the source to read next.
 3. **Viscosity versus T.** We have only 5–8 mPa s at 1700–1850 K and ≈ 4 mPa s at the liquidus; the paper gives no Arrhenius parameters.
 4. **Emissivity of the liquid.** Mohr 2020 shows it in a figure only.
 5. **Al activity at keyhole temperatures.** See above.
-6. **Keyhole depth in the NIST absorptance runs.** We have the absorptance but no Ti keyhole depths. The X-ray image archives (40–210 MB) would give them. No numbers have been extracted from Derimow et al. 2021 or Cunningham et al. 2019.
+6. **Keyhole depth in the NIST absorptance runs.** These are now segmented from the X-ray frames (above), but only by simple thresholding. The scan disagrees with Zhang et al.'s 55 µm. No numbers have been extracted from Derimow et al. 2021 or Cunningham et al. 2019.
 
 To add a value, append an entry with `source`, `status`, `model` and units to `properties.json`, add the source to `sources`, rerun `figure.py`, then rerun the tests.

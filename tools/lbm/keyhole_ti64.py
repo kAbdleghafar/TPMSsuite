@@ -153,7 +153,7 @@ def build(args):
                              mushy_C=1e9, T0=25.0, T_max=9000.0, dsigma_dT=d["dsigma_dT"], evaporation=TM.evaporation(d, args.vapour, args.gamma_al),
                              recoil_factor=0.54, emissivity=d["emissivity"], energy_transport="lbm",
                              dtype=np.dtype(args.dtype).type)
-    md.rays = RayTracer(A0=d["eta_min"], k_over_n=args.k_over_n)
+    md.rays = RayTracer(A0=args.A0 or d["eta_min"], k_over_n=args.k_over_n)
     md.ray_every = args.ray_every
     if args.jets > 0.0:                          # the vapour of one wall pushing the walls it reaches
         md.jets = VapourJets(factor=args.jets)
@@ -264,8 +264,12 @@ def main():
                          "times FACTOR pushes the wall its vapour reaches; 1: a straight jet that stagnates "
                          "there (the upper bound); 0: off (default). Files *_jet<FACTOR>*")
     ap.add_argument("--props", default="gan2021", choices=TM.SETS,
-                    help="Ti-6Al-4V property set: gan2021 (v1.0) or mohr2020 (Gan's set with the liquid rho, c_p, "
-                         "k, sigma and viscosity measured by Mohr et al. 2020; benchmarks/literature/ti64/)")
+                    help="Ti-6Al-4V property set: gan2021 (v1.0); mohr2020 (Gan's set with the liquid rho, c_p, "
+                         "k, sigma and viscosity measured by Mohr et al. 2020); measured (mohr2020 with NIST's "
+                         "flat-surface absorptivity 0.32); benchmarks/literature/ti64/")
+    ap.add_argument("--A0", type=float, default=None,
+                    help="flat-surface absorptivity of the ray tracer (default: the property set's, 0.26 or "
+                         "0.32 for --props measured)")
     ap.add_argument("--vapour", default="ti", choices=["ti", "alloy"],
                     help="recoil and evaporation: ti (pure-Ti Clausius-Clapeyron, v1.0) or alloy (Ti, Al and V "
                          "by Raoult's law; ~3x the recoil at 3500 K; benchmarks/literature/ti64/)")
@@ -313,6 +317,12 @@ def main():
     if args.props != "gan2021":
         tag += f"_{args.props}"
         info["props"] = args.props
+    if args.A0:
+        tag += f"_A0{args.A0:g}"
+        info["A0"] = args.A0
+    if args.k_over_n != 1.0:
+        tag += f"_kn{args.k_over_n:g}"
+        info["k_over_n"] = args.k_over_n
     if args.label:
         tag += f"_{args.label}"
     if args.perturb:

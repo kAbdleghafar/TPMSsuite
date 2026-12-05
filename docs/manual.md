@@ -1163,6 +1163,9 @@ alloy vapour pressure over Ti, Al and V and the list of what is still missing, i
 `--vapour alloy` takes the recoil and evaporation from the alloy's vapour (Ti, Al and V by Raoult's
 law; `--gamma-al` sets the Al activity; `AlloyEvaporation` in `tpmsfem.process`). The GPU groups
 `vapour` (T2 and T4) and `nist` (NIST's measured absorptance case, 0.495 at 0.7 m/s) run it.
+`--props measured` is `mohr2020` with the flat-surface absorptivity A0 = 0.323 NIST measured
+before the keyhole formed; `--A0` and `--k-over-n` set the ray tracer's optics directly. The GPU
+group `measured` runs T2, T4 and Z200 with `--props measured --vapour alloy` (`KN=` sets k/n).
 
 **Results so far** (details in [keyhole.md](keyhole.md)):
 
