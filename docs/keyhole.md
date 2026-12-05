@@ -1338,6 +1338,33 @@ means over the second half of the laser-on time, ± the standard deviation of th
 **Next.** T1, T3, T5 and T6 at k/n 0.5, unchanged (the validation proper), then the k/n 1 runs of
 T2, T4 and Z200 (sensitivity).
 
+**A test of deep keyholes: NIST's stationary spot.** By speed the depth errors run from too deep
+at 0.6–0.7 m/s (Z200 +14%; T3 +15 to +23% in its log at 600–650 µs, not yet averaged) to too
+shallow at 0.9–1.1 m/s (T4 −11%, T2 −16%). One reading: at k/n 0.5 the ray tracer absorbs too
+much once the keyhole is deep and narrow (T3 logs 0.71–0.87). Z200, the calibration case, is
+shallow (64 µm). The only absorptance measured with a deep keyhole is NIST's stationary spot
+(102 W for 2.0 ms, r₀ 61.25 µm):
+- **Measured:** 0.652 ± 0.063 at 1.5–2.0 ms, with a 116 ± 25 µm keyhole in our segmentation of its
+  frames. Before the keyhole opens (0–0.7 ms) it is 0.323, the value `--props measured` takes as
+  A0, so that window is not a test.
+- **Case:** `keyhole_ti64.py NSPOT` (scenario `spot`, `--dwell`): the beam held still on a 500 µm
+  square plate 300 µm thick.
+- **Settings:** those of the scan runs, with nothing re-tuned (`--props measured --vapour alloy
+  --k-over-n 0.5 --surface-T extrapolated`, 2.5 µm, float32).
+- **GPU group:** `spot` (`KN=` as in `measured`, default 0.5).
+- **Comparison:** `tools/lbm/nist_spot_check.py` compares the run with the windows and writes
+  `nist_spot_check_kn0.5.json`.
+
+The verdicts were fixed before the run:
+- **Absorption:** the mean absorbed fraction at 1.5–2.0 ms within the measurement's ± 0.063.
+- **Depth:** within ±20% of 116 µm.
+- **Onset:** the opening time is compared with 0.85 ms but not judged, since the moment of opening
+  depends on how the depth is thresholded.
+
+If the spot absorbs well above 0.65 with a keyhole at the measured depth, k/n 0.5 over-absorbs in
+deep keyholes, and that explains the trend with speed. If it absorbs about 0.65, the cause of the
+trend lies elsewhere, in the flow or the heat.
+
 **Next.** The GPU groups `measured`, `vapour` and `nist`:
 `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh measured vapour nist`.
 

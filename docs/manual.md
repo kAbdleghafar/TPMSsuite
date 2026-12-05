@@ -1166,6 +1166,9 @@ law; `--gamma-al` sets the Al activity; `AlloyEvaporation` in `tpmsfem.process`)
 `--props measured` is `mohr2020` with the flat-surface absorptivity A0 = 0.323 NIST measured
 before the keyhole formed; `--A0` and `--k-over-n` set the ray tracer's optics directly. The GPU
 group `measured` runs T2, T4 and Z200 with `--props measured --vapour alloy` (`KN=` sets k/n).
+Case `NSPOT` (`--scenario spot`, `--dwell`) holds the beam still: NIST's stationary spot, 102 W for
+2.0 ms. The group `spot` runs it with the measured set at k/n 0.5, and `tools/lbm/nist_spot_check.py`
+compares it with the measured absorptance (0.652 at 1.5–2.0 ms) and X-ray depth.
 
 **Results so far** (details in [keyhole.md](keyhole.md)):
 

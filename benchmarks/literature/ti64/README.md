@@ -146,6 +146,8 @@ The entries are in `keyhole_xray` (source `nist_mds2525`, status `derived`).
 
 The GPU group `nist` runs the scan case (`Z200`) with the pure-Ti vapour and with the alloy vapour. The group `measured` runs T2, T4 and Z200 with `--props measured --vapour alloy`. Compare Z200 with an absorptance of 0.495 and a depth of 55–64 µm.
 
+The group `spot` runs the stationary spot (case `NSPOT`: 102 W for 2.0 ms, r₀ 61.25 µm) with the same settings at k/n 0.5. `tools/lbm/nist_spot_check.py` compares it with the absorptance at 1.5–2.0 ms (0.652 ± 0.063) and the depth (116 ± 25 µm) from the table above.
+
 ## Gaps (what is missing)
 
 1. **Optical constants.** We have no source for n and k of liquid Ti or Ti-6Al-4V at 1070 nm. The solver uses A0 = 0.26 with k/n = 1. NIST measured 0.32 before the keyhole formed (see above); `--props measured` uses it.

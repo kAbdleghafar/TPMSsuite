@@ -33,6 +33,14 @@ Closed keyholes (``--scenario``):
 Martin et al.'s turn cases: M100, M200, M300 (W) at 1.0 m/s with a 50 um beam (r0 25 um) on
 Ti-6Al-4V; they saw pores at all powers with constant power, none with power modulation.
 
+A stationary spot (``--scenario spot``, the default for NSPOT): the beam held still for
+``--dwell`` on a square plate 2 ``--half-width`` across (default 500 um, 300 um thick). NSPOT is
+NIST mds2-2525's shot: 102 W for 2.0 ms, r0 61.25 um; measured absorptance 0.323 before the
+keyhole opens (0-0.7 ms; the flat-surface value --props measured takes, so not a test) and
+0.652 +/- 0.063 at 1.5-2.0 ms, keyhole open from 0.85 ms, X-ray depth 80 +/- 24 um at 0.92-1.48
+ms and 116 +/- 25 um at 1.5-2.0 ms. The second window tests the absorption of a deep, narrow
+keyhole with no scan; tools/lbm/nist_spot_check.py compares a run with these windows.
+
 Every ``--every`` steps a line of diagnostics is appended to the JSON (keyhole depth, front-wall
 tangent, opening, absorbed fraction, bounces, where the absorbed power lands (``power_*``:
 shares by depth quarter ahead of and behind the deepest point and on the rim, and ``T_abs_*``:
@@ -45,6 +53,7 @@ it.
     python tools/lbm/keyhole_ti64.py T3 --dx 5e-6 --track 150e-6   # small CPU check
     python tools/lbm/keyhole_ti64.py M200 --scenario turn             # Martin turn point
     python tools/lbm/keyhole_ti64.py T3 --scenario ramp --ramp 100e-6
+    python tools/lbm/keyhole_ti64.py NSPOT --props measured --vapour alloy --k-over-n 0.5 --surface-T extrapolated
 """
 import argparse
 import json
@@ -77,6 +86,11 @@ MARTIN = {"M100": (100.0, 1.0), "M200": (200.0, 1.0), "M300": (300.0, 1.0)}     
 # Zhang et al., IJHMT 250 (2025) 127279: X-ray keyhole depths (mean +/- sd, stable period) on bare
 # plates; Z200 is NIST mds2-2525's scan, whose measured absorptance is 0.495 (benchmarks/literature/ti64/)
 ZHANG = {"Z200": (200.0, 0.7, 60e-6, 55e-6, 5e-6, 0.50), "Z196": (196.0, 1.0, 50e-6, 72e-6, 3e-6, None)}
+# NIST mds2-2525's stationary spot (Simonds et al. 2022): 102 W for 2.0 ms on a bare plate, 1/e^2
+# diameter 122.5 um; measured absorptance 0.323 +/- 0.026 before the keyhole opens (0-0.7 ms) and
+# 0.652 +/- 0.063 at 1.5-2.0 ms; keyhole open from 0.85 ms; X-ray depth 116 +/- 25 um at 1.5-2.0 ms
+# (benchmarks/literature/ti64/nist_mds2525_xray.py). (P, r0, dwell, depth, sd, absorptance)
+SPOT = {"NSPOT": (102.0, 61.25e-6, 2.0e-3, 116e-6, 25e-6, 0.652)}
 R0 = 47.5e-6
 R0_MARTIN = 25e-6
 
@@ -106,14 +120,26 @@ def build(args):
         args.r0 = args.r0 or ZHANG[args.case][2]
     elif args.case in MARTIN:
         P, v = MARTIN[args.case]
+    elif args.case in SPOT:
+        P, v = SPOT[args.case][0], 0.0
+        args.r0 = args.r0 or SPOT[args.case][1]
+        args.dwell = args.dwell or SPOT[args.case][2]
     else:
         P, v = args.P, args.v
     r0 = args.r0 or (R0_MARTIN if args.case in MARTIN else R0)
-    scen = args.scenario or ("turn" if args.case in MARTIN else "track")
+    scen = args.scenario or ("turn" if args.case in MARTIN else "spot" if args.case in SPOT else "track")
+    if scen == "spot":
+        v = 0.0
+        args.dwell = args.dwell or 2.0e-3
     meas = measured(P, v) if args.case in CASES else None
     if args.case in ZHANG:
         z = ZHANG[args.case]
         meas = dict(e_m=z[3], e_sd_m=z[4], eta=z[5], source="Zhang et al. 2025 (X-ray)")
+    if args.case in SPOT:
+        z = SPOT[args.case]
+        meas = dict(e_m=z[3], e_sd_m=z[4], eta=z[5], source="NIST mds2-2525 stationary spot (X-ray, absorptance)")
+    if meas is None and scen == "spot":
+        sys.exit("--scenario spot needs a case with a measured depth (NSPOT)")
     e_exp = meas["e_m"] if meas else float(DF.keyhole_depth(ke_steady(P, v, r0)[0], r0))
     dx = args.dx
     turn = scen.startswith("turn")
@@ -126,12 +152,18 @@ def build(args):
         # and at the end of the return (which is longer when depart > approach)
         lx = args.lead + max(run_len, back_len) + args.tail
         e_exp = 2.0 * e_exp                      # the keyhole deepens in the turn
+    elif scen == "spot":                         # a square plate centred on the beam
+        if args.half_width is None:              # the pool of a 2 ms dwell reaches ~150-200 um
+            args.half_width = 250e-6
+        lx = 2 * args.half_width
     else:
         lx = args.lead + args.track + args.tail
     if args.half_width is None:                  # 3 radii + 30 um either side of the track(s)
         args.half_width = max(100e-6, 3.0 * r0 + 30e-6) if args.case in MARTIN else 150e-6
     if args.plate is None and turn:              # Martin et al.: 500 um plates; 400 um holds the turn keyhole
         args.plate = 400e-6
+    if args.plate is None and scen == "spot":    # room below a keyhole that may overshoot 151 um
+        args.plate = 300e-6
     plate = args.plate or max(250e-6, 1.5 * e_exp + 80e-6)
     if args.gas is None:                         # melt piles up at the reversal: 50 um was reached at M200
         args.gas = 150e-6 if turn else 50e-6
@@ -178,6 +210,15 @@ def build(args):
     extra = {}
     if scen == "track":
         path = [ScanVector(x0, y, x0 + args.track, y, v)]
+    elif scen == "spot":                         # the beam stays put for the dwell (1 nm: a finite segment)
+        x0 = dx + 0.5 * lx
+        path = [ScanVector(x0, y, x0 + 1e-9, y, 1e-9 / args.dwell)]
+        extra.update(dwell=args.dwell, x_spot=x0, measured_depth_sd=meas["e_sd_m"],
+                     measured_windows=dict(flat_absorptance=dict(t_ms=[0.0, 0.7], eta=0.323, sd=0.026),
+                                           keyhole_onset_ms=0.85,
+                                           early=dict(t_ms=[0.92, 1.48], depth_um=80.0, sd=24.0),
+                                           late=dict(t_ms=[1.5, 2.0], depth_um=116.0, sd=25.0,
+                                                     eta=0.652, eta_sd=0.063)))
     elif scen == "ramp":
         path = ramp_down(x0, y, x0 + args.track, y, v, P, args.ramp, n=20)
         extra.update(ramp=args.ramp)
@@ -201,7 +242,8 @@ def build(args):
     z_surf = (npl + 1) * dx
     info = dict(case=args.case, scenario=scen, P=P, v=v, r0=r0, dx=dx, dt=dt, shape=list(n), plate=plate,
                 z_surface=z_surf, y=y, measured_depth=meas["e_m"] if meas else None,
-                measured_eta=meas["eta"] if meas else None, Ke=ke_steady(P, v, r0)[0], dtype=args.dtype,
+                measured_eta=meas["eta"] if meas else None, Ke=ke_steady(P, v, r0)[0] if v > 0 else None,
+                dtype=args.dtype,
                 surface_T=args.surface_T, h_order=args.h_order, sigma_T=args.sigma_T, **extra)
     if bed is not None:                          # depths stay measured from the plate surface
         info.update(powder_layer=layer, particles=int(len(bed.radii)), powder_packing=float(bed.packing_density),
@@ -215,7 +257,9 @@ def main():
     ap.add_argument("--P", type=float)
     ap.add_argument("--v", type=float)
     ap.add_argument("--r0", type=float, default=None, help="1/e^2 beam radius [m]")
-    ap.add_argument("--scenario", default=None, choices=["track", "ramp", "turn", "turn-ke"])
+    ap.add_argument("--scenario", default=None, choices=["track", "ramp", "turn", "turn-ke", "spot"],
+                    help="default: turn for M cases, spot for NSPOT (a stationary beam), else track")
+    ap.add_argument("--dwell", type=float, default=None, help="beam-on time of a spot [s] (NSPOT: 2.0 ms)")
     ap.add_argument("--ramp", type=float, default=100e-6, help="ramp-down length [m] (scenario ramp)")
     ap.add_argument("--accel", type=float, default=1.11e3, help="mirror deceleration [m/s^2] (turns)")
     ap.add_argument("--hatch", type=float, default=50e-6)
@@ -296,7 +340,7 @@ def main():
     md.window = args.window
     info["window"] = args.window
     os.makedirs(args.out, exist_ok=True)
-    tag = (f"{args.case}_dx{args.dx * 1e6:g}um" if info["scenario"] == "track"
+    tag = (f"{args.case}_dx{args.dx * 1e6:g}um" if info["scenario"] in ("track", "spot")
            else f"{args.case}_{info['scenario']}_dx{args.dx * 1e6:g}um")
     if args.powder_layer:
         tag += f"_powder{args.powder_layer * 1e6:g}um"
