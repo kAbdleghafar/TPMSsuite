@@ -96,6 +96,12 @@
       "doi": "10.18126/yjyd-kayg",
       "access": "record and file index read (MDF search API): 15 powder-bed runs, raw X-ray and IR TIFF frames only (9.9 GB, CC BY 4.0), no depth table. Run names encode power as P<n> (units not checked; paper not read) and speed S<v> m/s",
       "notes": "runs: P70S0.4, P70S0.7, P75S0.7 (x2), P100S1.5, P60S0.7 (x2), P20S1.5, P20S0.7, P30S0.3, P80S0.9, P60S0.3, P80S1.5 (13 listed with thumbnails); powder on 0.55 or 0.4 mm samples"
+    },
+    "zhang2025_gpr": {
+      "citation": "Zhang et al. 2025 (zhang2025): training set of their Ti-6Al-4V absorptance model GPRTi.mat, github.com/Barry-ZhangUofT/ML-model-for-the-Laser-absorptance (commit 7f37150).",
+      "url": "https://github.com/Barry-ZhangUofT/ML-model-for-the-Laser-absorptance",
+      "access": "model file read; the 25 training rows extracted with ti64/zhang2025_gpr.py",
+      "method": "2 rows measured (integrating sphere, r0 60 um); 23 rows the absorptance their CFD (VOF) model needed to match X-ray keyhole depths from the literature (Zhao et al. 2020, Huang et al. 2022), r0 50 um. Model-dependent: what their model needed, not a measurement"
     }
   },
   "properties": {
@@ -775,5 +781,187 @@
       "depth_sd_um": 3.0,
       "notes": "Sec. 3.3 case study; literature X-ray images (their refs 6, 10); surface spot 95 um diameter, they simulate r0 = 50 um"
     }
-  ]
+  ],
+  "absorptance_zhang2025": {
+    "source": "zhang2025_gpr",
+    "status": "secondary",
+    "rows": [
+      {
+        "P_W": 139.47,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.62,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 196.69,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.75,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 253.91,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.85,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 311.13,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.83,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 368.35,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.86,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 425.58,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.87,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 540.02,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.95,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 139.47,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.41,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 196.69,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.62,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 253.91,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.76,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 311.13,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.75,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 368.35,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.736,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 425.58,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.72,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 482.8,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.85,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 540.02,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.85,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 311.13,
+        "v_m_s": 1.0,
+        "r0_um": 50.0,
+        "absorptance": 0.01,
+        "kind": "derived from depth",
+        "notes": "1% as stored in the model file: almost certainly an entry error (neighbours 0.55-0.75); do not use"
+      },
+      {
+        "P_W": 368.35,
+        "v_m_s": 1.0,
+        "r0_um": 50.0,
+        "absorptance": 0.67,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 196.69,
+        "v_m_s": 1.1,
+        "r0_um": 50.0,
+        "absorptance": 0.49,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 311.13,
+        "v_m_s": 1.1,
+        "r0_um": 50.0,
+        "absorptance": 0.55,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 425.58,
+        "v_m_s": 1.1,
+        "r0_um": 50.0,
+        "absorptance": 0.61,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 540.02,
+        "v_m_s": 1.1,
+        "r0_um": 50.0,
+        "absorptance": 0.68,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 196.69,
+        "v_m_s": 1.2,
+        "r0_um": 50.0,
+        "absorptance": 0.59,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 311.13,
+        "v_m_s": 1.2,
+        "r0_um": 50.0,
+        "absorptance": 0.67,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 200.0,
+        "v_m_s": 0.7,
+        "r0_um": 60.0,
+        "absorptance": 0.5,
+        "kind": "measured"
+      },
+      {
+        "P_W": 254.0,
+        "v_m_s": 0.7,
+        "r0_um": 60.0,
+        "absorptance": 0.642,
+        "kind": "measured"
+      }
+    ]
+  }
 }

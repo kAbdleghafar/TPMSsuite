@@ -94,7 +94,20 @@ Source: Simonds et al., [doi:10.18434/mds2-2525](https://doi.org/10.18434/mds2-2
 
 The same scan has a keyhole depth measured from its X-ray video. Zhang et al. 2025 (IJHMT 250, 127279; arXiv:2402.16190) give 200 W, 0.7 m/s, r₀ 60 µm: **55 ± 5 µm**, with absorptance 0.50. At 254 W they measured an absorptance of 0.64. A second case, 196 W at 1.0 m/s with r₀ 50 µm, has a depth of 72 ± 3 µm. These are `keyhole_xray` in `properties.json`, and cases `Z200` and `Z196` in `keyhole_ti64.py`.
 
-Zhang et al. also have a table of 25 Ti64 cases with absorptance and depth (their Supplementary Data 1). We have not obtained it.
+Their Ti64 absorptance model, `GPRTi.mat` in [ML-model-for-the-Laser-absorptance](https://github.com/Barry-ZhangUofT/ML-model-for-the-Laser-absorptance), carries its 25 training rows (`absorptance_zhang2025`; extracted by `zhang2025_gpr.py`):
+- **2 rows are measured:** 0.50 and 0.642, at 200 and 254 W, 0.7 m/s, r₀ 60 µm.
+- **23 rows are model results:** the absorptance their CFD needed to reproduce X-ray keyhole depths, at r₀ 50 µm and 0.8–1.2 m/s. Most values are 0.6–0.87; at 1.1 m/s they are 0.49–0.68. These depend on their model; they are not measurements.
+- **One row is unusable:** 1% at 311 W, 1.0 m/s, which is almost certainly an entry error.
+- **No depths:** the depths themselves are not in the file.
+
+**Against our solver:**
+
+| case | our solver absorbed | Zhang's nearest case | what their CFD needed |
+|---|---|---|---|
+| T2: 209 W, 1.1 m/s, r₀ 47.5 µm | 0.35 | 197 W, 1.1 m/s, r₀ 50 µm | 0.49 |
+| T4: 312.5 W, 0.9 m/s | 0.59 | 311 W, 0.9 m/s | 0.75 |
+
+At similar settings, our solver absorbs 25–30% less than their model needed to get the measured depths right.
 
 The Paulson et al. 2020 powder-bed X-ray set (MDF, [doi:10.18126/yjyd-kayg](https://doi.org/10.18126/yjyd-kayg)) has only raw frames: 15 runs, 9.9 GB, no depth table.
 

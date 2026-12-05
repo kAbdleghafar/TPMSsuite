@@ -119,3 +119,12 @@ def test_alloy_vapour_for_the_solver():
     lo = TM.evaporation(vapour="alloy", gamma_al=0.1)
     assert lo.p_sat(3500.0) < ev.p_sat(3500.0)
     assert [c.name for c in ev.components] == ["Ti", "Al", "V"]
+
+
+def test_zhang2025_absorptance_table():
+    rows = ti64.load()["absorptance_zhang2025"]["rows"]
+    assert len(rows) == 25
+    meas = sorted((r["P_W"], r["absorptance"]) for r in rows if r["kind"] == "measured")
+    assert meas == [(200.0, 0.50), (254.0, 0.642)]          # Zhang et al. Table 2: 0.50, 0.64
+    good = [r["absorptance"] for r in rows if "notes" not in r]
+    assert len(good) == 24 and 0.4 < min(good) and max(good) <= 0.95

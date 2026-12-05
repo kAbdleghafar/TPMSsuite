@@ -1232,6 +1232,14 @@ Zhang et al. 2025 measured the keyhole depth in the same X-ray video: 55 ± 5 µ
 60 µm. Their second case, 196 W at 1.0 m/s and r₀ 50 µm, gave 72 ± 3 µm. These are cases `Z200`
 and `Z196`.
 
+Zhang et al.'s absorptance model stores its training set (benchmarks/literature/ti64/): the
+absorptance their CFD needed to reproduce X-ray keyhole depths at r₀ 50 µm.
+- **Near T2** (197 W, 1.1 m/s) it is 0.49; our T2 absorbs 0.35.
+- **Near T4** (311 W, 0.9 m/s) it is 0.75; our T4 absorbs 0.59.
+
+Their values are model-dependent, but they point the same way as the measurements: our ray tracer
+absorbs too little, by 25–30% at these settings.
+
 The solver's flat-surface absorptivity is 0.26. The GPU group `nist` runs `Z200`, with the
 pure-Ti vapour and with the alloy vapour, and checks the absorbed fraction (0.495) and the depth (55 µm) together. If the
 model absorbs clearly less than 0.495, the optics (A0, k/n) are short too.
