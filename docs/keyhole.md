@@ -1313,6 +1313,31 @@ First of those: T2, measured set + alloy vapour, k/n 0.5 (log, single time): 65.
 absorbed 0.58, 11% of the power on the rim, one pore and up to 10 drops. It absorbs more than the
 0.49 Zhang et al.'s model needed near this setting and is still 18% shallow.
 
+**k/n 0.5 on the GPU, 2.5 µm, measured set + alloy vapour** (`*_vapAlloy_measured_kn0.5_f32`;
+means over the second half of the laser-on time, ± the standard deviation of the log):
+
+| case | measured depth | depth | error | measured absorptance | absorbed |
+|---|---|---|---|---|---|
+| Z200 (200 W, 0.7 m/s, r₀ 60 µm) | 63.5 ± 2.9 µm (our segmentation); 55 ± 5 µm (Zhang) | 72.7 ± 1.6 µm | +14% / +32% | **0.495 ± 0.019** (NIST) | **0.498 ± 0.009** |
+| T2 (209 W, 1.1 m/s) | 79.5 µm | 66.6 ± 1.0 µm | −16% | (Zhang's model: 0.49) | 0.53 |
+| T4 (312.5 W, 0.9 m/s) | 172 µm | 152.9 ± 3.1 µm | −11% | (Zhang's model: 0.75) | 0.72 |
+
+- **Calibration case:** on the only case with absorptance measured during the X-ray video, k/n 0.5
+  reproduces it (0.498 against 0.495 ± 0.019). k/n = 0.5 is therefore the calibrated value. On the
+  same case, the v1.0 set (`N196`) absorbed 0.26 at 32.6 µm.
+- **Depths:** the error now has both signs: Z200 too deep, T2 and T4 too shallow. All three are
+  within ±20% against our segmentation of the NIST video. Against Zhang et al.'s 55 µm, Z200 is
+  +32%. Our segmentation measures from the original plate surface, as the solver does; the
+  reference Zhang et al. used is not stated.
+- **Against Gan et al.'s absorptivities** (0.36 for T2, 0.52 for T4), the calibrated solver
+  absorbs much more. Those values come from Gan's fit, not from a measurement on these tracks;
+  NIST's measurement on Z200 supports the solver's level.
+- **Stability:** the start-up overshoot (absorbed 0.54, rim 9%, one bubble at 100–200 µs) settles
+  by 400 µs. T4 forms up to 11 bubbles early and 4 late.
+
+**Next.** T1, T3, T5 and T6 at k/n 0.5, unchanged (the validation proper), then the k/n 1 runs of
+T2, T4 and Z200 (sensitivity).
+
 **Next.** The GPU groups `measured`, `vapour` and `nist`:
 `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh measured vapour nist`.
 
