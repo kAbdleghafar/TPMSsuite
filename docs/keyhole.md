@@ -1274,7 +1274,28 @@ First CPU check: T2, 5 µm, an 80 µm track, float32. These depths are at 70 µs
   for 0.26 → 0.32), because multiple reflections compound it. The value nears what Zhang et al.'s
   model needed at this setting (0.49).
 
-The Z200 runs (v1.0, and measured set + alloy vapour) are running on the CPU.
+Z200 on the CPU (200 W, 0.7 m/s, r₀ 60 µm; 5 µm, a 150 µm track, float32). The v1.0 run stopped at
+120 µs (the job's time limit):
+
+| t | v1.0: depth, absorbed | measured set + alloy vapour: depth, absorbed, T lower front |
+|---|---|---|
+| 60 µs | 15.6 µm, 0.26 | 26.6 µm, 0.37, 3127 °C |
+| 100 µs | 21.7 µm, 0.26 | 46.3 µm, 0.47, 2944 °C |
+| 120 µs | 24.3 µm, 0.26 | 52.0 µm, 0.48, 2846 °C |
+| 140–210 µs | | 56–64 µm, 0.46–0.50, 2800–2890 °C |
+| measured | | 55 ± 5 µm (Zhang) / 63.5 ± 2.9 µm (our segmentation), 0.495 ± 0.019 |
+
+- **Result:** with the measured set and the alloy vapour, Z200 lands on both measurements at once:
+  depth and absorbed fraction. v1.0 reaches less than half the depth and absorbs about half as
+  much.
+- **Caveat 1, resolution:** this is a 5 µm grid (12 cells per beam radius). The first GPU run of
+  the `measured` group at 2.5 µm, read from its log and taken to be T2 (to be confirmed from its
+  JSON), holds a steady 47.4 µm and absorbs 0.38 (T2 measured: 79.5 µm). If it is T2, the
+  absorbed fraction depends on resolution or speed.
+- **Caveat 2, track length:** the track is short; the depth still rises slowly (60 → 64 µm over the
+  last 50 µs).
+
+The GPU's Z200 run in the `measured` group, at 2.5 µm, is the test of whether this holds.
 
 **Next.** The GPU groups `measured`, `vapour` and `nist`:
 `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh measured vapour nist`.
