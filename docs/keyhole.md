@@ -1288,14 +1288,30 @@ Z200 on the CPU (200 W, 0.7 m/s, r₀ 60 µm; 5 µm, a 150 µm track, float32). 
 - **Result:** with the measured set and the alloy vapour, Z200 lands on both measurements at once:
   depth and absorbed fraction. v1.0 reaches less than half the depth and absorbs about half as
   much.
-- **Caveat 1, resolution:** this is a 5 µm grid (12 cells per beam radius). The first GPU run of
-  the `measured` group at 2.5 µm, read from its log and taken to be T2 (to be confirmed from its
-  JSON), holds a steady 47.4 µm and absorbs 0.38 (T2 measured: 79.5 µm). If it is T2, the
-  absorbed fraction depends on resolution or speed.
+- **Caveat 1, resolution:** this is a 5 µm grid (12 cells per beam radius). For v1.0, 5 µm and
+  2.5 µm agree (below: 26 µm and 0.27 at 100–200 µs on the GPU).
 - **Caveat 2, track length:** the track is short; the depth still rises slowly (60 → 64 µm over the
   last 50 µs).
 
 The GPU's Z200 run in the `measured` group, at 2.5 µm, is the test of whether this holds.
+
+**GPU, 2.5 µm, alloy vapour only** (Gan's properties and A0 = 0.26; `vapour_comparison.json`;
+`N196` is the NIST scan as first defined, 196.2 W, 0.7 m/s, r₀ 61 µm, the same case as `Z200`):
+
+| case | measured | v1.0: depth, absorbed | alloy vapour: depth, absorbed |
+|---|---|---|---|
+| T2 (209 W, 1.1 m/s) | 79.5 µm | 38.5 µm (−52%), 0.35 | 46.8 µm (−41%), 0.38 |
+| T4 (312.5 W, 0.9 m/s) | 172 µm | 121 µm (−30%), 0.59 | 133 µm (−23%), 0.61 |
+| N196, 400–700 µs | 55–64 µm, 0.495 | 32.6 µm, 0.26 | 43.7 µm, 0.32 |
+
+The alloy vapour alone adds 8–12 µm and a few percent of absorption. On the NIST case it
+leaves the absorbed fraction at 0.32 against 0.495: the rest has to come from the optics. On the
+CPU at 5 µm the measured set (A0 0.323 and Mohr's liquid) with the alloy vapour reached 0.48 on the
+same case. The 2.5 µm runs of the `measured` group (k/n 1, then `KN=0.5`) separate the two.
+
+First of those: T2, measured set + alloy vapour, k/n 0.5 (log, single time): 65.4 µm (−18%),
+absorbed 0.58, 11% of the power on the rim, one pore and up to 10 drops. It absorbs more than the
+0.49 Zhang et al.'s model needed near this setting and is still 18% shallow.
 
 **Next.** The GPU groups `measured`, `vapour` and `nist`:
 `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh measured vapour nist`.
