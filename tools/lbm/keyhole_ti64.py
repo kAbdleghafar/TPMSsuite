@@ -74,6 +74,9 @@ DATA = os.path.join(HERE, "..", "..", "benchmarks", "literature", "data", "gan20
 CASES = {"T1": (129.36, 0.4), "T2": (209.302, 1.1), "T3": (260.174, 0.6), "T4": (312.5, 0.9),
          "T5": (364.826, 0.7), "T6": (468.023, 0.7)}
 MARTIN = {"M100": (100.0, 1.0), "M200": (200.0, 1.0), "M300": (300.0, 1.0)}     # 50 um beam, turn points
+# Zhang et al., IJHMT 250 (2025) 127279: X-ray keyhole depths (mean +/- sd, stable period) on bare
+# plates; Z200 is NIST mds2-2525's scan, whose measured absorptance is 0.495 (benchmarks/literature/ti64/)
+ZHANG = {"Z200": (200.0, 0.7, 60e-6, 55e-6, 5e-6, 0.50), "Z196": (196.0, 1.0, 50e-6, 72e-6, 3e-6, None)}
 R0 = 47.5e-6
 R0_MARTIN = 25e-6
 
@@ -98,6 +101,9 @@ def build(args):
         tf.set_backend(args.backend)
     if args.case in CASES:
         P, v = CASES[args.case]
+    elif args.case in ZHANG:
+        P, v = ZHANG[args.case][:2]
+        args.r0 = args.r0 or ZHANG[args.case][2]
     elif args.case in MARTIN:
         P, v = MARTIN[args.case]
     else:
@@ -105,6 +111,9 @@ def build(args):
     r0 = args.r0 or (R0_MARTIN if args.case in MARTIN else R0)
     scen = args.scenario or ("turn" if args.case in MARTIN else "track")
     meas = measured(P, v) if args.case in CASES else None
+    if args.case in ZHANG:
+        z = ZHANG[args.case]
+        meas = dict(e_m=z[3], e_sd_m=z[4], eta=z[5], source="Zhang et al. 2025 (X-ray)")
     e_exp = meas["e_m"] if meas else float(DF.keyhole_depth(ke_steady(P, v, r0)[0], r0))
     dx = args.dx
     turn = scen.startswith("turn")

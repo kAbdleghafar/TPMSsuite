@@ -1228,8 +1228,12 @@ integrating sphere at the same time as X-ray imaging (1070 nm, 1/e² radius 61 �
 - **Stationary 102 W pulse:** 0.32 before the keyhole formed, then 0.65 with it.
 - **Scan at 0.7 m/s and ≈ 196 W** (Gan Ke ≈ 3.1): 0.495 ± 0.019 along the steady track.
 
-The solver's flat-surface absorptivity is 0.26. The GPU group `nist` runs the scan case, with the
-pure-Ti vapour and with the alloy vapour, and gives a direct check of the absorbed fraction. If the
+Zhang et al. 2025 measured the keyhole depth in the same X-ray video: 55 ± 5 µm, at 200 W and r₀
+60 µm. Their second case, 196 W at 1.0 m/s and r₀ 50 µm, gave 72 ± 3 µm. These are cases `Z200`
+and `Z196`.
+
+The solver's flat-surface absorptivity is 0.26. The GPU group `nist` runs `Z200`, with the
+pure-Ti vapour and with the alloy vapour, and checks the absorbed fraction (0.495) and the depth (55 µm) together. If the
 model absorbs clearly less than 0.495, the optics (A0, k/n) are short too.
 
 **Next.** The GPU groups `vapour` and `nist` (about 3 h each).

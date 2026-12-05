@@ -83,6 +83,19 @@
       "url": "https://data.nist.gov/od/id/mds2-2525",
       "access": "data files read (the two calibrated absorptance CSVs) and README; window means computed by ti64/nist_mds2525.py",
       "method": "integrating sphere at 40 ns with X-ray imaging (APS 32-ID-B, 50 kfps), 1070 nm, 1/e^2 diameter 122.5 +/- 3.0 um at the sample, 7 deg incidence, argon, bare SRM 654b Ti-6Al-4V; related papers doi:10.1016/j.apmt.2021.101049, 10.1016/j.addlet.2021.100002, 10.1016/j.jallcom.2021.163494"
+    },
+    "zhang2025": {
+      "citation": "Zhang J., Jiang R., Li K., Chen P., Bi S., Shang X., Liu Z., Hattrick-Simpers J., Simonds B.J., Wei Q., Wang H., Sun T., Rollett A.D., Zou Y. Accurate and efficient predictions of keyhole dynamics in laser materials processing using machine learning-aided simulations. Int. J. Heat Mass Transf. 250 (2025) 127279 (arXiv:2402.16190v2).",
+      "doi": "10.1016/j.ijheatmasstransfer.2025.127279",
+      "url": "https://arxiv.org/abs/2402.16190",
+      "access": "full text read (arXiv v2, CC BY-NC-ND 4.0); their 25-case Ti64 table (Supplementary Data 1) not obtained",
+      "method": "APS 32-ID-B X-ray at 50 kfps with integrating-sphere absorptance (the NIST mds2-2525 set-up), bare plates, argon 1 atm, 1070 nm Gaussian, incidence 7 deg; keyhole depth segmented from the X-ray images, mean +/- sd over the stable period"
+    },
+    "paulson2020_mdf": {
+      "citation": "Paulson N.H., Gould B., Wolff S.J., Stan M., Greco A.C. X-ray and infrared imaging of Ti-6Al-4V in laser powder bed fusion. Materials Data Facility (2020); paper: Additive Manufacturing 34 (2020) 101213.",
+      "doi": "10.18126/yjyd-kayg",
+      "access": "record and file index read (MDF search API): 15 powder-bed runs, raw X-ray and IR TIFF frames only (9.9 GB, CC BY 4.0), no depth table. Run names encode power as P<n> (units not checked; paper not read) and speed S<v> m/s",
+      "notes": "runs: P70S0.4, P70S0.7, P75S0.7 (x2), P100S1.5, P60S0.7 (x2), P20S1.5, P20S0.7, P30S0.3, P80S0.9, P60S0.3, P80S1.5 (13 listed with thumbnails); powder on 0.55 or 0.4 mm samples"
     }
   },
   "properties": {
@@ -727,5 +740,40 @@
     "Total hemispherical emissivity of the liquid: Mohr et al. 2020 show it in a figure only.",
     "Al activity in liquid Ti-6Al-4V at keyhole temperatures: reported values unverified; the Redlich-Kister estimate is an extrapolation of a binary assessment with an uncertain sign reading.",
     "In-situ absorptance versus keyhole depth: NIST mds2-2525 gives absorptance (above) but no Ti keyhole depths; the X-ray images (zip, 40-210 MB) would give them. Derimow et al. 2021 and Cunningham et al. 2019 numbers not extracted."
+  ],
+  "keyhole_xray": [
+    {
+      "source": "zhang2025",
+      "status": "verified",
+      "P_W": 200.0,
+      "v_m_s": 0.7,
+      "r0_um": 60.0,
+      "spot_d_surface_um": 122.5,
+      "depth_um": 55.0,
+      "depth_sd_um": 5.0,
+      "absorptance": 0.5,
+      "notes": "the NIST mds2-2525 scan (192-196 W from the record's columns); absorptance during stable melting (Table 2); depth from the same X-ray video"
+    },
+    {
+      "source": "zhang2025",
+      "status": "verified",
+      "P_W": 254.0,
+      "v_m_s": 0.7,
+      "r0_um": 60.0,
+      "absorptance": 0.64,
+      "depth_um": null,
+      "notes": "Table 2; depth not given in the text"
+    },
+    {
+      "source": "zhang2025",
+      "status": "verified",
+      "P_W": 196.0,
+      "v_m_s": 1.0,
+      "r0_um": 50.0,
+      "spot_d_surface_um": 95.0,
+      "depth_um": 72.0,
+      "depth_sd_um": 3.0,
+      "notes": "Sec. 3.3 case study; literature X-ray images (their refs 6, 10); surface spot 95 um diameter, they simulate r0 = 50 um"
+    }
   ]
 }

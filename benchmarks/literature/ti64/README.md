@@ -31,6 +31,8 @@ This folder holds the sourced Ti-6Al-4V property data used by the keyhole solver
 | `gan2021` | Gan et al., *Nat. Commun.* 12 (2021) 2379, Suppl. Table 1, [doi:10.1038/s41467-021-22704-0](https://doi.org/10.1038/s41467-021-22704-0) | The solver's set (`../ti64_material.py`) | Baseline |
 | `mills2002_via_mohr` | Mills, *Recommended Values of Thermophysical Properties for Selected Commercial Alloys* (2002), as quoted by Mohr et al. | Liquid c_p 0.83 J/(g K); k 33.3 W/(m K) at 1919 K | Secondary |
 | `nist_mds2525` | Simonds et al., NIST AM Bench 2022 challenge data, [doi:10.18434/mds2-2525](https://doi.org/10.18434/mds2-2525) | Ti-6Al-4V absorptance versus time: a stationary spot and a 0.7 m/s scan | Data files read |
+| `zhang2025` | Zhang et al., *Int. J. Heat Mass Transf.* 250 (2025) 127279, [doi:10.1016/j.ijheatmasstransfer.2025.127279](https://doi.org/10.1016/j.ijheatmasstransfer.2025.127279) | X-ray keyhole depths and absorptance, bare Ti64 plates | Full text (arXiv v2) |
+| `paulson2020_mdf` | Paulson et al., MDF [doi:10.18126/yjyd-kayg](https://doi.org/10.18126/yjyd-kayg) | Run list only (raw X-ray and IR frames) | File index read |
 | `kaschnitz2002`, `boivineau2006`, `derimow2021`, `htmp2016_review` | Pulse heating (to ~2300 K); pulse heating far into the liquid; in-situ absorptance; Al activity | Nothing: abstracts only or not read | Leads for the gaps below |
 
 ## The solver's set against the measurements
@@ -90,7 +92,13 @@ Source: Simonds et al., [doi:10.18434/mds2-2525](https://doi.org/10.18434/mds2-2
 | scan 0.7 m/s, 192–196 W (r₀ 61 µm, Gan Ke ≈ 3.1) | 0.1–0.3 ms, start-up | 0.71 ± 0.02 |
 | scan | 0.5–1.9 ms, steady track | **0.495 ± 0.019** |
 
-The solver's flat-surface absorptivity A0 is 0.26; NIST measured 0.32 before the keyhole formed. The GPU group `nist` runs the scan case with the solver, with the pure-Ti vapour and with the alloy vapour. Its absorbed fraction can then be compared with 0.495.
+The same scan has a keyhole depth measured from its X-ray video. Zhang et al. 2025 (IJHMT 250, 127279; arXiv:2402.16190) give 200 W, 0.7 m/s, r₀ 60 µm: **55 ± 5 µm**, with absorptance 0.50. At 254 W they measured an absorptance of 0.64. A second case, 196 W at 1.0 m/s with r₀ 50 µm, has a depth of 72 ± 3 µm. These are `keyhole_xray` in `properties.json`, and cases `Z200` and `Z196` in `keyhole_ti64.py`.
+
+Zhang et al. also have a table of 25 Ti64 cases with absorptance and depth (their Supplementary Data 1). We have not obtained it.
+
+The Paulson et al. 2020 powder-bed X-ray set (MDF, [doi:10.18126/yjyd-kayg](https://doi.org/10.18126/yjyd-kayg)) has only raw frames: 15 runs, 9.9 GB, no depth table.
+
+The solver's flat-surface absorptivity A0 is 0.26; NIST measured 0.32 before the keyhole formed. The GPU group `nist` runs the scan case (`Z200`) with the solver, with the pure-Ti vapour and with the alloy vapour. Its absorbed fraction can then be compared with 0.495, and its depth with 55 µm.
 
 ## Gaps (what is missing)
 
