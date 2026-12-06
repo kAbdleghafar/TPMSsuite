@@ -1335,13 +1335,44 @@ means over the second half of the laser-on time, ± the standard deviation of th
 - **Stability:** the start-up overshoot (absorbed 0.54, rim 9%, one bubble at 100–200 µs) settles
   by 400 µs. T4 forms up to 11 bubbles early and 4 late.
 
-**Next.** T1, T3, T5 and T6 at k/n 0.5, unchanged (the validation proper), then the k/n 1 runs of
-T2, T4 and Z200 (sensitivity).
+**Validation: all six Gan et al. cases at k/n 0.5**
 
-**A test of deep keyholes: NIST's stationary spot.** By speed the depth errors run from too deep
-at 0.6–0.7 m/s (Z200 +14%; T3 +15 to +23% in its log at 600–650 µs, not yet averaged) to too
-shallow at 0.9–1.1 m/s (T4 −11%, T2 −16%). One reading: at k/n 0.5 the ray tracer absorbs too
-much once the keyhole is deep and narrow (T3 logs 0.71–0.87). Z200, the calibration case, is
+The settings were unchanged from the calibration on Z200. The runs are `*_vapAlloy_measured_kn0.5_f32`, logged in
+`measured.log` and `measured_T3T6T5T1.log`. Each value is the mean over the second half of the
+laser-on time (500 µm of track) ± the standard deviation of the log.
+
+| case | P, v | X-ray depth | depth | error | absorbed | Gan's η (fit) |
+|---|---|---|---|---|---|---|
+| T1 | 129 W, 0.4 m/s | 85.3 µm | 121.7 ± 5.5 µm | **+43%** | 0.71 | 0.50 |
+| T3 | 260 W, 0.6 m/s | 169.4 µm | 199.7 ± 5.4 µm | +18% | 0.84 | 0.57 |
+| T5 | 365 W, 0.7 m/s | 257.2 µm | 243.3 ± 6.1 µm | −5% | 0.82 | 0.61 |
+| T6 | 468 W, 0.7 m/s | 351.4 µm | 318.0 ± 7.2 µm | −10% | 0.84 | 0.65 |
+| T4 | 312.5 W, 0.9 m/s | 171.7 µm | 152.9 ± 3.1 µm | −11% | 0.72 | 0.52 |
+| T2 | 209 W, 1.1 m/s | 79.5 µm | 66.6 ± 1.0 µm | −16% | 0.53 | 0.36 |
+
+The rule, fixed before the runs, was ±20%.
+- **Five of six cases pass.** T1 fails at +43%.
+- **Mean absolute error:** 17% over the six, 12% over the five that pass. For comparison:
+  - Gan et al.'s scaling law, fitted to data, gives 16% on 71 Ti-6Al-4V tracks.
+  - Zhang et al.'s VOF model with ray tracing gives 20% mean error on Ti-6Al-4V.
+- **Pattern:** the error falls with scan speed, from +43% at 0.4 m/s through +18% at 0.6 m/s to
+  −5 to −16% at 0.7–1.1 m/s. At 0.7 m/s it also falls with power: Z200 +14% at 200 W (against
+  our segmentation), T5 −5%, T6 −10%. Slow, low-power tracks come out too deep.
+- **Absorption:** it is everywhere above Gan's fitted η, by 0.14–0.27. Those values are not
+  measurements.
+- **T1:** the json ends at 1254 µs, after the laser-off time of 1250 µs. The run was stopped by
+  hand in the cooling tail, so there is no `_final.npz`. Its depth is steady over the window
+  (122 ± 6 µm, no bubbles) and does not settle back.
+
+**Next.** The NIST stationary spot at 2.5 µm (group `spot`), the slowest case of all, tests
+whether the slow-track error is in the absorption. After it, the k/n 1 runs of T2, T4 and Z200
+give the sensitivity.
+
+**A test of deep keyholes: NIST's stationary spot.** The depth errors run from too deep on
+slow, low-power tracks (T1 at 0.4 m/s +43%, T3 at 0.6 m/s +18%, Z200 at 200 W +14%) to too
+shallow on fast ones (T4 −11%, T2 −16%), with T5 and T6 (0.7 m/s, 365–468 W) slightly shallow.
+One reading: at k/n 0.5 the ray tracer absorbs too much in a keyhole that dwells long on one
+spot (T1 absorbs 0.71, T3 0.84). Z200, the calibration case, is
 shallow (64 µm). The only absorptance measured with a deep keyhole is NIST's stationary spot
 (102 W for 2.0 ms, r₀ 61.25 µm):
 - **Measured:** 0.652 ± 0.063 at 1.5–2.0 ms, with a 116 ± 25 µm keyhole in our segmentation of its
