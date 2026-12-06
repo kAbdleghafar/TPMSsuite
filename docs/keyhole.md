@@ -1384,9 +1384,9 @@ machine, and measured another way.
 Cook and Ritchie's own model absorbs a constant fraction at each reflection, with no Fresnel angle
 dependence. It needs 0.27 ± 0.03 in conduction mode and under-predicts the keyhole-mode tracks.
 
-**Next.** The NIST stationary spot at 2.5 µm (group `spot`), the slowest case of all, tests
-whether the slow-track error is in the absorption. After it, the k/n 1 runs of T2, T4 and Z200
-give the sensitivity.
+**Next.** C10 on the GPU (group `cook`). The NIST stationary spot, run first, is below: the
+slow-track error is not in the absorption. After C10, the k/n 1 runs of T2, T4 and Z200 give the
+sensitivity.
 
 **A test of deep keyholes: NIST's stationary spot.** The depth errors run from too deep on
 slow, low-power tracks (T1 at 0.4 m/s +43%, T3 at 0.6 m/s +18%, Z200 at 200 W +14%) to too
@@ -1437,8 +1437,42 @@ First look, CPU at 10 µm (six cells per beam radius, so coarse), same settings:
 - **Aspect ratio:** the spot's keyhole is about as deep as the beam is wide (116 against 122.5 µm).
   T3's is about twice as deep. So the spot tests deep keyholes only up to that aspect ratio.
 
-**Next.** The GPU groups `measured`, `vapour` and `nist`:
-`WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh measured vapour nist`.
+**GPU at 2.5 µm** (`NSPOT_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32`, 210,001 steps in 4.7 h; mass
+error 3e-8, energy residual 5e-4; `nist_spot_check_kn0.5.json`):
+
+| window | depth: run | depth: measured | absorbed: run | absorbed: measured |
+|---|---|---|---|---|
+| 0–0.7 ms | 44 µm | — (flat) | 0.43 ± 0.11 | 0.323 (A0) |
+| 0.92–1.48 ms | 95.5 ± 54 µm (+19%, pass) | 80 ± 24 µm | 0.55 ± 0.13 | — |
+| 1.5–2.0 ms | 103.5 ± 61 µm (−11%, pass) | 116 ± 25 µm | 0.563 ± 0.128 (−0.089, fail) | 0.652 ± 0.063 |
+| onset | 0.30 ms (depth r₀/2), 0.33 ms (absorbed halfway) | — | — | 0.85 ms |
+
+- **Depth passes in both windows.** The mean keyhole depth is right at 2.5 µm (at 10 µm the late
+  window was −36%).
+- **No over-absorption at k/n 0.5.** At 1.5–2.0 ms the run absorbs 0.66 when deeper than 90 µm
+  (54% of the time), against 0.652 measured. It absorbs 0.52 at 50–90 µm (17%) and 0.41 when
+  shallower (29%). Depth and absorbed fraction correlate at 0.87.
+- **The absorption fails on the mean because the keyhole collapses too often and too far.** Eight
+  collapses from above 100 µm to below 40 µm in 0.5 ms (one every ~60 µs; at 10 µm one every
+  200–250 µs). Sampled every 20 µs like the camera, the depth spans 6–200 µm, against 33–151 µm
+  measured, and is below the camera's 33 µm minimum 14% of the time. 180 bubbles form over the
+  run; none freezes into a pore.
+- **The keyhole opens much too early:** 0.30 ms against 0.85 ms. Before 0.25 ms the run absorbs
+  0.323, as on a flat surface, while the depression grows about 5 µm every 50 µs; at 0.30 ms it is
+  31 µm deep and the absorption rises. NIST's absorptance stays at 0.323 until 0.7 ms. So the
+  0–0.7 ms window is not flat in the run (0.43). The onset is not converged with the grid: at
+  10 µm it was 0.58 ms (depth) and 0.72 ms (absorbed). The onset was compared, not judged.
+
+**What it says about T1.** The spot rules out the first reading above: at k/n 0.5 the ray tracer
+does not over-absorb in a keyhole about as deep as the beam is wide. What T1 and the spot share
+is a low intensity, near the conduction-to-keyhole transition, and in the spot the depression
+forms and deepens too easily there, then collapses too often. A recoil or evaporation that is too
+strong just above boiling would do both, and would matter less in the high-power cases, which are
+far into keyhole mode. This is a hypothesis, not shown. The ±20% verdicts of the six scan cases
+are unchanged.
+
+**Next.** The GPU group `cook` (C10, fusion depth on a slow track):
+`WINDOW=1 KN=0.5 bash tools/lbm/run_closed_keyhole_gpu.sh cook`.
 
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 
