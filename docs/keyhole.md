@@ -1365,6 +1365,27 @@ If the spot absorbs well above 0.65 with a keyhole at the measured depth, k/n 0.
 deep keyholes, and that explains the trend with speed. If it absorbs about 0.65, the cause of the
 trend lies elsewhere, in the flow or the heat.
 
+First look, CPU at 10 µm (six cells per beam radius, so coarse), same settings:
+
+| window | depth: run | depth: measured | absorbed: run | absorbed: measured |
+|---|---|---|---|---|
+| 0–0.7 ms | 22 µm | — | 0.34 | 0.323 (A0) |
+| 0.92–1.48 ms | 77 ± 25 µm (−4%) | 80 ± 24 µm | 0.52 | — |
+| 1.5–2.0 ms | 75 ± 34 µm (−36%) | 116 ± 25 µm | 0.50 ± 0.10 | 0.652 ± 0.063 |
+
+- **Collapse cycle:** the keyhole deepens to 116–127 µm, collapses to about 30 µm, with a bubble,
+  and re-forms, about every 200–250 µs.
+- **Absorption follows the depth:** at 1.5–2.0 ms the run absorbs 0.60 when deeper than 90 µm
+  (41% of the time), 0.51 at 50–90 µm and 0.38 when shallower.
+- **No over-absorption:** at the measured depth the run absorbs about 0.60, against 0.65 measured.
+  At this grid there is no sign of over-absorption at k/n 0.5.
+- **Both late-window verdicts fail on the means**, because of the deep collapses. NIST's video also
+  swings, from 33 to 151 µm, but around a higher mean.
+- **The collapses may be a resolution effect:** the keyhole neck is a few cells wide at 10 µm. The
+  2.5 µm GPU run decides.
+- **Aspect ratio:** the spot's keyhole is about as deep as the beam is wide (116 against 122.5 µm).
+  T3's is about twice as deep. So the spot tests deep keyholes only up to that aspect ratio.
+
 **Next.** The GPU groups `measured`, `vapour` and `nist`:
 `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh measured vapour nist`.
 
