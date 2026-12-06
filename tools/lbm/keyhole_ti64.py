@@ -33,6 +33,11 @@ Closed keyholes (``--scenario``):
 Martin et al.'s turn cases: M100, M200, M300 (W) at 1.0 m/s with a 50 um beam (r0 25 um) on
 Ti-6Al-4V; they saw pores at all powers with constant power, none with power modulation.
 
+Fusion-zone cases (Cook and Ritchie 2023, r0 71 um, bare plate, cross-sections): C5 240 W
+0.6 m/s, C6 300 W 0.6 m/s, C10 120 W 0.15 m/s, C11 360 W 0.6 m/s (fusion depth 148, 204, 181,
+253 um from the final surface). The run's peak temperatures (``_final.npz``) give the fusion zone;
+tools/lbm/fusion_zone_check.py compares it.
+
 A stationary spot (``--scenario spot``, the default for NSPOT): the beam held still for
 ``--dwell`` on a square plate 2 ``--half-width`` across (default 500 um, 300 um thick). NSPOT is
 NIST mds2-2525's shot: 102 W for 2.0 ms, r0 61.25 um; measured absorptance 0.323 before the
@@ -91,6 +96,15 @@ ZHANG = {"Z200": (200.0, 0.7, 60e-6, 55e-6, 5e-6, 0.50), "Z196": (196.0, 1.0, 50
 # 0.652 +/- 0.063 at 1.5-2.0 ms; keyhole open from 0.85 ms; X-ray depth 116 +/- 25 um at 1.5-2.0 ms
 # (benchmarks/literature/ti64/nist_mds2525_xray.py). (P, r0, dwell, depth, sd, absorptance)
 SPOT = {"NSPOT": (102.0, 61.25e-6, 2.0e-3, 116e-6, 25e-6, 0.652)}
+# Cook and Ritchie, Opt. Laser Technol. 162 (2023) 109247: keyhole-mode single tracks on a bare
+# Ti-6Al-4V plate, fusion zone and HAZ measured on cross-sections from the FINAL surface (their
+# Table 1); 1/e^2 radius 71 um at the plate surface. (P W, v m/s, fusion depth, fusion width, HAZ
+# depth, HAZ width [m]). A test of the fusion zone, not of the keyhole depth (tools/lbm/fusion_zone_check.py)
+COOK = {"C5": (240.0, 0.6, 148.1e-6, 211.3e-6, 169.3e-6, 263.5e-6),
+        "C6": (300.0, 0.6, 204.0e-6, 247.0e-6, 217.9e-6, 310.2e-6),
+        "C10": (120.0, 0.15, 181.2e-6, 235.6e-6, 204.0e-6, 305.1e-6),
+        "C11": (360.0, 0.6, 252.9e-6, 236.0e-6, 278.1e-6, 331.2e-6)}
+R0_COOK = 71e-6
 R0 = 47.5e-6
 R0_MARTIN = 25e-6
 
@@ -120,6 +134,9 @@ def build(args):
         args.r0 = args.r0 or ZHANG[args.case][2]
     elif args.case in MARTIN:
         P, v = MARTIN[args.case]
+    elif args.case in COOK:
+        P, v = COOK[args.case][:2]
+        args.r0 = args.r0 or R0_COOK
     elif args.case in SPOT:
         P, v = SPOT[args.case][0], 0.0
         args.r0 = args.r0 or SPOT[args.case][1]
@@ -138,9 +155,18 @@ def build(args):
     if args.case in SPOT:
         z = SPOT[args.case]
         meas = dict(e_m=z[3], e_sd_m=z[4], eta=z[5], source="NIST mds2-2525 stationary spot (X-ray, absorptance)")
+    fusion = None
+    if args.case in COOK:                        # a fusion-zone case: no measured keyhole depth
+        c = COOK[args.case]
+        fusion = dict(measured_fusion_depth=c[2], measured_fusion_width=c[3], measured_haz_depth=c[4],
+                      measured_haz_width=c[5], measured_source="Cook and Ritchie 2023 (cross-sections, "
+                      "from the final surface)", T_haz_K=1280.0)
+        if args.half_width is None:              # HAZ up to 330 um wide
+            args.half_width = 250e-6
     if meas is None and scen == "spot":
         sys.exit("--scenario spot needs a case with a measured depth (NSPOT)")
-    e_exp = meas["e_m"] if meas else float(DF.keyhole_depth(ke_steady(P, v, r0)[0], r0))
+    e_exp = (meas["e_m"] if meas else fusion["measured_fusion_depth"] if fusion
+             else float(DF.keyhole_depth(ke_steady(P, v, r0)[0], r0)))
     dx = args.dx
     turn = scen.startswith("turn")
     accel = args.accel
@@ -210,6 +236,7 @@ def build(args):
     extra = {}
     if scen == "track":
         path = [ScanVector(x0, y, x0 + args.track, y, v)]
+        extra.update(x_start=x0, x_end=x0 + args.track)
     elif scen == "spot":                         # the beam stays put for the dwell (1 nm: a finite segment)
         x0 = dx + 0.5 * lx
         path = [ScanVector(x0, y, x0 + 1e-9, y, 1e-9 / args.dwell)]
@@ -245,6 +272,8 @@ def build(args):
                 measured_eta=meas["eta"] if meas else None, Ke=ke_steady(P, v, r0)[0] if v > 0 else None,
                 dtype=args.dtype,
                 surface_T=args.surface_T, h_order=args.h_order, sigma_T=args.sigma_T, **extra)
+    if fusion:
+        info.update(fusion, T_liquidus_K=d["T_liquidus_K"])
     if bed is not None:                          # depths stay measured from the plate surface
         info.update(powder_layer=layer, particles=int(len(bed.radii)), powder_packing=float(bed.packing_density),
                     seed=args.seed, **powder_info)

@@ -65,3 +65,47 @@ def test_nspot_builds_a_stationary_beam():
     assert info["plate"] == pytest.approx(300e-6)
     assert info["measured_depth"] == pytest.approx(116e-6) and info["measured_eta"] == pytest.approx(0.652)
     assert info["measured_windows"]["late"]["eta"] == 0.652
+
+
+def test_fusion_zone_check_on_a_synthetic_pool():
+    import fusion_zone_check as FZ
+    dx, nx, ny, nz, npl = 5e-6, 60, 40, 50, 30
+    fill = np.zeros((nx, ny, nz), np.float32)
+    fill[:, :, 1:npl + 1] = 1.0
+    fill[:, :, npl + 1] = 0.4                     # final surface 2 um above the plate (0.4 cell)
+    T = np.full_like(fill, 25.0)
+    y = (np.arange(ny) + 0.5) * dx
+    z_surf = (npl + 1) * dx
+    yc = 20 * dx
+    for j in range(ny):                           # a half-ellipse melted under the track, 60 um wide, 100 um deep
+        if abs(y[j] - yc) <= 30e-6:
+            dep = 100e-6 * np.sqrt(1 - ((y[j] - yc) / 30e-6) ** 2)
+            k0 = int(np.ceil((z_surf - dep) / dx))
+            T[:, j, k0:npl + 2] = 1700.0
+    run = dict(case="CX", dx=dx, r0=20e-6, x_start=50e-6, x_end=250e-6, y=yc, z_surface=z_surf,
+               T_liquidus_K=1933.0, measured_fusion_depth=100e-6, measured_fusion_width=60e-6)
+    r = FZ.check(run, dict(fill=fill, T_peak=T))
+    # depth from the final surface (2 um up) to the bottom face of the lowest melted cell
+    assert r["fusion_depth"]["mean_um"] == pytest.approx(102.0, abs=dx * 1e6)
+    assert r["fusion_width"]["mean_um"] == pytest.approx(60.0, abs=2 * dx * 1e6)
+    assert r["fusion_depth_pass"] and r["steady"]
+    assert r["surface_rise_um"] == pytest.approx(2.0, abs=0.1)
+    assert r["haz_depth"]["mean_um"] == pytest.approx(r["fusion_depth"]["mean_um"])   # same field here
+
+
+def test_cook_case_builds():
+    pytest.importorskip("numba")
+    import argparse
+    import keyhole_ti64 as K
+    a = dict(case="C10", P=None, v=None, r0=None, scenario=None, dwell=None, ramp=100e-6, accel=1.11e3,
+             hatch=50e-6, approach=100e-6, depart=200e-6, seg_time=5e-6, dx=20e-6, dt=None, track=500e-6,
+             lead=150e-6, tail=150e-6, half_width=None, plate=None, powder_layer=0.0, powder_k=0.02, seed=1,
+             gas=None, k_over_n=0.5, recoil_cap=None, smagorinsky=0.15, surface_T="extrapolated", h_order=1,
+             sigma_T=False, no_bubbles=True, jets=0.0, jet_every=10, props="measured", A0=None, vapour="alloy",
+             gamma_al=1.0, ray_every=10, bubble_every=10, dtype="float64", backend=None)
+    md, path, laser, info = K.build(argparse.Namespace(**a))
+    assert (laser.power, info["v"], laser.radius) == (120.0, 0.15, pytest.approx(71e-6))
+    assert info["measured_depth"] is None and info["measured_fusion_depth"] == pytest.approx(181.2e-6)
+    assert info["x_end"] - info["x_start"] == pytest.approx(500e-6)
+    assert info["plate"] == pytest.approx(1.5 * 181.2e-6 + 80e-6)
+    assert info["T_liquidus_K"] == 1933.0

@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 860" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="900" height="860" fill="#ffffff"/>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#333"/>
+    </marker>
+    <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#c0392b"/>
+    </marker>
+    <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#2c7fb8" stroke-width="1.2" stroke-opacity="0.5"/>
+    </pattern>
+  </defs>
+
+  <text x="24" y="34" font-size="17" font-weight="700" fill="#111">Case C10: does the solver melt the right depth on a slow, low-power track?</text>
+  <text x="24" y="56" fill="#555">Cook and Ritchie 2023, experiment 10: 120 W, 0.15 m/s, beam radius 71 µm, bare Ti-6Al-4V plate. Measured sizes to scale (1 px = 1 µm); shapes sketched.</text>
+
+  <!-- ===== Panel A: longitudinal section through the track centreline ===== -->
+  <text x="24" y="80" font-size="14" font-weight="700" fill="#111">A  Along the track (side view), after the run</text>
+
+  <!-- steady window shading -->
+  <rect x="450" y="104" width="108" height="276" fill="#2c7fb8" fill-opacity="0.08"/>
+  <!-- gas -->
+  <rect x="50" y="110" width="800" height="30" fill="#f4f8fb"/>
+  <!-- plate (cropped at 240 um depth) -->
+  <rect x="50" y="140" width="800" height="240" fill="#d9d9d9"/>
+  <path d="M50 380 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6 l10 -6 l10 6" fill="#ffffff" stroke="none"/>
+  <text x="844" y="372" text-anchor="end" font-size="11" fill="#666">plate continues to 352 µm</text>
+
+  <!-- HAZ (peak T above 1280 K) along the track -->
+  <path d="M170 140 C190 140 205 344 300 344 L630 344 C680 344 700 330 715 300 C728 270 735 190 745 140 Z" fill="#f6e3a1"/>
+  <!-- fusion zone (peak T above the liquidus) -->
+  <path d="M185 140 C200 140 215 321 310 321 L630 321 C672 321 692 306 702 280 C712 250 718 190 724 140 Z" fill="#e8833a" fill-opacity="0.85"/>
+  <!-- final surface: slight bead behind the beam, crater at the end -->
+  <path d="M50 140 L190 140 C220 136 240 136 260 137 L640 137 C670 137 685 150 700 175 C708 160 715 145 724 140 L850 140" fill="none" stroke="#111" stroke-width="1.6"/>
+  <text x="776" y="133" font-size="11.5" fill="#333">final surface</text>
+  <text x="742" y="196" font-size="11.5" fill="#111">end crater</text>
+
+  <!-- laser, track start and end -->
+  <line x1="200" y1="106" x2="200" y2="140" stroke="#333" stroke-dasharray="3 3"/>
+  <line x1="700" y1="106" x2="700" y2="140" stroke="#333" stroke-dasharray="3 3"/>
+  <line x1="210" y1="106" x2="690" y2="106" stroke="#c0392b" stroke-width="2" marker-end="url(#arrR)"/>
+  <text x="450" y="99" text-anchor="middle" font-size="12" fill="#c0392b">laser 120 W at 0.15 m/s: 500 µm of track in 3.3 ms, then off</text>
+
+  <!-- section planes in the window -->
+  <g stroke="#2c7fb8" stroke-width="1">
+    <line x1="450" y1="104" x2="450" y2="380"/><line x1="558" y1="104" x2="558" y2="380"/>
+    <line x1="477" y1="137" x2="477" y2="321" stroke-dasharray="2 3"/>
+    <line x1="504" y1="137" x2="504" y2="321" stroke-dasharray="2 3"/>
+    <line x1="531" y1="137" x2="531" y2="321" stroke-dasharray="2 3"/>
+  </g>
+  <text x="504" y="398" text-anchor="middle" font-size="12" fill="#2c7fb8" font-weight="700">steady window: 43 cross-sections</text>
+  <text x="504" y="414" text-anchor="middle" font-size="11.5" fill="#2c7fb8">from mid-track to 2 r₀ before the end</text>
+
+  <!-- labels along the track -->
+  <text x="300" y="240" text-anchor="middle" font-size="12" fill="#fff" font-weight="700">fusion zone</text>
+  <text x="300" y="256" text-anchor="middle" font-size="11.5" fill="#fff">(peak T ≥ liquidus)</text>
+  <text x="300" y="337" text-anchor="middle" font-size="11.5" fill="#7a5a00">heat-affected zone (≥ 1280 K)</text>
+  <text x="120" y="250" text-anchor="middle" font-size="11.5" fill="#555">start-up:</text>
+  <text x="120" y="266" text-anchor="middle" font-size="11.5" fill="#555">pool still growing</text>
+  <text x="200" y="400" text-anchor="middle" font-size="11.5" fill="#333">start</text>
+  <text x="700" y="400" text-anchor="middle" font-size="11.5" fill="#333">end</text>
+
+  <!-- ===== Panel B: cross-section ===== -->
+  <text x="24" y="456" font-size="14" font-weight="700" fill="#111">B  One cross-section (as cut and etched in the experiment)</text>
+
+  <!-- plate -->
+  <rect x="40" y="520" width="440" height="300" fill="#d9d9d9"/>
+  <rect x="40" y="490" width="440" height="30" fill="#f4f8fb"/>
+  <!-- HAZ: 305 wide, 204 deep from the final surface -->
+  <path d="M107.5 518 C107.5 640 170 722 260 722 C350 722 412.5 640 412.5 518 Z" fill="#f6e3a1"/>
+  <!-- fusion zone: 236 wide, 181 deep -->
+  <path d="M142 518 C142 620 195 699 260 699 C325 699 378 620 378 518 Z" fill="#e8833a" fill-opacity="0.85"/>
+  <!-- original plate level (dashed) and final surface with a slight bead -->
+  <line x1="40" y1="520" x2="480" y2="520" stroke="#111" stroke-dasharray="5 4" stroke-width="1.2"/>
+  <path d="M40 520 L130 520 C170 520 200 512 260 512 C320 512 350 520 390 520 L480 520" fill="none" stroke="#111" stroke-width="1.6"/>
+  <text x="44" y="512" font-size="11" fill="#333">original plate level (dashed)</text>
+
+  <!-- depth dimension from the final surface on the centreline -->
+  <line x1="260" y1="512" x2="260" y2="699" stroke="#111" stroke-width="1.4" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="292" y="600" font-size="13" font-weight="700" fill="#111">fusion depth</text>
+  <text x="292" y="616" font-size="13" font-weight="700" fill="#111">181 µm</text>
+  <text x="292" y="632" font-size="11" fill="#111">from the FINAL surface</text>
+  <!-- width dimension at the surface -->
+  <line x1="142" y1="540" x2="378" y2="540" stroke="#fff" stroke-width="1.4" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="150" y="558" font-size="12" fill="#fff" font-weight="700">width 236 µm</text>
+  <!-- HAZ labels -->
+  <text x="260" y="740" text-anchor="middle" font-size="11.5" fill="#7a5a00">HAZ: 305 µm wide, 204 µm deep</text>
+  <!-- keyhole sketch: what the X-ray cases measure -->
+  <path d="M232 512 C240 520 248 600 260 640 C272 600 280 520 288 512" fill="url(#hatch)" stroke="#2c7fb8" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="44" y="770" font-size="11.5" fill="#2c7fb8">Hatched: the keyhole while the laser passes (vapour cavity), what the</text>
+  <text x="44" y="786" font-size="11.5" fill="#2c7fb8">X-ray cases T1–T6 measure. Molten metal reaches deeper, so fusion</text>
+  <text x="44" y="802" font-size="11.5" fill="#2c7fb8">depth is a different quantity, measured differently (cut and etched).</text>
+
+  <!-- ===== Panel C: how it is judged ===== -->
+  <text x="510" y="456" font-size="14" font-weight="700" fill="#111">C  How the run is judged</text>
+  <rect x="510" y="472" width="366" height="122" rx="8" fill="#ffffff" stroke="#999"/>
+  <text x="526" y="496" font-size="12.5" fill="#111">1. Peak temperature of every cell over the run.</text>
+  <text x="526" y="518" font-size="12.5" fill="#111">2. In each section: centreline depth from the final</text>
+  <text x="541" y="534" font-size="12.5" fill="#111">surface to the deepest cell that melted.</text>
+  <text x="526" y="556" font-size="12.5" fill="#111">3. Mean over the 43 sections; also width and HAZ.</text>
+  <text x="526" y="578" font-size="12.5" fill="#111">4. Check that the depth is level across the window.</text>
+
+  <!-- pass band -->
+  <text x="510" y="626" font-size="12.5" font-weight="700" fill="#111">Pass rule, fixed before the run: ±20% on the depth</text>
+  <line x1="530" y1="680" x2="860" y2="680" stroke="#999"/>
+  <rect x="603" y="668" width="145" height="24" fill="#2e8b57" fill-opacity="0.18" stroke="#2e8b57"/>
+  <line x1="676" y1="660" x2="676" y2="700" stroke="#111" stroke-width="2"/>
+  <text x="676" y="654" text-anchor="middle" font-size="12" fill="#111">measured 181 µm</text>
+  <text x="603" y="716" text-anchor="middle" font-size="11.5" fill="#2e8b57">145</text>
+  <text x="748" y="716" text-anchor="middle" font-size="11.5" fill="#2e8b57">217 µm</text>
+  <text x="530" y="716" font-size="11" fill="#666">100</text>
+  <text x="845" y="716" font-size="11" fill="#666">300</text>
+
+  <text x="510" y="750" font-size="12" fill="#111">Why this case: T1 (129 W, 0.4 m/s) came out 43% too deep.</text>
+  <text x="510" y="768" font-size="12" fill="#111">C10 is slower still and on another machine. If it also comes</text>
+  <text x="510" y="786" font-size="12" fill="#111">out too deep, the slow-track error is real and not a quirk of</text>
+  <text x="510" y="804" font-size="12" fill="#111">one X-ray measurement. If it passes, T1 stays a single outlier.</text>
+</svg>

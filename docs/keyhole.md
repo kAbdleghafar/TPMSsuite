@@ -1364,6 +1364,26 @@ The rule, fixed before the runs, was ±20%.
   hand in the cooling tail, so there is no `_final.npz`. Its depth is steady over the window
   (122 ± 6 µm, no bubbles) and does not settle back.
 
+**A second test of slow tracks: Cook and Ritchie's experiment 10.** Cook and Ritchie (Opt. Laser
+Technol. 162 (2023) 109247) cut and etched 11 single tracks on a bare Ti-6Al-4V plate (beam radius
+71 µm). Their experiment 10, 120 W at 0.15 m/s, is slower and lower in power than T1, on another
+machine, and measured another way.
+- **What it measures:** the fusion zone, i.e. how deep metal melted, not the keyhole. The depth
+  is 181.2 µm, from the final surface on the track centreline.
+- **Case:** `keyhole_ti64.py C10` (also C5, C6 and C11, their other keyhole-mode tracks).
+- **Settings:** the measured set, alloy vapour, k/n 0.5 and 2.5 µm, all unchanged.
+- **GPU group:** `cook`; `COOK_CASES` picks the cases.
+- **Comparison:** `tools/lbm/fusion_zone_check.py` reads the run's peak temperatures (`_final.npz`).
+  In each cross-section from mid-track to 2 r₀ before the end it measures the depth from the final
+  surface to the deepest melted cell (liquidus 1933 K; Cook used 1928 K). It also reports the
+  width and the HAZ (1280 K), and whether the depth is level across the window.
+- **Verdict, fixed before the run:** the mean fusion depth within ±20% (145–217 µm). If the depth
+  still changes by more than 5% across the window, the verdict is provisional.
+- **Figure:** `docs/figures/cook_c10_check.svg`.
+
+Cook and Ritchie's own model absorbs a constant fraction at each reflection, with no Fresnel angle
+dependence. It needs 0.27 ± 0.03 in conduction mode and under-predicts the keyhole-mode tracks.
+
 **Next.** The NIST stationary spot at 2.5 µm (group `spot`), the slowest case of all, tests
 whether the slow-track error is in the absorption. After it, the k/n 1 runs of T2, T4 and Z200
 give the sensitivity.
