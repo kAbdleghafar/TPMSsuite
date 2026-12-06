@@ -102,6 +102,16 @@
       "url": "https://github.com/Barry-ZhangUofT/ML-model-for-the-Laser-absorptance",
       "access": "model file read; the 25 training rows extracted with ti64/zhang2025_gpr.py",
       "method": "2 rows measured (integrating sphere, r0 60 um); 23 rows the absorptance their CFD (VOF) model needed to match X-ray keyhole depths from the literature (Zhao et al. 2020, Huang et al. 2022), r0 50 um. Model-dependent: what their model needed, not a measurement"
+    },
+    "cook2023": {
+      "citation": "Cook P.S., Ritchie D.J. Determining the laser absorptivity of Ti-6Al-4V during laser powder bed fusion by calibrated melt pool simulation. Opt. Laser Technol. 162 (2023) 109247.",
+      "doi": "10.1016/j.optlastec.2023.109247",
+      "access": "full text read (PDF supplied by the user)",
+      "method": "11 single tracks on a bare wrought Ti-6Al-4V plate (ground, sand blasted), Concept Laser M2, argon, 1.07 um; fusion zone and HAZ measured on cross-sections (+/- 0.5 um); FLOW-3D WELD (VOF, 4 um cells, multiple specular reflections with a constant absorbed fraction per hit, recoil 0.56 p_atm exp(...)), absorptivity fitted to the dimensions; beam 1/e^2 radius 71 um at the plate surface (tapered to 30 um at 2.5 mm below); laser power calibrated to 3 %"
+    },
+    "simonds2021_via_cook": {
+      "citation": "Simonds B.J., Tanner J., Artusio-Glimpse A., Williams P.A., Parab N., Zhao C., Sun T. The causal relationship between melt pool geometry and energy absorption measured in real time during laser-based manufacturing. Appl. Mater. Today 23 (2021) 101049, as quoted by Cook and Ritchie 2023 (their ref. 27, Table 4).",
+      "access": "secondary: quoted value only; the paper itself was not read"
     }
   },
   "properties": {
@@ -376,6 +386,24 @@
         "value": 0.26,
         "units": "-",
         "notes": "minimal (flat-melt) absorptivity eta_m; the ray tracer's A0"
+      },
+      {
+        "source": "cook2023",
+        "status": "verified",
+        "model": "constant",
+        "value": 0.27,
+        "sd": 0.03,
+        "units": "-",
+        "notes": "molten Ti-6Al-4V in conduction mode: constant absorbed fraction per reflection fitted to the fusion and HAZ dimensions of their 7 conduction-mode tracks (0.252-0.295 by dimension; 0.03 combines +/-0.02 fit, 3 % power, 3 % c_p, 3 % k). Fitted to all 11 tracks, including the keyhole-mode ones whose width and depth are under-predicted: 0.33 +/- 0.03 (Table 3)"
+      },
+      {
+        "source": "simonds2021_via_cook",
+        "status": "secondary",
+        "model": "constant",
+        "value": 0.33,
+        "sd": 0.03,
+        "units": "-",
+        "notes": "molten Ti-6Al-4V during a 2 ms stationary exposure before a keyhole developed (light scattering, integrating sphere); matches nist_mds2525's 0.323 +/- 0.026 (probably the same set-up; not checked)"
       }
     ],
     "T_boil": [
@@ -1009,6 +1037,114 @@
         "r0_um": 60.0,
         "absorptance": 0.642,
         "kind": "measured"
+      }
+    ]
+  },
+  "tracks_cook2023": {
+    "source": "cook2023",
+    "status": "verified",
+    "notes": "Table 1: fusion zone and heat-affected zone (alpha+beta -> beta, ~1280 K) of single tracks on a bare plate. Depths are measured at the mid-point of the cross-section from the FINAL surface down to the zone boundary, widths between the points where the boundary reaches the final surface (Sect. 4). Beam 1/e^2 radius 71 um at the plate surface. Experiments 5, 6, 10 and 11 are keyhole mode (aspect ratio 0.7-1.07); fitted absorptivity 0.27 uses 1-4 and 7-9.",
+    "r0_um": 71.0,
+    "uncertainty_um": 0.5,
+    "rows": [
+      {
+        "experiment": 1,
+        "P_W": 50,
+        "v_m_s": 0.2,
+        "fusion_width_um": 69.7,
+        "fusion_depth_um": 14.9,
+        "haz_width_um": 119.0,
+        "haz_depth_um": 39.7
+      },
+      {
+        "experiment": 2,
+        "P_W": 60,
+        "v_m_s": 0.3,
+        "fusion_width_um": 83.4,
+        "fusion_depth_um": 19.2,
+        "haz_width_um": 121.8,
+        "haz_depth_um": 40.2
+      },
+      {
+        "experiment": 3,
+        "P_W": 60,
+        "v_m_s": 0.6,
+        "fusion_width_um": 66.8,
+        "fusion_depth_um": 12.4,
+        "haz_width_um": 107.2,
+        "haz_depth_um": 30.4
+      },
+      {
+        "experiment": 4,
+        "P_W": 120,
+        "v_m_s": 0.6,
+        "fusion_width_um": 126.1,
+        "fusion_depth_um": 42.7,
+        "haz_width_um": 156.0,
+        "haz_depth_um": 57.8
+      },
+      {
+        "experiment": 5,
+        "P_W": 240,
+        "v_m_s": 0.6,
+        "fusion_width_um": 211.3,
+        "fusion_depth_um": 148.1,
+        "haz_width_um": 263.5,
+        "haz_depth_um": 169.3
+      },
+      {
+        "experiment": 6,
+        "P_W": 300,
+        "v_m_s": 0.6,
+        "fusion_width_um": 247.0,
+        "fusion_depth_um": 204.0,
+        "haz_width_um": 310.2,
+        "haz_depth_um": 217.9
+      },
+      {
+        "experiment": 7,
+        "P_W": 120,
+        "v_m_s": 0.3,
+        "fusion_width_um": 148.4,
+        "fusion_depth_um": 53.0,
+        "haz_width_um": 200.5,
+        "haz_depth_um": 77.0
+      },
+      {
+        "experiment": 8,
+        "P_W": 120,
+        "v_m_s": 1.2,
+        "fusion_width_um": 83.9,
+        "fusion_depth_um": 19.9,
+        "haz_width_um": 112.8,
+        "haz_depth_um": 39.7
+      },
+      {
+        "experiment": 9,
+        "P_W": 120,
+        "v_m_s": 1.8,
+        "fusion_width_um": 70.1,
+        "fusion_depth_um": 15.4,
+        "haz_width_um": 104.1,
+        "haz_depth_um": 33.0
+      },
+      {
+        "experiment": 10,
+        "P_W": 120,
+        "v_m_s": 0.15,
+        "fusion_width_um": 235.6,
+        "fusion_depth_um": 181.2,
+        "haz_width_um": 305.1,
+        "haz_depth_um": 204.0
+      },
+      {
+        "experiment": 11,
+        "P_W": 360,
+        "v_m_s": 0.6,
+        "fusion_width_um": 236.0,
+        "fusion_depth_um": 252.9,
+        "haz_width_um": 331.2,
+        "haz_depth_um": 278.1
       }
     ]
   }

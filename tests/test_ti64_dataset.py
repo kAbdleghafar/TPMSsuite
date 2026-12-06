@@ -156,3 +156,15 @@ def test_nist_xray_depths_and_segmentation():
     assert dep == pytest.approx(80.0 * np.cos(np.arctan(a * fig["sx"] / fig["sy"])), abs=2.0)
     assert x == pytest.approx((300 + fig["box"][2] - fig["x0"]) / fig["sx"], abs=3.0)
     assert np.isnan(X.keyhole_depth(np.full((400, 600), 128.0), a, b, fig)[0])
+
+
+def test_cook2023_tracks_and_absorptivity():
+    d = ti64.load()
+    t = d["tracks_cook2023"]
+    assert len(t["rows"]) == 11 and t["r0_um"] == 71.0
+    e10 = [r for r in t["rows"] if r["experiment"] == 10][0]
+    assert (e10["P_W"], e10["v_m_s"], e10["fusion_depth_um"]) == (120, 0.15, 181.2)
+    for r in t["rows"]:                              # HAZ encloses the fusion zone
+        assert r["haz_width_um"] > r["fusion_width_um"] and r["haz_depth_um"] > r["fusion_depth_um"]
+    a = {e["source"]: e["value"] for e in d["properties"]["absorptivity_flat_1070nm"]}
+    assert a["cook2023"] == 0.27 and a["gan2021"] == 0.26
