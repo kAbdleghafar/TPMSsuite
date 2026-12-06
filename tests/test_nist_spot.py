@@ -33,6 +33,8 @@ def test_spot_check_windows_and_verdicts():
     assert r["flat"]["absorbed"]["mean"] == pytest.approx(0.323)
     assert r["onset_ms"]["depth_half_r0"] == pytest.approx(0.901, abs=0.011)
     assert "note" not in r
+    cam = r["late"]["camera"]
+    assert cam["frames"] == 26 and cam["depth_min_um"] == pytest.approx(120.0) and cam["share_below_33um"] == 0.0
     bad = NC.check(synthetic_run(depth_late=160e-6, ab_late=0.80))
     assert not bad["late"]["depth_pass"] and not bad["late"]["absorbed_pass"]
     short = NC.check(synthetic_run(t_end=1.0e-3))

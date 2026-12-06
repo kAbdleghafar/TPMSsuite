@@ -63,6 +63,18 @@ def check(run):
                 r["absorbed_error"] = a - m["eta"]
                 r["absorbed_pass"] = abs(r["absorbed_error"]) <= m["eta_sd"]
         out[k] = r
+    # descriptive, not a verdict: the late window as the X-ray camera saw it, one frame every 20 us
+    # (measured: 25 frames, depth 33-151 um), against the run's fluctuation
+    lo, hi = w["late"]["t_ms"]
+    frames = np.arange(lo, hi + 1e-9, 0.020)
+    m = (t >= lo) & (t <= hi) & np.isfinite(depth)
+    if m.sum() > 1:
+        d20 = np.interp(frames, t[m], depth[m])
+        out["late"]["camera"] = dict(frames=int(frames.size), depth_min_um=float(d20.min()),
+                                     depth_max_um=float(d20.max()), depth_mean_um=float(d20.mean()),
+                                     depth_sd_um=float(d20.std()),
+                                     share_below_33um=float(np.mean(depth[m] < 33.0)),
+                                     measured_range_um=[33.0, 151.0])
     half = 0.5 * (fa["eta"] + w["late"]["eta"])
     out["onset_ms"] = dict(measured=w["keyhole_onset_ms"],
                            depth_half_r0=first_time(t, depth >= 0.5 * run["r0"] * 1e6),
@@ -100,6 +112,11 @@ def main(argv=None):
             line += (f" (measured {x['measured']['eta']} +/- {x['measured']['eta_sd']}; "
                      f"error {fmt(x.get('absorbed_error'), '{:+.3f}')}, pass {x.get('absorbed_pass')})")
         print(line)
+    c = r["late"].get("camera")
+    if c:
+        print(f"  1.50-2.00 ms sampled every 20 us like the camera ({c['frames']} frames): depth "
+              f"{c['depth_min_um']:.0f}-{c['depth_max_um']:.0f} um (measured 33-151), mean {c['depth_mean_um']:.1f} "
+              f"+/- {c['depth_sd_um']:.1f}; below 33 um {c['share_below_33um']:.0%} of the time")
     o = r["onset_ms"]
     print(f"  keyhole onset: depth r0/2 at {fmt(o['depth_half_r0'])} ms, absorbed {o['halfway']:.3f} at "
           f"{fmt(o['absorbed_halfway'])} ms (measured {o['measured']} ms)")
