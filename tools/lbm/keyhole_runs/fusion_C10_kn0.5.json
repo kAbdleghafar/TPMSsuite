@@ -8,11 +8,12 @@
  "dx_um": 2.5,
  "T_liquidus_K": 1933.0,
  "T_haz_K": 1280.0,
+ "floating_metal_cells": 14,
  "fusion_depth": {
-  "mean_um": 159.28055519281432,
-  "sd_um": 20.4926525805115,
+  "mean_um": 156.19915984397713,
+  "sd_um": 3.6252058903944926,
   "measured_um": 181.20000000000002,
-  "error": -0.12096823845025217
+  "error": -0.13797373154538017
  },
  "fusion_width": {
   "mean_um": 253.95348837209306,
@@ -21,10 +22,10 @@
   "error": 0.0779010542109213
  },
  "haz_depth": {
-  "mean_um": 196.25729937886078,
-  "sd_um": 20.945360025279662,
+  "mean_um": 193.17590403002362,
+  "sd_um": 3.6427629272115416,
   "measured_um": 204.0,
-  "error": -0.0379544148095059
+  "error": -0.05305929397047249
  },
  "haz_width": {
   "mean_um": 404.8837209302324,
@@ -32,9 +33,10 @@
   "measured_um": 305.09999999999997,
   "error": 0.32705251042357397
  },
- "surface_rise_um": -33.91711922579032,
- "fusion_depth_change_across_window_um": 13.06953994718716,
- "steady": false,
+ "surface_rise_um": -36.99851457462753,
+ "fusion_depth_below_plate_um": 193.19767441860466,
+ "fusion_depth_change_across_window_um": -0.3765488477388251,
+ "steady": true,
  "fusion_depth_pass": true,
  "profile": {
   "x_um": [
@@ -120,7 +122,7 @@
    155.77,
    155.45,
    157.5,
-   290.0,
+   157.5,
    160.49,
    161.01,
    162.5,

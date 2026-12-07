@@ -82,6 +82,8 @@ def test_fusion_zone_check_on_a_synthetic_pool():
             dep = 100e-6 * np.sqrt(1 - ((y[j] - yc) / 30e-6) ** 2)
             k0 = int(np.ceil((z_surf - dep) / dx))
             T[:, j, k0:npl + 2] = 1700.0
+    fill[30, 19:22, 44:47] = 1.0                  # a hot spatter drop (one cell thick) in flight above the centreline
+    T[30, 19:22, 44:47] = 1700.0
     run = dict(case="CX", dx=dx, r0=20e-6, x_start=50e-6, x_end=250e-6, y=yc, z_surface=z_surf,
                T_liquidus_K=1933.0, measured_fusion_depth=100e-6, measured_fusion_width=60e-6)
     r = FZ.check(run, dict(fill=fill, T_peak=T))
@@ -89,7 +91,11 @@ def test_fusion_zone_check_on_a_synthetic_pool():
     assert r["fusion_depth"]["mean_um"] == pytest.approx(102.0, abs=dx * 1e6)
     assert r["fusion_width"]["mean_um"] == pytest.approx(60.0, abs=2 * dx * 1e6)
     assert r["fusion_depth_pass"] and r["steady"]
+    assert r["fusion_depth"]["sd_um"] < dx * 1e6 and r["floating_metal_cells"] == 9   # the drop is ignored
     assert r["surface_rise_um"] == pytest.approx(2.0, abs=0.1)
+    # below the original plate: the melted cells' floor, within one cell above the 100 um ellipse
+    assert 100.0 - dx * 1e6 - 1e-9 <= r["fusion_depth_below_plate_um"] <= 100.0
+    assert r["fusion_depth_below_plate_um"] == pytest.approx(r["fusion_depth"]["mean_um"] - r["surface_rise_um"])
     assert r["haz_depth"]["mean_um"] == pytest.approx(r["fusion_depth"]["mean_um"])   # same field here
 
 

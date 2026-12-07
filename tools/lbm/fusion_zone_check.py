@@ -7,12 +7,17 @@ over the steady part of the track:
 
 * final surface on the track centreline: the top of the metal column there (fill > 1/2 below,
   plus the fill of the partly filled cell on top), as Cook and Ritchie measure "from the final
-  surface location (not the original plate level)";
+  surface location (not the original plate level)". Only metal connected to the plate counts:
+  spatter drops still in flight above the track are removed first;
 * fusion depth: from that surface down to the bottom face of the lowest centreline cell whose peak
   temperature reached the liquidus (the run's property set: 1933 K for Mohr's set, Cook used
   1928 K); HAZ depth the same at 1280 K (their alpha+beta -> beta transition);
 * fusion width: the span across the track of the columns whose top metal cell melted (Cook: the
   two points where the fusion boundary reaches the final surface); HAZ width the same at 1280 K.
+
+The fusion depth below the original plate level is reported too. On a short simulated track the
+melt carries metal backwards, so the second half can end below the plate level (and the first
+half above it) where a long track would be nearly level; the two depths bracket that.
 
 Steady part: from the middle of the track to 2 r0 before its end, where the laser stopped. The
 verdict, fixed before the run: the mean fusion depth within +/- 20 % of the measured one. The
@@ -27,6 +32,7 @@ import os
 import sys
 
 import numpy as np
+from scipy import ndimage
 
 T_HAZ_K = 1280.0
 K0 = 273.15
@@ -68,9 +74,20 @@ def section(fill, T_peak, i, j, dx, T_C):
     return depth, (b - a + 1) * dx, surf
 
 
+def plate_metal(fill):
+    """``fill`` with metal not connected to the plate (drops in flight) set to 0: the cells with
+    fill > 1/2 face-connected to the plate's bottom metal layer (z cell 1), and the partly filled
+    cells next to them."""
+    lab, _ = ndimage.label(fill > 0.5)
+    keep = np.unique(lab[:, :, 1])
+    keep = keep[keep > 0]
+    plate = np.isin(lab, keep)
+    return np.where(ndimage.binary_dilation(plate), fill, 0.0).astype(np.float32), int((lab > 0).sum() - plate.sum())
+
+
 def check(run, final):
     dx = run["dx"]
-    fill = np.asarray(final["fill"], np.float32)
+    fill, floating = plate_metal(np.asarray(final["fill"], np.float32))
     T_peak = np.asarray(final["T_peak"], np.float32)
     x0, x1, r0 = run["x_start"], run["x_end"], run["r0"]
     lo, hi = 0.5 * (x0 + x1), x1 - 2.0 * r0
@@ -86,7 +103,8 @@ def check(run, final):
         rows.append((xs[i], fd, fw, hd, hw, surf - run["z_surface"]))
     a = np.array(rows)
     out = dict(case=run["case"], window_x_um=[lo * 1e6, hi * 1e6], sections=int(len(a)), dx_um=dx * 1e6,
-               T_liquidus_K=run["T_liquidus_K"], T_haz_K=run.get("T_haz_K", T_HAZ_K))
+               T_liquidus_K=run["T_liquidus_K"], T_haz_K=run.get("T_haz_K", T_HAZ_K),
+               floating_metal_cells=floating)
     if len(a) == 0:
         out["note"] = "no sections in the steady window"
         return out
@@ -100,6 +118,7 @@ def check(run, final):
             r["error"] = float(np.mean(v) / m - 1.0)
         out[n] = r
     out["surface_rise_um"] = float(np.mean(a[:, 5]) * 1e6)     # final surface above the original plate
+    out["fusion_depth_below_plate_um"] = float(np.mean(a[:, 1] - a[:, 5]) * 1e6)
     fd = a[:, 1]
     if len(a) > 2:
         slope = np.polyfit(a[:, 0], fd, 1)[0]                   # m per m
@@ -137,7 +156,8 @@ def main(argv=None):
             print(f"  {n:13s} {x['mean_um']:6.1f} +/- {x['sd_um']:4.1f} um (measured {x['measured_um']:.1f}{err})")
     if "fusion_depth_change_across_window_um" in r:
         print(f"  fusion depth changes by {r['fusion_depth_change_across_window_um']:+.1f} um across the window "
-              f"(steady: {r['steady']}); final surface {r['surface_rise_um']:+.1f} um from the plate")
+              f"(steady: {r['steady']}); final surface {r['surface_rise_um']:+.1f} um from the plate, "
+              f"fusion depth below the plate {r['fusion_depth_below_plate_um']:.1f} um")
     if "fusion_depth_pass" in r:
         print(f"  verdict (+/-20 % on the fusion depth): {'pass' if r['fusion_depth_pass'] else 'fail'}"
               + ("" if r["steady"] else " (pool not steady: provisional)"))

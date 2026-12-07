@@ -1384,9 +1384,40 @@ machine, and measured another way.
 Cook and Ritchie's own model absorbs a constant fraction at each reflection, with no Fresnel angle
 dependence. It needs 0.27 ± 0.03 in conduction mode and under-predicts the keyhole-mode tracks.
 
-**Next.** C10 on the GPU (group `cook`). The NIST stationary spot, run first, is below: the
-slow-track error is not in the absorption. After C10, the k/n 1 runs of T2, T4 and Z200 give the
-sensitivity.
+**C10 on the GPU** (`C10_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32`, 11.9 M cells, 343,334 steps in
+13.8 h; mass error 2e-8, energy residual 7e-5; `fusion_C10_kn0.5.json`). 43 sections at
+x = 402–510 µm:
+
+| | run | measured | error |
+|---|---|---|---|
+| fusion depth, from the final surface | 156.2 ± 3.6 µm | 181.2 µm | −14%, **pass** |
+| fusion depth, below the original plate | 193.2 µm | — | (+7% against 181.2) |
+| fusion width | 254.0 ± 4.8 µm | 235.6 µm | +8% |
+| HAZ depth (1280 K), from the final surface | 193.2 ± 3.6 µm | 204.0 µm | −5% |
+| HAZ width | 404.9 ± 12.8 µm | 305.1 µm | +33% |
+
+- **Steady:** the depth changes by −0.4 µm across the window.
+- **Keyhole:** over the second half of the track it is 154 ± 21 µm deep (85–186), and the run
+  absorbs 0.648 ± 0.038. Molten metal reaches about 40 µm below the keyhole's mean depth. 175
+  bubbles form; none freezes into a pore.
+- **The final surface is a trench, 37 µm below the plate in the window.** The melt carried metal
+  backwards: over the first half of the track the surface ends above the plate, over the second
+  half below it, with the total metal unchanged. A track long enough to reach a steady surface
+  would be nearly level, so the measured depth of a long track falls between the two rows above,
+  −14% and +7%. Cook and Ritchie's track length was not recorded here. Both pass.
+- **The HAZ is too wide at the surface (+33%) but about right in depth.** It is not a verdict, and
+  the cause is not known. The trench's edges, light reflected onto the surface beside the track,
+  or the 1280 K threshold for what etches as HAZ could each contribute.
+- **A spatter drop in flight broke one section** in the first comparison: the script took the
+  drop as the surface and gave a 290 µm depth there (mean 159.3 ± 20.5 µm, "not steady"). It now
+  counts only metal connected to the plate; the test has a drop in it.
+
+**What C10 says about T1.** On a track slower than T1 and at a similar power, the solver's fusion
+depth passes. So slow tracks are not too deep as a rule. With the stationary spot (depth within
+±20%, absorption right in a deep keyhole), T1's +43% looks specific to that case or its
+measurement, not a bias of the solver at low speed. The keyhole forming too early (spot) remains.
+
+**Next.** The k/n 1 runs of T2, T4 and Z200 give the sensitivity.
 
 **A test of deep keyholes: NIST's stationary spot.** The depth errors run from too deep on
 slow, low-power tracks (T1 at 0.4 m/s +43%, T3 at 0.6 m/s +18%, Z200 at 200 W +14%) to too
@@ -1471,7 +1502,7 @@ strong just above boiling would do both, and would matter less in the high-power
 far into keyhole mode. This is a hypothesis, not shown. The ±20% verdicts of the six scan cases
 are unchanged.
 
-**Next.** The GPU group `cook` (C10, fusion depth on a slow track):
+**Next.** The GPU group `cook` (C10, fusion depth on a slow track; result above):
 `WINDOW=1 KN=0.5 bash tools/lbm/run_closed_keyhole_gpu.sh cook`.
 
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
