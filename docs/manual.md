@@ -1166,9 +1166,42 @@ law; `--gamma-al` sets the Al activity; `AlloyEvaporation` in `tpmsfem.process`)
 `--props measured` is `mohr2020` with the flat-surface absorptivity A0 = 0.323 NIST measured
 before the keyhole formed; `--A0` and `--k-over-n` set the ray tracer's optics directly. The GPU
 group `measured` runs T2, T4 and Z200 with `--props measured --vapour alloy` (`KN=` sets k/n).
-Case `NSPOT` (`--scenario spot`, `--dwell`) holds the beam still: NIST's stationary spot, 102 W for
-2.0 ms. The group `spot` runs it with the measured set at k/n 0.5, and `tools/lbm/nist_spot_check.py`
-compares it with the measured absorptance (0.652 at 1.5–2.0 ms) and X-ray depth.
+
+**Validated settings (v1.1).** The validation runs of the flow solver all use
+`--props measured --vapour alloy --k-over-n 0.5 --surface-T extrapolated`, 2.5 µm cells and float32
+on the GPU (`DTYPE=float32`, files `*_vapAlloy_measured_kn0.5_f32*`). k/n = 0.5 is calibrated on
+the one track with absorptance measured during the X-ray video (Z200: 0.498 against 0.495); nothing
+else is tuned. A run is judged on the mean over the second half of the laser-on time, within ±20%.
+
+| GPU group | cases | compared with | check |
+|---|---|---|---|
+| `measured` (`KN=0.5`; `MEASURED_CASES`, default T2, T4, Z200) | Gan et al.'s T1–T6, Z200 | X-ray keyhole depth | `keyhole_figure.py validate RUN.json ...` |
+| `spot` | `NSPOT`: NIST's stationary spot, 102 W for 2.0 ms (`--scenario spot`, `--dwell`) | absorptance 0.323 (flat) and 0.652 ± 0.063 (1.5–2.0 ms); X-ray depth 80 ± 24 and 116 ± 25 µm | `nist_spot_check.py` |
+| `cook` (`COOK_CASES`, default C10) | Cook and Ritchie 2023's keyhole-mode tracks C5, C6, C10, C11 (r₀ 71 µm) | fusion depth and width from etched cross-sections | `fusion_zone_check.py` |
+
+```bash
+WINDOW=1 KN=0.5 MEASURED_CASES="T1:150e-6 T3:200e-6 T5:250e-6 T6:250e-6" bash tools/lbm/run_closed_keyhole_gpu.sh measured
+WINDOW=1 KN=0.5 bash tools/lbm/run_closed_keyhole_gpu.sh spot
+WINDOW=1 KN=0.5 COOK_CASES="C10 C11" bash tools/lbm/run_closed_keyhole_gpu.sh cook
+```
+
+* **`nist_spot_check.py RUN.json [--out]`** gives the mean and standard deviation of the depth and
+  of the absorbed fraction in each measured window, the verdicts (depth ±20%, absorption within the
+  measured SD), the keyhole onset against 0.85 ms, and the late window sampled every 20 µs like the
+  camera (range, and the share of time below the camera's 33 µm minimum).
+* **`fusion_zone_check.py RUN.json [--out]`** reads the finished run's peak temperatures
+  (`_final.npz`, kept by every track run). In each cross-section from mid-track to 2 r₀ before the
+  end it measures, on the centre line, the fusion depth from the final surface to the deepest cell
+  that reached the liquidus, as Cook and Ritchie measure it, and the width where the melted zone
+  meets the surface. It does the same for the heat-affected zone (1280 K). It counts only metal
+  connected to the plate, so spatter in flight is ignored. It also reports the depth below the
+  original plate, the final surface's height (`surface_rise_um`), and whether the depth changes
+  by more than 5% across the window (`steady`).
+* **Short tracks end below the plate.** On a 500 µm track the melt carries metal backwards: the
+  first half ends raised and the second half sunken (37 µm on C10). A long track would be nearly
+  level, so compare both depths the check reports.
+* **Track runs** record `x_start` and `x_end` in their json; spot runs record `measured_windows`,
+  Cook cases `measured_fusion_*` and `T_liquidus_K` of the property set.
 
 **Results so far** (details in [keyhole.md](keyhole.md)):
 
@@ -1183,7 +1216,11 @@ compares it with the measured absorptance (0.652 at 1.5–2.0 ms) and X-ray dept
 | break-through, CoCrFeMnNi 90 µm slab over powder | open at 92 µs; 240,000 µm³ of powder melted, 60 µm deep, under a 100 µm track |
 | gyroid map (Gan depth vs solid below each scan point) | keyhole reaches the powder under 23 % of every layer (32 % at its deepest), 37 % in 0.2–0.3 mm walls; conduction pool 5 % |
 | scan paths | a gyroid layer has 28–44 track ends per mm², 5–8× a solid block |
-| pending (GPU) | the six X-ray cases at 2.5 µm; Martin's turns with and without constant-Ke power; slabs of 90–250 µm |
+| flow solver, Gan et al.'s six Ti-6Al-4V X-ray tracks (validated settings above) | 5 of 6 within ±20%, mean absolute error 17%; T1 (129 W, 0.4 m/s) +43% |
+| calibration, NIST Z200 (200 W, 0.7 m/s) | absorbed 0.498 against 0.495 ± 0.019; depth +14% against our segmentation |
+| NIST stationary spot (102 W, 2 ms) | depth +19% and −11% in the two windows; absorbed 0.56 against 0.65 (0.66 when deeper than 90 µm); keyhole opens at 0.30 ms against 0.85 ms |
+| Cook and Ritchie C10 (120 W, 0.15 m/s) | fusion depth 156 µm from the final surface against 181 µm (−14%), 193 µm below the plate; width +8% |
+| pending (GPU) | k/n 1 sensitivity (T2, T4, Z200); Martin's turns with and without constant-Ke power; slabs of 90–250 µm |
 
 Tutorials: [18](tutorials/18_porosity_keyhole_maps.md) (laws and maps) and
 [21](tutorials/21_keyholes.md) (dynamics and closed keyholes).

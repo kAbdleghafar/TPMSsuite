@@ -87,7 +87,8 @@
 #            2025); with the v1.0 vapour and with --vapour alloy, extrapolated surface temperature
 #   measured all the new material data together: --props measured (Mohr 2020 liquid rho, c_p, k,
 #            sigma(T), viscosity; NIST flat-surface absorptivity 0.32) and --vapour alloy, for
-#            MEASURED_CASES (default T2, T4, Z200), extrapolated surface temperature; KN sets the
+#            MEASURED_CASES (default T2, T4, Z200; the validation added T1:150e-6 T3:200e-6 T5:250e-6
+#            T6:250e-6), extrapolated surface temperature; KN sets the
 #            ray tracer's k/n (default 1); compared with the surfaceT runs (T2, T4) and the
 #            nist v1.0 run (Z200) in keyhole_runs/measured_comparison.json
 #   spot     NIST mds2-2525's stationary spot (case NSPOT: 102 W for 2.0 ms, r0 61.25 um, a 500 um
