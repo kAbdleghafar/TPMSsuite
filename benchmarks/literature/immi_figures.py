@@ -1,4 +1,4 @@
-"""Figures 1-6 of the TPMSsuite v1.0 paper, drawn to the IMMI (Springer) artwork rules.
+"""Figures 1-7 of the TPMSsuite v1.1 paper, drawn to the IMMI (Springer) artwork rules.
 
 Rules applied: no titles inside the figures (captions carry them); widths 84 mm (one column)
 or 174 mm (two columns); Arial/Helvetica, with Liberation Sans (metric-compatible) as the
@@ -8,7 +8,7 @@ vector PDF and EPS and as a 600 dpi LZW TIFF to docs/img/immi/.
 
 Everything is read from the result files of the validated runs; nothing is recomputed except
 the closed-form keyhole law and the porosity criteria evaluated on the stored melt pools.
-Run from anywhere:  python benchmarks/literature/immi_figures.py [1 2 3 4 5 6]
+Run from anywhere:  python benchmarks/literature/immi_figures.py [1 2 3 4 5 6 7]
 """
 import json
 import os
@@ -87,9 +87,9 @@ STAGES = (
     ("3  Mechanics and heat", "Matrix-free FE with multigrid; elasticity, J2 plasticity, homogenization, heat",
      "Validated: cell stiffness (4.1), thermo-mechanical build of the AM-Bench bridge (4.2)", "valid"),
     ("4  Laser process", "Scan paths, melt pool, keyhole and porosity maps, free-surface melt flow",
-     "Validated: melt-pool size (4.3), keyhole depth (4.4), porosity regimes (4.5)", "valid"),
+     "Validated: melt-pool size (4.3), keyhole depth (4.4), porosity regimes (4.5), keyhole flow (4.6)", "valid"),
     ("5  Microstructure", "Phase field of cells and segregation; 3-D grain cellular automaton",
-     "Shipped with v1.0, not claimed as validated (Sect. 5)", "dash"),
+     "Shipped with v1.1, not claimed as validated (Sect. 5)", "dash"),
 )
 
 
@@ -120,7 +120,7 @@ def fig1():
     ky = ys[-1] - 6.0
     ax.add_patch(FancyBboxPatch((x0, ky - 1.6), 6.0, 3.2, boxstyle="round,pad=0,rounding_size=0.6", fc=fill,
                                 ec=BLUE, lw=1.2))
-    ax.text(x0 + 8.0, ky, "stage with calculations validated in v1.0", fontsize=7, va="center")
+    ax.text(x0 + 8.0, ky, "stage with calculations validated in v1.1", fontsize=7, va="center")
     kx = x0 + 70.0
     ax.add_patch(FancyBboxPatch((kx, ky - 1.6), 6.0, 3.2, boxstyle="round,pad=0,rounding_size=0.6", fc="white",
                                 ec=INK, lw=0.7, ls="--"))
@@ -399,7 +399,7 @@ def fig6():
     ax.set_ylim(92, 308)
     ax.set_xlabel("scan speed [m/s]")
     ax.set_ylabel("laser power [W]")
-    ax.legend(loc="upper left", bbox_to_anchor=(-0.2, -0.17), ncol=3, fontsize=6, title="reported by Locatelli et al. [20]",
+    ax.legend(loc="upper left", bbox_to_anchor=(-0.2, -0.17), ncol=3, fontsize=6, title="reported by Locatelli et al. [23]",
               title_fontsize=6, alignment="left", columnspacing=0.8, handletextpad=0.2)
     cax = fig.add_axes([0.83, 0.27, 0.03, 0.71])
     cb = fig.colorbar(im, cax=cax)
@@ -409,10 +409,166 @@ def fig6():
     save(fig, "Fig6")
 
 
+# --------------------------------------------------------------------------- Fig. 7
+KR = os.path.join(ROOT, "tools", "lbm", "keyhole_runs")
+NSPOT = os.path.join(KR, "NSPOT_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32")
+C10 = os.path.join(KR, "C10_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32")
+
+
+def fig7():
+    """The two tests of Sect. 4.6 beyond the six X-ray tracks: NIST's stationary spot (a, b) and Cook and
+    Ritchie's experiment 10 (c, d), from the stored runs."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "lbm"))
+    import fusion_zone_check as FZ
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    from matplotlib.colors import ListedColormap
+
+    sp = json.load(open(NSPOT + ".json"))
+    w = sp["measured_windows"]
+    L = [r for r in sp["log"] if r.get("laser_on")]
+    t = np.array([r["t"] for r in L]) * 1e3
+    d = np.array([r["depth"] for r in L]) * 1e6
+    a = np.array([r["ray_absorbed"] for r in L])
+
+    fig = plt.figure(figsize=(TWO, 118 * MM))
+    gs = fig.add_gridspec(2, 2, height_ratios=[1, 1.25], left=0.075, right=0.985, top=0.965, bottom=0.13,
+                          hspace=0.42, wspace=0.40)
+
+    def window(ax, lo, hi, m, sd, txt=None):
+        ax.add_patch(plt.Rectangle((lo, m - sd), hi - lo, 2 * sd, fc=BAND, ec="none", zorder=1))
+        ax.plot([lo, hi], [m, m], color=INK, lw=1.4, zorder=3, solid_capstyle="butt")
+        if txt:
+            ax.text(0.5 * (lo + hi), m + sd + 0.02 * ax.get_ylim()[1], txt, ha="center", va="bottom", fontsize=6.5,
+                    zorder=4, bbox=dict(boxstyle="square,pad=0.1", fc="white", ec="none"))
+
+    # a: keyhole depth
+    ax = fig.add_subplot(gs[0, 0])
+    ax.set_xlim(0, 2.0)
+    ax.set_ylim(0, 230)
+    ax.plot(t, d, color=BLUE, lw=0.5, zorder=2)
+    for k in ("early", "late"):
+        m = w[k]
+        window(ax, m["t_ms"][0], m["t_ms"][1], m["depth_um"], m["sd"],
+               f"{m['depth_um']:.0f} ± {m['sd']:.0f}")
+    ax.axvline(w["keyhole_onset_ms"], color=INK, lw=0.6, ls="--", zorder=1)
+    ax.text(w["keyhole_onset_ms"] + 0.02, 4, "measured\nonset", ha="left", va="bottom", fontsize=6.5, zorder=4,
+            bbox=dict(boxstyle="square,pad=0.1", fc="white", ec="none"))
+    ax.set_xlabel("time [ms]")
+    ax.set_ylabel("keyhole depth [µm]")
+    style(ax)
+    label(ax, "a", x=-0.13)
+    ax.legend(handles=[Line2D([], [], color=BLUE, lw=0.8, label="simulated"),
+                       Line2D([], [], color=INK, lw=1.4, label="measured (X-ray), mean ± SD")],
+              loc="upper left", bbox_to_anchor=(0.0, 1.0), frameon=True, facecolor="white", edgecolor="none",
+              framealpha=1.0)
+    # b: absorbed fraction
+    ax = fig.add_subplot(gs[0, 1])
+    ax.set_xlim(0, 2.0)
+    ax.set_ylim(0, 1.0)
+    ax.plot(t, a, color=BLUE, lw=0.5, zorder=2)
+    fa = w["flat_absorptance"]
+    window(ax, fa["t_ms"][0], fa["t_ms"][1], fa["eta"], fa["sd"], f"{fa['eta']:.2f} (A0)")
+    lw_ = w["late"]
+    window(ax, lw_["t_ms"][0], lw_["t_ms"][1], lw_["eta"], lw_["eta_sd"], f"{lw_['eta']:.2f} ± {lw_['eta_sd']:.2f}")
+    ax.axvline(w["keyhole_onset_ms"], color=INK, lw=0.6, ls="--", zorder=1)
+    ax.set_xlabel("time [ms]")
+    ax.set_ylabel("absorbed fraction of the beam")
+    style(ax)
+    label(ax, "b", x=-0.13)
+    ax.legend(handles=[Line2D([], [], color=BLUE, lw=0.8, label="simulated (ray tracer)"),
+                       Line2D([], [], color=INK, lw=1.4, label="measured (integrating sphere), mean ± SD")],
+              loc="lower right", frameon=True, facecolor="white", edgecolor="none", framealpha=1.0)
+
+    # c: C10 centre plane at the median keyhole depth of the second half of the track
+    run = json.load(open(C10 + ".json"))
+    sec = np.load(C10 + "_sections.npz")
+    dx, zs = run["dx"], run["z_surface"]
+    TL = run["T_liquidus_K"] - 273.15
+    TH = run.get("T_haz_K", 1280.0) - 273.15
+    log = {round(r["t"] * 1e6): r for r in run["log"]}
+    cand = [(i, ti, log[round(ti * 1e6)]["depth"]) for i, ti in enumerate(sec["t"])
+            if 1.7e-3 < ti < 3.0e-3 and round(ti * 1e6) in log]
+    i, ti, dep = sorted(cand, key=lambda c: c[2])[len(cand) // 2]
+    nx, nz = sec["fill"].shape[1:]
+    X = ((np.arange(nx) + 0.5) * dx - log[round(ti * 1e6)]["x_l"]) * 1e6
+    Z = ((np.arange(nz) + 0.5) * dx - zs) * 1e6
+    sx, sz = (X > -330) & (X < 140), (Z > -250) & (Z < 40)
+    f = sec["fill"][i].astype(np.float32)[np.ix_(sx, sz)]
+    T = sec["T"][i].astype(np.float32)[np.ix_(sx, sz)]
+    cmap = plt.get_cmap("inferno").copy()
+    cmap.set_bad("#e9edf1")
+    ax = fig.add_subplot(gs[1, 0])
+    im = ax.pcolormesh(X[sx], Z[sz], np.ma.masked_where(f < 0.5, T).T, cmap=cmap, vmin=25, vmax=3300,
+                       shading="nearest", rasterized=True)
+    ax.contour(X[sx], Z[sz], np.where(f >= 0.5, T, np.nan).T, levels=[TL], colors=["#5ec8f2"], linewidths=0.9)
+    ax.axhline(0, color=MUTED, lw=0.5, ls=(0, (3, 2)))
+    ax.annotate("", xy=(0, 34), xytext=(0, 70), annotation_clip=False,
+                arrowprops=dict(arrowstyle="-|>", color=INK, lw=0.8, mutation_scale=6))
+    ax.text(4, 62, "beam", fontsize=6.5, va="center", clip_on=False)
+    ax.text(-322, -240, f"t = {ti * 1e3:.2f} ms, keyhole {dep * 1e6:.0f} µm deep", color="white", fontsize=6.5)
+    ax.set_xlim(-330, 140)
+    ax.set_ylim(-250, 40)
+    ax.set_aspect("equal")
+    ax.set_xlabel("x relative to the beam axis [µm]")
+    ax.set_ylabel("z [µm]")
+    label(ax, "c", x=-0.13)
+    cax = ax.inset_axes([1.02, 0.0, 0.025, 1.0])
+    cb = fig.colorbar(im, cax=cax)
+    cb.set_label("temperature [°C]", fontsize=7)
+    cb.ax.tick_params(labelsize=6.5)
+    cb.outline.set_linewidth(0.5)
+
+    # d: C10 cross-section after the run, peak temperature
+    fin = np.load(C10 + "_final.npz")
+    fz = json.load(open(os.path.join(KR, "fusion_C10_kn0.5.json")))
+    fill, _ = FZ.plate_metal(fin["fill"].astype(np.float32))
+    Tp = fin["T_peak"].astype(np.float32)
+    xm = 0.5 * sum(fz["window_x_um"]) * 1e-6
+    ii = int(np.argmin(np.abs((np.arange(fill.shape[0]) + 0.5) * dx - xm)))
+    Y = ((np.arange(fill.shape[1]) + 0.5) * dx - run["y"]) * 1e6
+    F, T2 = fill[ii], Tp[ii]
+    zone = np.full(F.shape, np.nan)
+    zone[F >= 0.5] = 0
+    zone[(F >= 0.5) & (T2 >= TH)] = 1
+    zone[(F >= 0.5) & (T2 >= TL)] = 2
+    zmap = ListedColormap(["#d6d8dc", "#f6dc9b", ORANGE])
+    zmap.set_bad("white")
+    sy, sz = (Y > -230) & (Y < 230), (Z > -250) & (Z < 40)
+    ax = fig.add_subplot(gs[1, 1])
+    ax.pcolormesh(Y[sy], Z[sz], np.ma.masked_invalid(zone[np.ix_(sy, sz)]).T, cmap=zmap, vmin=-0.5, vmax=2.5,
+                  shading="nearest", rasterized=True)
+    ax.axhline(0, color=MUTED, lw=0.5, ls=(0, (3, 2)))
+    j0 = int(np.argmin(np.abs(Y)))
+    s_um = (FZ.column_surface(F[j0], dx)[0] - zs) * 1e6
+    md, mw = fz["fusion_depth"]["measured_um"], fz["fusion_width"]["measured_um"]
+    ax.plot([0, 0], [s_um, s_um - md], color=INK, lw=0.9)
+    ax.plot([-7, 7], [s_um - md] * 2, color=INK, lw=0.9)
+    ax.plot([-mw / 2, mw / 2], [s_um + 9] * 2, color=INK, lw=0.9)
+    for e in (-mw / 2, mw / 2):
+        ax.plot([e, e], [s_um + 5, s_um + 13], color=INK, lw=0.9)
+    ax.text(0, s_um + 15, f"measured width {mw:.0f} µm", ha="center", va="bottom", fontsize=6.5)
+    ax.text(10, s_um - md, f"measured depth {md:.0f} µm", va="center", fontsize=6.5,
+            bbox=dict(boxstyle="square,pad=0.12", fc="white", ec="none"))
+    ax.set_xlim(-230, 230)
+    ax.set_ylim(-250, 40)
+    ax.set_aspect("equal")
+    ax.set_xlabel("y [µm]")
+    ax.set_ylabel("z [µm]")
+    label(ax, "d", x=-0.13)
+    ax.legend(handles=[Patch(fc=ORANGE, label=f"melted: {fz['fusion_depth']['mean_um']:.0f} µm deep, "
+                                                f"{fz['fusion_width']['mean_um']:.0f} µm wide"),
+                       Patch(fc="#f6dc9b", label="heat-affected (≥ 1280 K)"),
+                       Patch(fc="#d6d8dc", label="unaffected")],
+              loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2, fontsize=6.5, handlelength=1.2,
+              columnspacing=1.0)
+    save(fig, "Fig7")
+
+
 if __name__ == "__main__":
-    want = sys.argv[1:] or ["1", "2", "3", "4", "5", "6"]
+    want = sys.argv[1:] or ["1", "2", "3", "4", "5", "6", "7"]
     for k in want:
-        out = {"1": fig1, "2": fig2, "3": fig3, "4": fig4, "5": fig5, "6": fig6}[k]()
+        out = {"1": fig1, "2": fig2, "3": fig3, "4": fig4, "5": fig5, "6": fig6, "7": fig7}[k]()
         if k == "2":
             for g, lab, ours, pub in out:
                 print(f"  {lab:28s} {ours:9.4f} {pub:9.4f} {100 * (ours / pub - 1):+5.1f} %")
