@@ -34,9 +34,20 @@ if HAVE_NUMBA:
             t[2, i] = (i + 1) % n
         return t
 
+    @nb.njit(cache=True)
+    def _face(h2, h1, h0):
+        # FreeSurfaceLBM's _face: the donor's value h1 plus half its van Leer limited slope
+        a = h1 - h2
+        b = h0 - h1
+        ab = a * b
+        if ab > 0.0:
+            return h1 + 0.5 * (2.0 * ab / (a + b))
+        return h1 + 0.5 * 0.0
+
     @nb.njit(parallel=True, cache=True, fastmath=False)
     def stream_collide(f, flag, mass, eps, rho_g, u_prev, h, solid, Fext, K, g, wp, wm, u_limit, carry,
-                       C, W, OPP, f_out, rho_out, u_out, mass_out, E_in, M_in, M_out, itype, tau0, magic, cs):
+                       C, W, OPP, f_out, rho_out, u_out, mass_out, E_in, M_in, M_out, itype, tau0, magic, cs,
+                       order, E_out, H_lo, H_hi):
         nx, ny, nz = flag.shape
         Q = C.shape[0]
         limited = 0
@@ -60,6 +71,10 @@ if HAVE_NUMBA:
                             E_in[i, j, k] = 0.0
                             M_in[i, j, k] = 0.0
                             M_out[i, j, k] = 0.0
+                            if order == 2:
+                                E_out[i, j, k] = 0.0
+                                H_lo[i, j, k] = h[i, j, k]
+                                H_hi[i, j, k] = h[i, j, k]
                         continue
                     itf = fl == INTERFACE
                     rg = rho_g[i, j, k]
@@ -69,6 +84,10 @@ if HAVE_NUMBA:
                     ein = 0.0
                     min_ = 0.0
                     mout = 0.0
+                    eout = 0.0
+                    hc = h[i, j, k] if carry else 0.0
+                    lo = hc
+                    hi = hc
                     ex_ = eps[i, j, k]
                     sol = solid[i, j, k]
                     for q in range(Q):
@@ -113,7 +132,28 @@ if HAVE_NUMBA:
                         else:
                             if sf == LIQUID or sf == INTERFACE:
                                 J = ex
-                        if carry:
+                        if carry and order == 2:
+                            if J != 0.0:
+                                hn = h[ii, jj, kk]
+                                lo = min(lo, hn)
+                                hi = max(hi, hn)
+                                if J > 0.0:          # from n = x - c; the cell beyond is x - 2c
+                                    i2 = TX[1 - C[q, 0], ii]
+                                    j2 = TY[1 - C[q, 1], jj]
+                                    k2 = TZ[1 - C[q, 2], kk]
+                                    f2 = flag[i2, j2, k2]
+                                    fv = _face(h[i2, j2, k2], hn, hc) if (f2 == LIQUID or f2 == INTERFACE) else hn
+                                    min_ += J
+                                    ein += J * fv
+                                else:                # to n; the cell beyond the donor x is x + c
+                                    i2 = TX[1 + C[q, 0], i]
+                                    j2 = TY[1 + C[q, 1], j]
+                                    k2 = TZ[1 + C[q, 2], k]
+                                    f2 = flag[i2, j2, k2]
+                                    fv = _face(h[i2, j2, k2], hc, hn) if (f2 == LIQUID or f2 == INTERFACE) else hc
+                                    mout -= J
+                                    eout -= J * fv
+                        elif carry:
                             if J > 0.0:
                                 min_ += J
                                 ein += J * h[ii, jj, kk]
@@ -199,6 +239,10 @@ if HAVE_NUMBA:
                         E_in[i, j, k] = ein
                         M_in[i, j, k] = min_
                         M_out[i, j, k] = mout
+                        if order == 2:
+                            E_out[i, j, k] = eout
+                            H_lo[i, j, k] = lo
+                            H_hi[i, j, k] = hi
         return limited
 
     # the neighbour stencils are small and called often: serial (no thread start-up per call)

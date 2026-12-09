@@ -3,12 +3,15 @@ and draws the figure (docs/img/keyhole_ti64.png) and a summary (keyhole_summary.
 
 Per run, the quasi-steady window is the second half of the track (the beam between 50 and 100 %
 of the track length): mean, minimum and maximum keyhole depth (Gan et al.'s error bars are the
-same max/min over the middle of their tracks), mean absorbed fraction, mean front-wall tangent.
+same max/min over the middle of their tracks), mean absorbed fraction, mean front-wall tangent,
+and, for runs that log it, where the absorbed power lands (``landing``: mean shares and
+temperatures; tpmsfem.process.keyhole.power_landing).
 
     python tools/lbm/keyhole_figure.py [folder]
     python tools/lbm/keyhole_figure.py check <folder>     # one run: sections, depth, absorption
-    python tools/lbm/keyhole_figure.py validate [--out PNG] RUN.json ...   # the given runs (any tags)
+    python tools/lbm/keyhole_figure.py validate [--out PNG] [--summary JSON] RUN.json ...   # the given runs (any tags)
     python tools/lbm/keyhole_figure.py closure [--out PNG] [--sections RUN.json] [--times 0,10,25,60] RUN.json ...
+    python tools/lbm/keyhole_figure.py compare [--out JSON] BASE.json NEW.json [BASE.json NEW.json ...]
 
 The validate mode also applies the pass rule fixed before the 2.5 um batch was run (docs/keyhole.md,
 "Pass rule"): see ``verdict``.
@@ -35,6 +38,7 @@ def summarise(path):
     dep = np.array([r["depth"] for r in log])
     ab = np.array([r.get("ray_absorbed", np.nan) for r in log])
     ft = np.array([r.get("front_tan", np.nan) for r in log])
+    landing = landing_means(log, w)
     last = d["log"][-1]
     pores = last.get("bubbles", [])
     frozen = [b for b in pores if b.get("pore", b.get("frozen"))]       # frozen in after being molten
@@ -50,7 +54,7 @@ def summarise(path):
                 measured_eta=d["measured_eta"], gan_depth_um=1e6 * float(DF.keyhole_depth(Ke, d["r0"])),
                 depth_um=1e6 * float(dep[w].mean()), depth_min_um=1e6 * float(dep[w].min()),
                 depth_max_um=1e6 * float(dep[w].max()), absorbed=float(np.nanmean(ab[w])),
-                front_tan=float(np.nanmean(ft[w])), aspect=float(dep[w].mean() / d["r0"]),
+                front_tan=float(np.nanmean(ft[w])), aspect=float(dep[w].mean() / d["r0"]), landing=landing,
                 pores=len(pores), pore_d_um=[(6.0 * p["volume_um3"] / np.pi) ** (1 / 3) for p in pores],
                 frozen=len(frozen), frozen_d_um=[(6.0 * p["volume_um3"] / np.pi) ** (1 / 3) for p in frozen],
                 track_mm=track_mm, formed_per_mm=last.get("bubbles_formed", 0) / track_mm if track_mm else float("nan"),
@@ -60,6 +64,69 @@ def summarise(path):
                 mass_error=d.get("mass_error"), energy_balance=d.get("energy_balance"),
                 energy_residual=d.get("energy_residual"), mlups=d.get("mlups"),
                 t=[r["t"] for r in log], depth_series=[r["depth"] for r in log])
+
+
+LANDING = (["power_rim"] + [f"power_{s}_q{i}" for s in ("front", "rear") for i in range(1, 5)]
+           + ["power_depth_mean", "T_abs_front_lower", "T_abs_front_upper", "T_abs_rear"])
+
+
+def landing_means(log, w):
+    """Means over the rows ``w`` of where the absorbed power lands (runs logged before
+    power_landing existed: None): the logged shares and temperatures, the front in total, the
+    lower half of the front (q3 + q4) and the mean landing depth in um."""
+    rows = [r for r, keep in zip(log, w) if keep and "power_rim" in r]
+    if not rows:
+        return None
+    out = {}
+    for k in LANDING:
+        v = np.array([r.get(k) for r in rows], dtype=float)
+        v = v[np.isfinite(v)]
+        out[k] = float(v.mean()) if v.size else None
+    q = {k: out[k] if out[k] is not None else float("nan") for k in LANDING}
+    out["power_front"] = sum(q[f"power_front_q{i}"] for i in range(1, 5))
+    out["power_front_lower"] = q["power_front_q3"] + q["power_front_q4"]
+    out["power_rear"] = sum(q[f"power_rear_q{i}"] for i in range(1, 5))
+    out["power_depth_mean_um"] = 1e6 * q["power_depth_mean"]
+    out["rows"] = len(rows)
+    return out
+
+
+def compare(paths, out=None):
+    """Pairs of runs (baseline, variant), e.g. a v1.1 diagnosis run against the validation run
+    of the same case: second-half depth against the X-ray depth, absorbed fraction, front-wall
+    tangent and, when both runs log it, where the absorbed power lands. Prints a table and
+    writes ``out`` (JSON). No figure and no verdict: the pass rule
+    belongs to the validation batch."""
+    rows = []
+    for a, b in zip(paths[0::2], paths[1::2]):
+        ra, rb = (summarise(p) if os.path.exists(p) else None for p in (a, b))
+        if ra is None or rb is None:
+            print(f"compare: {a if ra is None else b} missing or empty")
+            continue
+        meas = ra["measured_depth_um"]
+        row = dict(case=ra["case"], base=os.path.basename(a), variant=os.path.basename(b),
+                   variant_finished=rb["finished"], measured_um=meas)
+        for k, r in (("base", ra), ("variant", rb)):
+            row.update({f"{k}_depth_um": r["depth_um"],
+                        f"{k}_error_pct": None if meas is None else 100.0 * (r["depth_um"] / meas - 1.0),
+                        f"{k}_absorbed": r["absorbed"], f"{k}_front_tan": r["front_tan"],
+                        f"{k}_landing": r["landing"]})
+        rows.append(row)
+        err = (lambda k: "" if meas is None else f" ({row[k]:+.0f} %)")
+        print(f"{row['case']:>12s}  X-ray {meas or float('nan'):5.0f} um   base {row['base_depth_um']:5.0f} um"
+              f"{err('base_error_pct')}  variant {row['variant_depth_um']:5.0f} um{err('variant_error_pct')}"
+              f"{'' if rb['finished'] else ' (unfinished)'}   absorbed {row['base_absorbed']:.2f} -> "
+              f"{row['variant_absorbed']:.2f}   front tan {row['base_front_tan']:.2f} -> {row['variant_front_tan']:.2f}")
+        la, lb = ra["landing"], rb["landing"]
+        if la and lb:
+            f = (lambda k, fmt: f"{la[k]:{fmt}} -> {lb[k]:{fmt}}" if la[k] is not None and lb[k] is not None else "-")
+            print(f"{'':>12s}  lands: front {f('power_front', '.2f')} (lower half {f('power_front_lower', '.2f')}), "
+                  f"rim {f('power_rim', '.2f')}, mean depth {f('power_depth_mean_um', '.0f')} um, "
+                  f"T there (front lower) {f('T_abs_front_lower', '.0f')} C")
+    if out:
+        with open(out, "w") as fh:
+            json.dump(rows, fh, indent=1)
+    return rows
 
 
 CASES = ("T1", "T2", "T3", "T4", "T5", "T6")
@@ -450,18 +517,32 @@ if __name__ == "__main__":
                 del args[i:i + 2]
         closure_figure(args, **kw)
         sys.exit()
-    if len(sys.argv) > 2 and sys.argv[1] == "validate":
-        # validate [--out PNG] RUN.json ...: the X-ray comparison of the given runs
-        args = sys.argv[2:]
-        out = os.path.join(HERE, "..", "..", "docs", "img", "keyhole_validation.png")
+    if len(sys.argv) > 3 and sys.argv[1] == "compare":
+        # compare [--out JSON] BASE.json NEW.json ...: variants against their baselines
+        args, out = sys.argv[2:], None
         if "--out" in args:
             i = args.index("--out")
             out = args[i + 1]
             del args[i:i + 2]
+        compare(args, out=out)
+        sys.exit()
+    if len(sys.argv) > 2 and sys.argv[1] == "validate":
+        # validate [--out PNG] RUN.json ...: the X-ray comparison of the given runs
+        args = sys.argv[2:]
+        out = os.path.join(HERE, "..", "..", "docs", "img", "keyhole_validation.png")
+        summ = None
+        if "--out" in args:
+            i = args.index("--out")
+            out = args[i + 1]
+            del args[i:i + 2]
+        if "--summary" in args:              # where the summary (and the _verdict.json beside it) go
+            i = args.index("--summary")
+            summ = args[i + 1]
+            del args[i:i + 2]
         runs = [a for a in args if os.path.exists(a)]
         if not runs:
             sys.exit("validate: none of the run files exist yet")
-        summ = os.path.join(os.path.dirname(runs[0]), "keyhole_validation_summary.json")
+        summ = summ or os.path.join(os.path.dirname(runs[0]), "keyhole_validation_summary.json")
         figure(os.path.dirname(runs[0]), paths=runs, out=out, summary=summ)
         rs = [r for r in (summarise(p) for p in runs) if r]
         v = verdict(rs)
@@ -472,6 +553,11 @@ if __name__ == "__main__":
         if "trend_change_pct" in v:
             print(f"  trend across Ke {v['Ke_range'][0]:.1f}-{v['Ke_range'][1]:.1f}: {v['trend_change_pct']:+.0f} points"
                   f" ({'ok' if v['no_drift'] else 'drift'})")
+        if v["error_pct"]:
+            e = np.abs(list(v["error_pct"].values()))
+            ok = [abs(x) for c, x in v["error_pct"].items() if v["within_tolerance"][c]]
+            print(f"  within +-20 %: {len(ok)} of {len(e)}; mean absolute error {e.mean():.0f} %"
+                  + (f" ({np.mean(ok):.0f} % over those within)" if ok and len(ok) < len(e) else ""))
         if v["missing_or_unfinished"]:
             print("  missing or unfinished:", ", ".join(v["missing_or_unfinished"]))
         print("  VERDICT:", v["verdict"])

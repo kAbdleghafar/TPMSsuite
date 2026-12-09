@@ -35,7 +35,7 @@ recorded outputs. For a compact reference of every function, see the [user manua
 | 18 | [Porosity and keyhole maps](18_porosity_keyhole_maps.md) | lack of fusion, keyhole depth/stability, constant-Ke power | 10 s |
 | 19 | [Roughness](19_roughness.md) | Sa against build angle, over a gyroid | 20 s |
 | 20 | [Free-surface melt flow](20_free_surface_flow.md) | a track over powder with Marangoni, recoil, evaporation | 2 min |
-| 21 | [Keyholes](21_keyholes.md) | ray tracing, bubbles and pores, a keyhole run, closed keyholes | 2 min |
+| 21 | [Keyholes](21_keyholes.md) | ray tracing, bubbles and pores, a keyhole run, closed keyholes, checks against measurements | 2 min |
 | 22 | [EBSD](22_ebsd.md) | grains, shapes and KAM from an orientation map | 5 s |
 | 23 | [Command line](23_command_line.md) | `tpmsfem info / voxelize / compare` | – |
 | 24 | [ParaView](24_paraview.md) | one export and one viewer for every module, time series, all modules in one scene | 20 s |

@@ -1,0 +1,1151 @@
+{
+  "material": "Ti-6Al-4V",
+  "version": "1.0",
+  "units": "SI throughout: K, Pa, kg/m^3, J/(kg K), W/(m K), N/m, Pa s, Ohm m, J/mol",
+  "status_legend": {
+    "verified": "read by us in the primary source's full text; numbers copied unchanged",
+    "baseline": "the keyhole solver's current value (Gan et al. 2021 set, as transcribed in ti64_material.py)",
+    "secondary": "read by us, but quoted by a later paper rather than taken from the original",
+    "derived": "computed here from verified values; the formula is given in 'model'",
+    "unverified": "reported by a source we could not read, or a reading we could not confirm; do not use without checking"
+  },
+  "composition": {
+    "wt_percent": {
+      "Ti": 90.0,
+      "Al": 6.0,
+      "V": 4.0
+    },
+    "mole_fraction": {
+      "Ti": 0.862,
+      "Al": 0.102,
+      "V": 0.036
+    },
+    "molar_mass_kg_mol": {
+      "Ti": 0.047867,
+      "Al": 0.026982,
+      "V": 0.050942,
+      "alloy": 0.04586
+    },
+    "notes": "Mole fractions as stated by Mohr et al. 2020 (Ti-10.2Al-3.6V at%). The alloy molar mass is derived from the nominal wt% and the element molar masses (standard atomic weights); the solver uses 0.048 kg/mol (Gan et al.)."
+  },
+  "sources": {
+    "mohr2020": {
+      "citation": "Mohr M., Wunderlich R., Novakovic R., Ricci E., Fecht H.-J. Precise Measurements of Thermophysical Properties of Liquid Ti-6Al-4V (Ti64) Alloy On Board the International Space Station. Adv. Eng. Mater. 22 (2020) 2000169.",
+      "doi": "10.1002/adem.202000169",
+      "access": "full text read (open access, CC BY)",
+      "method": "electromagnetic levitation on the ISS (ISS-EML), Ar 3.5e4 Pa; stable and up to 200 K undercooled liquid"
+    },
+    "mondal2022": {
+      "citation": "Mondal B., Mukherjee T., Finch N.W., Saha A., Gao M.Z., Palmer T.A., DebRoy T. Vapor Pressure versus Temperature Relations of Common Elements. Materials 16 (2023) 50.",
+      "doi": "10.3390/ma16010050",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9821539/",
+      "access": "full text read (open access, CC BY 4.0)",
+      "method": "fits of literature vapour pressures (1e-8 to 10 atm) extended above the boiling point with Clausius-Clapeyron; pure elements only"
+    },
+    "wikipedia_vp": {
+      "citation": "Vapor pressures of the elements (data page), Wikipedia, rows 'CR2' (equation log10(P/Pa) = A - B/T) and element infoboxes (boiling point, heat of vaporisation).",
+      "url": "https://en.wikipedia.org/wiki/Vapor_pressures_of_the_elements_(data_page)",
+      "access": "read (tertiary source)",
+      "notes": "The CR2 key likely refers to the CRC Handbook / Alcock et al. 1984; we have not checked that original (unverified)."
+    },
+    "gan2021": {
+      "citation": "Gan Z., Kafka O.L., Parab N., Zhao C., Fang L., Heinonen O., Sun T., Liu W.K. Universal scaling laws of keyhole stability and porosity in 3D printing of metals. Nat. Commun. 12 (2021) 2379, Supplementary Table 1.",
+      "doi": "10.1038/s41467-021-22704-0",
+      "access": "the solver's property set (benchmarks/literature/ti64_material.py; liquid values also in data/gan2021_keyhole_xray.json)"
+    },
+    "mills2002_via_mohr": {
+      "citation": "Mills K.C. Recommended Values of Thermophysical Properties for Selected Commercial Alloys (2002), as quoted by Mohr et al. 2020 (their ref. 53).",
+      "access": "secondary: quoted values only; the handbook itself was not read"
+    },
+    "kaschnitz2002": {
+      "citation": "Kaschnitz E., Reiter P., McClure J.L. Thermophysical Properties of Solid and Liquid 90Ti-6Al-4V in the Temperature Range 1400 to 2300 K Measured by Millisecond and Microsecond Pulse-Heating Techniques. Int. J. Thermophys. 23 (2002), no. 1.",
+      "url": "https://www.nist.gov/publications/thermophysical-properties-solid-and-liquid-90ti-6al-4v-temperature-range-1400-2300k",
+      "access": "abstract only (heat capacity and electrical resistivity, liquid to about 300 K above melting); no numbers extracted; DOI not checked"
+    },
+    "boivineau2006": {
+      "citation": "Boivineau M., Cagran C., Doytier D., Eyraud V., Nadal M.-H., Wilthan B., Pottlacher G. Thermophysical Properties of Solid and Liquid Ti-6Al-4V (TA6V) Alloy. Int. J. Thermophys. 27 (2006) 507-529.",
+      "doi": "10.1007/PL00021868",
+      "access": "not read (paywalled; abstract pages unavailable). Pulse heating well into the liquid: the most important missing source for k, cp and rho above 2300 K"
+    },
+    "derimow2021": {
+      "citation": "Derimow N., Schwalbach E., Benzing J., Killgore J., Artusio-Glimpse A., Hrabe N., Simonds B. In situ absorption synchrotron measurements, predictive modeling, microstructural analysis, and scanning probe measurements of laser melted Ti-6Al-4V single tracks for additive manufacturing applications. J. Alloys Compd. (2021) 163494.",
+      "doi": "10.1016/j.jallcom.2021.163494",
+      "access": "abstract only (integrating-sphere absorptance during X-ray imaging, varied power and speed); the PDF (> 10 MB) could not be fetched, no numbers extracted"
+    },
+    "htmp2016_review": {
+      "citation": "High Temp. Mater. Processes (2016), review; title and authors not checked.",
+      "doi": "10.1515/htmp-2015-0220",
+      "access": "not read; Al activity coefficients attributed to it by a search summary only"
+    },
+    "nist_mds2525": {
+      "citation": "Simonds B.J., Tanner J., Artusio-Glimpse A., Williams P.A., Parab N., Zhao C., Sun T. Asynchronous AM Bench 2022 Challenge Data: Real-time, simultaneous absorptance and high-speed X-ray imaging. NIST Public Data Repository (2022).",
+      "doi": "10.18434/mds2-2525",
+      "url": "https://data.nist.gov/od/id/mds2-2525",
+      "access": "data files read (the two calibrated absorptance CSVs, README, and the processed X-ray frames of both cases); window means computed by ti64/nist_mds2525.py, keyhole depths by ti64/nist_mds2525_xray.py",
+      "method": "integrating sphere at 40 ns with X-ray imaging (APS 32-ID-B, 50 kfps), 1070 nm, 1/e^2 diameter 122.5 +/- 3.0 um at the sample, 7 deg incidence, argon, bare SRM 654b Ti-6Al-4V; related papers doi:10.1016/j.apmt.2021.101049, 10.1016/j.addlet.2021.100002, 10.1016/j.jallcom.2021.163494"
+    },
+    "zhang2025": {
+      "citation": "Zhang J., Jiang R., Li K., Chen P., Bi S., Shang X., Liu Z., Hattrick-Simpers J., Simonds B.J., Wei Q., Wang H., Sun T., Rollett A.D., Zou Y. Accurate and efficient predictions of keyhole dynamics in laser materials processing using machine learning-aided simulations. Int. J. Heat Mass Transf. 250 (2025) 127279 (arXiv:2402.16190v2).",
+      "doi": "10.1016/j.ijheatmasstransfer.2025.127279",
+      "url": "https://arxiv.org/abs/2402.16190",
+      "access": "full text read (arXiv v2, CC BY-NC-ND 4.0); their 25-case Ti64 table (Supplementary Data 1) not obtained",
+      "method": "APS 32-ID-B X-ray at 50 kfps with integrating-sphere absorptance (the NIST mds2-2525 set-up), bare plates, argon 1 atm, 1070 nm Gaussian, incidence 7 deg; keyhole depth segmented from the X-ray images, mean +/- sd over the stable period"
+    },
+    "paulson2020_mdf": {
+      "citation": "Paulson N.H., Gould B., Wolff S.J., Stan M., Greco A.C. X-ray and infrared imaging of Ti-6Al-4V in laser powder bed fusion. Materials Data Facility (2020); paper: Additive Manufacturing 34 (2020) 101213.",
+      "doi": "10.18126/yjyd-kayg",
+      "access": "record and file index read (MDF search API): 15 powder-bed runs, raw X-ray and IR TIFF frames only (9.9 GB, CC BY 4.0), no depth table. Run names encode power as P<n> (units not checked; paper not read) and speed S<v> m/s",
+      "notes": "runs: P70S0.4, P70S0.7, P75S0.7 (x2), P100S1.5, P60S0.7 (x2), P20S1.5, P20S0.7, P30S0.3, P80S0.9, P60S0.3, P80S1.5 (13 listed with thumbnails); powder on 0.55 or 0.4 mm samples"
+    },
+    "zhang2025_gpr": {
+      "citation": "Zhang et al. 2025 (zhang2025): training set of their Ti-6Al-4V absorptance model GPRTi.mat, github.com/Barry-ZhangUofT/ML-model-for-the-Laser-absorptance (commit 7f37150).",
+      "url": "https://github.com/Barry-ZhangUofT/ML-model-for-the-Laser-absorptance",
+      "access": "model file read; the 25 training rows extracted with ti64/zhang2025_gpr.py",
+      "method": "2 rows measured (integrating sphere, r0 60 um); 23 rows the absorptance their CFD (VOF) model needed to match X-ray keyhole depths from the literature (Zhao et al. 2020, Huang et al. 2022), r0 50 um. Model-dependent: what their model needed, not a measurement"
+    },
+    "cook2023": {
+      "citation": "Cook P.S., Ritchie D.J. Determining the laser absorptivity of Ti-6Al-4V during laser powder bed fusion by calibrated melt pool simulation. Opt. Laser Technol. 162 (2023) 109247.",
+      "doi": "10.1016/j.optlastec.2023.109247",
+      "access": "full text read (PDF supplied by the user)",
+      "method": "11 single tracks on a bare wrought Ti-6Al-4V plate (ground, sand blasted), Concept Laser M2, argon, 1.07 um; fusion zone and HAZ measured on cross-sections (+/- 0.5 um); FLOW-3D WELD (VOF, 4 um cells, multiple specular reflections with a constant absorbed fraction per hit, recoil 0.56 p_atm exp(...)), absorptivity fitted to the dimensions; beam 1/e^2 radius 71 um at the plate surface (tapered to 30 um at 2.5 mm below); laser power calibrated to 3 %"
+    },
+    "simonds2021_via_cook": {
+      "citation": "Simonds B.J., Tanner J., Artusio-Glimpse A., Williams P.A., Parab N., Zhao C., Sun T. The causal relationship between melt pool geometry and energy absorption measured in real time during laser-based manufacturing. Appl. Mater. Today 23 (2021) 101049, as quoted by Cook and Ritchie 2023 (their ref. 27, Table 4).",
+      "access": "secondary: quoted value only; the paper itself was not read"
+    }
+  },
+  "properties": {
+    "T_solidus": [
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 1877.0,
+        "units": "K"
+      }
+    ],
+    "T_liquidus": [
+      {
+        "source": "mohr2020",
+        "status": "verified",
+        "model": "constant",
+        "value": 1933.0,
+        "units": "K"
+      },
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 1933.0,
+        "units": "K"
+      }
+    ],
+    "latent_heat_fusion": [
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 286000.0,
+        "units": "J/kg"
+      }
+    ],
+    "density_solid": [
+      {
+        "source": "mohr2020",
+        "status": "verified",
+        "model": "linear",
+        "a": 4163.0,
+        "b": -0.145,
+        "T_ref": 1933.0,
+        "units": "kg/m^3",
+        "T_range_K": [
+          1650,
+          1900
+        ],
+        "uncertainty": "a +/- 3, b +/- 0.001 (95% fit CI); ~0.2% measurement",
+        "notes": "Eq. 20: (4.163 - 0.145e-3 (T - T_liq)) g/cm^3"
+      },
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 4420.0,
+        "units": "kg/m^3",
+        "notes": "used below the liquidus; the solver only uses it to scale the solid c_p"
+      }
+    ],
+    "density_liquid": [
+      {
+        "source": "mohr2020",
+        "status": "verified",
+        "model": "linear",
+        "a": 4087.0,
+        "b": -0.204,
+        "T_ref": 1933.0,
+        "units": "kg/m^3",
+        "T_range_K": [
+          1733,
+          2000
+        ],
+        "uncertainty": "a +/- 1, b +/- 0.007 (95% fit CI); ~0.2% measurement",
+        "notes": "Eq. 21: (4.087 - 0.204e-3 (T - T_liq)) g/cm^3. Range: stable liquid and ~200 K undercooled (upper bound approximate). Mohr et al. note the Mills handbook liquid density is 28-32% lower."
+      },
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 3920.0,
+        "units": "kg/m^3"
+      }
+    ],
+    "cp_solid": [
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "poly1",
+        "c0": 452.72,
+        "c1": 0.1734,
+        "units": "J/(kg K)",
+        "T_range_K": [
+          300,
+          1933
+        ]
+      }
+    ],
+    "cp_liquid": [
+      {
+        "source": "mohr2020",
+        "status": "verified",
+        "model": "constant",
+        "value": 930.0,
+        "units": "J/(kg K)",
+        "T_range_K": [
+          1733,
+          1933
+        ],
+        "uncertainty": "+/- 20 (about 2.4%)",
+        "notes": "0.93 J/(g K) = 43.34 +/- 1.00 J/(mol K), modulation calorimetry in the undercooled liquid"
+      },
+      {
+        "source": "mills2002_via_mohr",
+        "status": "secondary",
+        "model": "constant",
+        "value": 830.0,
+        "units": "J/(kg K)"
+      },
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 830.0,
+        "units": "J/(kg K)"
+      }
+    ],
+    "k_solid": [
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "poly1",
+        "c0": 1.3097,
+        "c1": 0.0136,
+        "units": "W/(m K)",
+        "T_range_K": [
+          300,
+          1933
+        ]
+      }
+    ],
+    "k_liquid": [
+      {
+        "source": "mohr2020",
+        "status": "verified",
+        "model": "constant",
+        "value": 29.8,
+        "units": "W/(m K)",
+        "T_range_K": [
+          1933,
+          1933
+        ],
+        "notes": "Wiedemann-Franz from the measured resistivity at T_liq (L = 2.45e-8 W Ohm/K^2); see k_liquid_wf() for the T dependence"
+      },
+      {
+        "source": "mills2002_via_mohr",
+        "status": "secondary",
+        "model": "constant",
+        "value": 33.3,
+        "units": "W/(m K)",
+        "T_range_K": [
+          1919,
+          1919
+        ],
+        "notes": "from thermal diffusivity measurements"
+      },
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 33.4,
+        "units": "W/(m K)",
+        "notes": "held constant to 6000 K in the solver"
+      }
+    ],
+    "resistivity_liquid": [
+      {
+        "source": "mohr2020",
+        "status": "verified",
+        "model": "poly1",
+        "c0": 1.808e-06,
+        "c1": -1.12e-10,
+        "units": "Ohm m",
+        "T_range_K": [
+          1750,
+          2000
+        ],
+        "uncertainty": "c0 +/- 2.2e-8, c1 +/- 0.12e-10 (95%)",
+        "notes": "Eq. 18: (180.8 - 1.12e-2 T) uOhm cm; 158 +/- 2 uOhm cm at T_liq"
+      }
+    ],
+    "resistivity_solid": [
+      {
+        "source": "mohr2020",
+        "status": "verified",
+        "model": "poly1",
+        "c0": 1.527e-06,
+        "c1": 4.76e-11,
+        "units": "Ohm m",
+        "T_range_K": [
+          1650,
+          1900
+        ],
+        "uncertainty": "c0 +/- 0.4e-8, c1 +/- 0.23e-11 (95%)",
+        "notes": "Eq. 19: (152.7 + 4.76e-3 T) uOhm cm; 162 +/- 1 uOhm cm at T_liq; depends on microstructure"
+      }
+    ],
+    "surface_tension": [
+      {
+        "source": "mohr2020",
+        "status": "verified",
+        "model": "linear",
+        "a": 1.493,
+        "b": -0.00019,
+        "T_ref": 1933.0,
+        "units": "N/m",
+        "T_range_K": [
+          1700,
+          1950
+        ],
+        "uncertainty": "a +/- 0.008, b +/- 0.5e-4",
+        "notes": "Eq. 23. Other Ti64 data at 1973 K quoted there: 1.353 (ground EML), 1.497 (parabolic flight); Butler model 1.479"
+      },
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "linear",
+        "a": 1.65,
+        "b": -0.00026,
+        "T_ref": 1933.0,
+        "units": "N/m",
+        "notes": "the solver's sigma; dsigma/dT drives Marangoni, and with --sigma-T also the capillary pressure (reference T_liquidus)"
+      }
+    ],
+    "viscosity": [
+      {
+        "source": "mohr2020",
+        "status": "verified",
+        "model": "constant",
+        "value": 0.004,
+        "units": "Pa s",
+        "T_range_K": [
+          1933,
+          1933
+        ],
+        "notes": "'about 4 mPa s' at T_liq from an Arrhenius fit; measured 5-8 mPa s at 1700-1850 K (undercooled). Fit parameters not given in the text."
+      },
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 0.00266,
+        "units": "Pa s"
+      }
+    ],
+    "emissivity": [
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 0.3,
+        "units": "-"
+      }
+    ],
+    "absorptivity_flat_1070nm": [
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 0.26,
+        "units": "-",
+        "notes": "minimal (flat-melt) absorptivity eta_m; the ray tracer's A0"
+      },
+      {
+        "source": "cook2023",
+        "status": "verified",
+        "model": "constant",
+        "value": 0.27,
+        "sd": 0.03,
+        "units": "-",
+        "notes": "molten Ti-6Al-4V in conduction mode: constant absorbed fraction per reflection fitted to the fusion and HAZ dimensions of their 7 conduction-mode tracks (0.252-0.295 by dimension; 0.03 combines +/-0.02 fit, 3 % power, 3 % c_p, 3 % k). Fitted to all 11 tracks, including the keyhole-mode ones whose width and depth are under-predicted: 0.33 +/- 0.03 (Table 3)"
+      },
+      {
+        "source": "simonds2021_via_cook",
+        "status": "secondary",
+        "model": "constant",
+        "value": 0.33,
+        "sd": 0.03,
+        "units": "-",
+        "notes": "molten Ti-6Al-4V during a 2 ms stationary exposure before a keyhole developed (light scattering, integrating sphere); matches nist_mds2525's 0.323 +/- 0.026 (probably the same set-up; not checked)"
+      }
+    ],
+    "T_boil": [
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 3560.0,
+        "units": "K",
+        "notes": "pure Ti used for the alloy"
+      }
+    ],
+    "L_vap": [
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "constant",
+        "value": 9255000.0,
+        "units": "J/kg"
+      },
+      {
+        "source": "wikipedia_vp",
+        "status": "derived",
+        "model": "constant",
+        "value": 8879000.0,
+        "units": "J/kg",
+        "notes": "Ti 425 kJ/mol / 0.047867 kg/mol"
+      }
+    ],
+    "vapour_pressure_alloy": [
+      {
+        "source": "gan2021",
+        "status": "baseline",
+        "model": "clausius_clapeyron",
+        "T_boil": 3560.0,
+        "L": 9255000.0,
+        "M": 0.048,
+        "p0": 101325.0,
+        "units": "Pa",
+        "notes": "pure-Ti Clausius-Clapeyron, as in the solver's recoil and evaporation"
+      }
+    ],
+    "absorptance_nist_mds2525": [
+      {
+        "source": "nist_mds2525",
+        "status": "derived",
+        "model": "constant",
+        "value": 0.323,
+        "units": "-",
+        "case": "stationary spot, 102 W, 2.0 ms",
+        "window_us": [
+          0,
+          700
+        ],
+        "sd": 0.026,
+        "notes": "before the jump to keyhole absorption at ~800 us: bare/flat-melt surface (the X-ray images, not checked here, show the surface state); compare the solver's A0 = 0.26"
+      },
+      {
+        "source": "nist_mds2525",
+        "status": "derived",
+        "model": "constant",
+        "value": 0.652,
+        "units": "-",
+        "case": "stationary spot, 102 W, 2.0 ms",
+        "window_us": [
+          1500,
+          2000
+        ],
+        "sd": 0.063,
+        "notes": "after the keyhole forms"
+      },
+      {
+        "source": "nist_mds2525",
+        "status": "derived",
+        "model": "constant",
+        "value": 0.705,
+        "units": "-",
+        "case": "scan 0.7 m/s, 192-196 W",
+        "window_us": [
+          100,
+          300
+        ],
+        "sd": 0.023,
+        "notes": "start-up transient"
+      },
+      {
+        "source": "nist_mds2525",
+        "status": "derived",
+        "model": "constant",
+        "value": 0.495,
+        "units": "-",
+        "case": "scan 0.7 m/s, 192-196 W",
+        "window_us": [
+          500,
+          1900
+        ],
+        "sd": 0.019,
+        "notes": "steady track; power 192.3 W from AbsoluteAbsorption/RelativeAbsorption, InputLaser median 196.2; r0 = 61.25 um, Gan keyhole number ~3.1 (between T2's 4.3 and conduction)"
+      }
+    ]
+  },
+  "elements": {
+    "Ti": {
+      "T_boil": [
+        {
+          "source": "wikipedia_vp",
+          "status": "verified",
+          "value": 3560.0,
+          "units": "K"
+        },
+        {
+          "source": "mondal2022",
+          "status": "verified",
+          "value": 3533.0,
+          "units": "K",
+          "notes": "Table 1"
+        }
+      ],
+      "H_vap": [
+        {
+          "source": "wikipedia_vp",
+          "status": "verified",
+          "value": 425000.0,
+          "units": "J/mol"
+        },
+        {
+          "source": "mondal2022",
+          "status": "verified",
+          "value": 427000.0,
+          "units": "J/mol"
+        }
+      ],
+      "vapour_pressure": [
+        {
+          "source": "mondal2022",
+          "status": "verified",
+          "model": "mondal_atm",
+          "A": 26910.0,
+          "B": 28.53,
+          "C": -6.305,
+          "D": 0.413,
+          "T_range_K": [
+            1600,
+            4190
+          ],
+          "units": "Pa",
+          "notes": "log10(p/atm) = -A/T + B + C log10 T + 1e-3 D T (Table 2, RMSE 0.080); gives 1.00 atm at 3533 K"
+        },
+        {
+          "source": "wikipedia_vp",
+          "status": "verified",
+          "model": "log10_AB_Pa",
+          "A": 11.364,
+          "B": 22747.0,
+          "T_range_K": [
+            1941,
+            2400
+          ],
+          "units": "Pa",
+          "notes": "CR2, liquid; m.p. to 2400 K"
+        }
+      ],
+      "surface_tension_pure": [
+        {
+          "source": "mohr2020",
+          "status": "verified",
+          "model": "linear",
+          "a": 1.56,
+          "b": -0.000165,
+          "T_ref": 1941.0,
+          "units": "N/m",
+          "notes": "Table 1 (their ref. 58); minus sign of dgamma/dT lost in text extraction, negative by convention"
+        }
+      ]
+    },
+    "Al": {
+      "T_boil": [
+        {
+          "source": "wikipedia_vp",
+          "status": "verified",
+          "value": 2743.0,
+          "units": "K"
+        },
+        {
+          "source": "mondal2022",
+          "status": "verified",
+          "value": 2743.0,
+          "units": "K"
+        }
+      ],
+      "H_vap": [
+        {
+          "source": "wikipedia_vp",
+          "status": "verified",
+          "value": 284000.0,
+          "units": "J/mol"
+        },
+        {
+          "source": "mondal2022",
+          "status": "verified",
+          "value": 284000.0,
+          "units": "J/mol"
+        }
+      ],
+      "vapour_pressure": [
+        {
+          "source": "mondal2022",
+          "status": "verified",
+          "model": "mondal_atm",
+          "A": 12210.0,
+          "B": -27.06,
+          "C": 10.09,
+          "D": -1.16,
+          "T_range_K": [
+            1200,
+            3370
+          ],
+          "units": "Pa",
+          "notes": "Table 2, RMSE 0.062; gives 1.00 atm at 2743 K. Used beyond 3370 K only as an extrapolation"
+        },
+        {
+          "source": "wikipedia_vp",
+          "status": "verified",
+          "model": "log10_AB_Pa",
+          "A": 10.917,
+          "B": 16211.0,
+          "T_range_K": [
+            934,
+            1800
+          ],
+          "units": "Pa",
+          "notes": "CR2, liquid; m.p. to 1800 K"
+        }
+      ],
+      "surface_tension_pure": [
+        {
+          "source": "mohr2020",
+          "status": "verified",
+          "model": "linear",
+          "a": 0.866,
+          "b": -0.000146,
+          "T_ref": 934.0,
+          "units": "N/m",
+          "notes": "Table 1 (their ref. 57); sign as for Ti"
+        }
+      ]
+    },
+    "V": {
+      "T_boil": [
+        {
+          "source": "wikipedia_vp",
+          "status": "verified",
+          "value": 3680.0,
+          "units": "K"
+        },
+        {
+          "source": "mondal2022",
+          "status": "verified",
+          "value": 3680.0,
+          "units": "K"
+        }
+      ],
+      "H_vap": [
+        {
+          "source": "wikipedia_vp",
+          "status": "verified",
+          "value": 444000.0,
+          "units": "J/mol"
+        },
+        {
+          "source": "mondal2022",
+          "status": "verified",
+          "value": 444000.0,
+          "units": "J/mol"
+        }
+      ],
+      "vapour_pressure": [
+        {
+          "source": "mondal2022",
+          "status": "verified",
+          "model": "mondal_atm",
+          "A": 37240.0,
+          "B": 73.27,
+          "C": -18.97,
+          "D": 1.221,
+          "T_range_K": [
+            1800,
+            4375
+          ],
+          "units": "Pa",
+          "notes": "Table 2, RMSE 0.160; gives 1.00 atm at 3680 K"
+        },
+        {
+          "source": "wikipedia_vp",
+          "status": "verified",
+          "model": "log10_AB_Pa",
+          "A": 11.935,
+          "B": 25011.0,
+          "T_range_K": [
+            2183,
+            2500
+          ],
+          "units": "Pa",
+          "notes": "CR2, liquid; m.p. to 2500 K"
+        }
+      ],
+      "surface_tension_pure": [
+        {
+          "source": "mohr2020",
+          "status": "verified",
+          "model": "linear",
+          "a": 1.935,
+          "b": -0.00027,
+          "T_ref": 2183.0,
+          "units": "N/m",
+          "notes": "Table 1 (their ref. 59); sign as for Ti"
+        }
+      ]
+    }
+  },
+  "activity": {
+    "Al_in_Ti64_reported": [
+      {
+        "source": "htmp2016_review",
+        "status": "unverified",
+        "value": 0.028,
+        "notes": "attributed to Semiatin et al.; not read"
+      },
+      {
+        "source": "htmp2016_review",
+        "status": "unverified",
+        "value": 0.063,
+        "notes": "not read"
+      },
+      {
+        "source": "htmp2016_review",
+        "status": "unverified",
+        "value": 0.1179,
+        "T_K": 2073.0,
+        "notes": "the review's own calculation for Ti64 at 1800 degC; not read"
+      }
+    ],
+    "redlich_kister_liquid": {
+      "source": "mohr2020",
+      "status": "unverified",
+      "notes": "Mohr et al. Table 1 (Al-Ti from their ref. 54). The leading minus of the Al-Ti and Al-V L0 constants and the signs of the Al-V L1 and Ti-V terms were lost in text extraction; with the Al-Ti reading below (L0 = -118048 + 41.972 T) the binary gives gamma_Al = 0.16 at 2073 K (reported for Ti64: 0.028-0.118, unverified), 0.61 at 3000 K and 0.94 at 3500 K (an extrapolation of the assessment). Check the PDF before relying on it. G_ex = x_A x_B sum_v L_v (x_A - x_B)^v, A = Al, B = Ti.",
+      "Al-Ti": {
+        "L0": [
+          -118048.0,
+          41.972
+        ],
+        "L1": [
+          -23613.0,
+          19.704
+        ],
+        "L2": [
+          34757.0,
+          -13.844
+        ],
+        "units": "J/mol, L = c0 + c1 T"
+      }
+    }
+  },
+  "gaps": [
+    "Optical constants n, k of liquid Ti-6Al-4V at 1070 nm: no source read. The solver uses A0 = 0.26 and k/n = 1; NIST mds2-2525 measured 0.32 before the keyhole formed (stationary spot).",
+    "Liquid k, cp and density above ~2000-2300 K (the keyhole wall runs at 3000-4000 K): only extrapolations. Boivineau 2006 and Kaschnitz 2002 (pulse heating) are the sources to read.",
+    "Viscosity versus temperature: only 5-8 mPa s at 1700-1850 K and ~4 mPa s at T_liq; no Arrhenius parameters given.",
+    "Total hemispherical emissivity of the liquid: Mohr et al. 2020 show it in a figure only.",
+    "Al activity in liquid Ti-6Al-4V at keyhole temperatures: reported values unverified; the Redlich-Kister estimate is an extrapolation of a binary assessment with an uncertain sign reading.",
+    "In-situ absorptance versus keyhole depth: NIST mds2-2525 depths now segmented from its X-ray frames (keyhole_xray, nist_mds2525: scan 63.5 um, spot 116 um at 1.5-2.0 ms) by simple thresholding; the scan differs from Zhang et al.'s 55 um. Derimow et al. 2021 and Cunningham et al. 2019 numbers not extracted."
+  ],
+  "keyhole_xray": [
+    {
+      "source": "zhang2025",
+      "status": "verified",
+      "P_W": 200.0,
+      "v_m_s": 0.7,
+      "r0_um": 60.0,
+      "spot_d_surface_um": 122.5,
+      "depth_um": 55.0,
+      "depth_sd_um": 5.0,
+      "absorptance": 0.5,
+      "notes": "the NIST mds2-2525 scan (192-196 W from the record's columns); absorptance during stable melting (Table 2); depth from the same X-ray video"
+    },
+    {
+      "source": "zhang2025",
+      "status": "verified",
+      "P_W": 254.0,
+      "v_m_s": 0.7,
+      "r0_um": 60.0,
+      "absorptance": 0.64,
+      "depth_um": null,
+      "notes": "Table 2; depth not given in the text"
+    },
+    {
+      "source": "zhang2025",
+      "status": "verified",
+      "P_W": 196.0,
+      "v_m_s": 1.0,
+      "r0_um": 50.0,
+      "spot_d_surface_um": 95.0,
+      "depth_um": 72.0,
+      "depth_sd_um": 3.0,
+      "notes": "Sec. 3.3 case study; literature X-ray images (their refs 6, 10); surface spot 95 um diameter, they simulate r0 = 50 um"
+    },
+    {
+      "source": "nist_mds2525",
+      "status": "derived",
+      "case": "scan",
+      "P_W": 194.0,
+      "v_m_s": 0.7,
+      "spot_d_surface_um": 122.5,
+      "depth_um": 63.5,
+      "depth_sd_um": 2.9,
+      "depth_range_um": [
+        58.0,
+        71.0
+      ],
+      "frames": [
+        123,
+        196
+      ],
+      "window_us": [
+        490,
+        1950
+      ],
+      "absorptance": 0.495,
+      "notes": "steady track; segmented from the record's processed X-ray frames by nist_mds2525_xray.py (threshold 30 grey levels above the frame median, below a surface line fitted to a temporal median; 20 us per frame); simple thresholding of the bright keyhole core, so a lower bound if the tip is faint. The keyhole tip moves at 0.711 m/s through the frames (nominal 0.7). Zhang et al. 2025 give 55 +/- 5 um for the same video; the difference (method, reference surface) is not resolved. Start-up (frames 105-122, 130-490 us): 102 +/- 20 um. Moves < 2 um for thresholds 25-40."
+    },
+    {
+      "source": "nist_mds2525",
+      "status": "derived",
+      "case": "stationary spot",
+      "P_W": 102.0,
+      "v_m_s": 0.0,
+      "spot_d_surface_um": 122.5,
+      "depth_um": 116.0,
+      "depth_sd_um": 25.0,
+      "depth_range_um": [
+        33.0,
+        151.0
+      ],
+      "frames": [
+        159,
+        183
+      ],
+      "window_us": [
+        1500,
+        2000
+      ],
+      "absorptance": 0.652,
+      "notes": "1.5-2.0 ms, the keyhole oscillates (sd is the fluctuation, not an error); segmented from the record's processed X-ray frames by nist_mds2525_xray.py (threshold 30 grey levels above the frame median, below a surface line fitted to a temporal median; 20 us per frame); simple thresholding of the bright keyhole core, so a lower bound if the tip is faint. Laser on at frame ~83.5 (the keyhole collapses between frames 183 and 184, end of the 2.0 ms pulse); the keyhole opens at frame 126, 0.85 ms, where the absorptance jumps (0.86 ms). 0.92-1.48 ms: 80 +/- 24 um. Threshold 40 gives 95 +/- 37 um at 1.5-2.0 ms (the narrow tip is fainter)."
+    }
+  ],
+  "absorptance_zhang2025": {
+    "source": "zhang2025_gpr",
+    "status": "secondary",
+    "rows": [
+      {
+        "P_W": 139.47,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.62,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 196.69,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.75,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 253.91,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.85,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 311.13,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.83,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 368.35,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.86,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 425.58,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.87,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 540.02,
+        "v_m_s": 0.8,
+        "r0_um": 50.0,
+        "absorptance": 0.95,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 139.47,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.41,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 196.69,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.62,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 253.91,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.76,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 311.13,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.75,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 368.35,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.736,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 425.58,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.72,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 482.8,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.85,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 540.02,
+        "v_m_s": 0.9,
+        "r0_um": 50.0,
+        "absorptance": 0.85,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 311.13,
+        "v_m_s": 1.0,
+        "r0_um": 50.0,
+        "absorptance": 0.01,
+        "kind": "derived from depth",
+        "notes": "1% as stored in the model file: almost certainly an entry error (neighbours 0.55-0.75); do not use"
+      },
+      {
+        "P_W": 368.35,
+        "v_m_s": 1.0,
+        "r0_um": 50.0,
+        "absorptance": 0.67,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 196.69,
+        "v_m_s": 1.1,
+        "r0_um": 50.0,
+        "absorptance": 0.49,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 311.13,
+        "v_m_s": 1.1,
+        "r0_um": 50.0,
+        "absorptance": 0.55,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 425.58,
+        "v_m_s": 1.1,
+        "r0_um": 50.0,
+        "absorptance": 0.61,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 540.02,
+        "v_m_s": 1.1,
+        "r0_um": 50.0,
+        "absorptance": 0.68,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 196.69,
+        "v_m_s": 1.2,
+        "r0_um": 50.0,
+        "absorptance": 0.59,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 311.13,
+        "v_m_s": 1.2,
+        "r0_um": 50.0,
+        "absorptance": 0.67,
+        "kind": "derived from depth"
+      },
+      {
+        "P_W": 200.0,
+        "v_m_s": 0.7,
+        "r0_um": 60.0,
+        "absorptance": 0.5,
+        "kind": "measured"
+      },
+      {
+        "P_W": 254.0,
+        "v_m_s": 0.7,
+        "r0_um": 60.0,
+        "absorptance": 0.642,
+        "kind": "measured"
+      }
+    ]
+  },
+  "tracks_cook2023": {
+    "source": "cook2023",
+    "status": "verified",
+    "notes": "Table 1: fusion zone and heat-affected zone (alpha+beta -> beta, ~1280 K) of single tracks on a bare plate. Depths are measured at the mid-point of the cross-section from the FINAL surface down to the zone boundary, widths between the points where the boundary reaches the final surface (Sect. 4). Beam 1/e^2 radius 71 um at the plate surface. Experiments 5, 6, 10 and 11 are keyhole mode (aspect ratio 0.7-1.07); fitted absorptivity 0.27 uses 1-4 and 7-9.",
+    "r0_um": 71.0,
+    "uncertainty_um": 0.5,
+    "rows": [
+      {
+        "experiment": 1,
+        "P_W": 50,
+        "v_m_s": 0.2,
+        "fusion_width_um": 69.7,
+        "fusion_depth_um": 14.9,
+        "haz_width_um": 119.0,
+        "haz_depth_um": 39.7
+      },
+      {
+        "experiment": 2,
+        "P_W": 60,
+        "v_m_s": 0.3,
+        "fusion_width_um": 83.4,
+        "fusion_depth_um": 19.2,
+        "haz_width_um": 121.8,
+        "haz_depth_um": 40.2
+      },
+      {
+        "experiment": 3,
+        "P_W": 60,
+        "v_m_s": 0.6,
+        "fusion_width_um": 66.8,
+        "fusion_depth_um": 12.4,
+        "haz_width_um": 107.2,
+        "haz_depth_um": 30.4
+      },
+      {
+        "experiment": 4,
+        "P_W": 120,
+        "v_m_s": 0.6,
+        "fusion_width_um": 126.1,
+        "fusion_depth_um": 42.7,
+        "haz_width_um": 156.0,
+        "haz_depth_um": 57.8
+      },
+      {
+        "experiment": 5,
+        "P_W": 240,
+        "v_m_s": 0.6,
+        "fusion_width_um": 211.3,
+        "fusion_depth_um": 148.1,
+        "haz_width_um": 263.5,
+        "haz_depth_um": 169.3
+      },
+      {
+        "experiment": 6,
+        "P_W": 300,
+        "v_m_s": 0.6,
+        "fusion_width_um": 247.0,
+        "fusion_depth_um": 204.0,
+        "haz_width_um": 310.2,
+        "haz_depth_um": 217.9
+      },
+      {
+        "experiment": 7,
+        "P_W": 120,
+        "v_m_s": 0.3,
+        "fusion_width_um": 148.4,
+        "fusion_depth_um": 53.0,
+        "haz_width_um": 200.5,
+        "haz_depth_um": 77.0
+      },
+      {
+        "experiment": 8,
+        "P_W": 120,
+        "v_m_s": 1.2,
+        "fusion_width_um": 83.9,
+        "fusion_depth_um": 19.9,
+        "haz_width_um": 112.8,
+        "haz_depth_um": 39.7
+      },
+      {
+        "experiment": 9,
+        "P_W": 120,
+        "v_m_s": 1.8,
+        "fusion_width_um": 70.1,
+        "fusion_depth_um": 15.4,
+        "haz_width_um": 104.1,
+        "haz_depth_um": 33.0
+      },
+      {
+        "experiment": 10,
+        "P_W": 120,
+        "v_m_s": 0.15,
+        "fusion_width_um": 235.6,
+        "fusion_depth_um": 181.2,
+        "haz_width_um": 305.1,
+        "haz_depth_um": 204.0
+      },
+      {
+        "experiment": 11,
+        "P_W": 360,
+        "v_m_s": 0.6,
+        "fusion_width_um": 236.0,
+        "fusion_depth_um": 252.9,
+        "haz_width_um": 331.2,
+        "haz_depth_um": 278.1
+      }
+    ]
+  }
+}

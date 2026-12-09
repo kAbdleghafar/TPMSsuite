@@ -1084,6 +1084,42 @@ print(f"keyhole depth {[round(1e6 * d) for d in kh]} um, absorbed {md.ray_stats[
   within the density-jump cap; the one-way interface exchange (`lbm.interface_rules`, default)
   keeps stray cells from spraying off the wall; the Smagorinsky viscosity stops the bulk melt
   from running away. Watch `md.recoil_clipped` and `md.lbm.limited`: they should stay near zero.
+* **Surface temperature (v1.1 diagnosis, not validated).** By default evaporation, radiation
+  and recoil read the interface cell's mean temperature (`md.surface_T = "cell"`, the v1.0
+  physics). That mean lags the surface by about q·dx/(2k): 250–350 K at 10 GW/m² with 2.5–3.33 µm
+  cells. `md.surface_T = "extrapolated"` reads the near-surface profile extrapolated to the
+  interface instead (`tools/lbm/keyhole_ti64.py --surface-T extrapolated`). See
+  [keyhole.md](keyhole.md), v1.1 diagnosis.
+* **Heat carried by the melt (v1.1 diagnosis, not validated).** With `energy_transport="lbm"`
+  each link of the lattice carries its mass flux times the donor cell's enthalpy (upwind,
+  `md.lbm.h_order = 1`, the v1.0 physics). Upwind spreads heat like an extra diffusivity of
+  u·dx/2, more than the melt's own at 10–20 m/s and 2.5 µm. `md.lbm.h_order = 2` carries the
+  donor's value plus half its van Leer limited slope: still conservative and free of new
+  extrema, with about 1 % of the upwind spreading on a smooth profile; the new value is bounded
+  by the cell's link partners, and what the bound removes is booked in `energy_residual`
+  (`tools/lbm/keyhole_ti64.py --h-order 2`). See [keyhole.md](keyhole.md), v1.1 diagnosis.
+* **Surface tension of the capillary pressure (v1.1 diagnosis, not validated).** By default the
+  Laplace pressure uses the constant `sigma` (the v1.0 physics), while the Marangoni force uses
+  `dsigma_dT`. `md.sigma_T = True` takes the surface tension at the temperature the recoil reads
+  (`md.surface_T`): σ + dσ/dT·(T − T_liquidus) (the reference is `md.sigma_T_ref`), or the
+  model's `sigma(T)` when `dsigma_dT` is a model such as `SahooSurfaceTension`. T is taken no
+  lower than the solidus, and σ no lower than `md.sigma_min`·σ (default 0.1). For Ti-6Al-4V at
+  a 3300–3600 °C keyhole wall that is 25–30 % less capillary pressure. `md.capillary_sigma(T)`
+  returns the value; `tools/lbm/keyhole_ti64.py --sigma-T` and `keyhole_drill_check.py --sigma-T`
+  turn it on (files `*_sigT*`). See [keyhole.md](keyhole.md), step 2e.
+* **Drilling check (v1.1 diagnosis).** `tools/lbm/keyhole_drill_check.py run --dx 2.5e-6 --I 20e9`
+  drills a plate with a stationary top-hat beam of known absorbed intensity (radius `--radius`,
+  default 30 µm) and logs the depth and, at the bottom, the surface temperature and the recoil
+  and capillary pressures. `table` fits the drilling speed over 0.25–0.5 a, 0.5–1 a and 1–2 a
+  and compares it with a Semak–Matsunawa type model; `figure` draws `docs/img/keyhole_drill.png`.
+  `--surface-T`, `--h-order`, `--sigma-scale` (the capillary surface tension only) and
+  `--sigma-T` change the physics. `--beam` chooses how the beam is absorbed: `column` (default:
+  all of the intensity into the top metal of each column), `rays` (the solver's ray tracer with
+  the validation runs' optics; a flat plate absorbs the given intensity, a deepening hole more)
+  or `rays-fixed` (the rays rescaled to the column runs' absorbed power). Every run logs where
+  the absorbed power lands (bottom, tip walls, walls above, rim), the bottom's own temperature
+  and the tip radius; `figure-rays` draws `docs/img/keyhole_drill_rays.png`. See
+  [keyhole.md](keyhole.md), steps 2d to 2f.
 * **Long runs.** `md.save_state(path)` / `md.load_state(path)` checkpoint; `run` resumes from
   `md.t` along the same path.
 
@@ -1112,6 +1148,60 @@ print(f"turn: {len(turn)} segments, {-2e3 * t0:.1f} ms, slowest {min(v.speed for
 turn | turn-ke`; Martin's M100–M300), `tools/lbm/keyhole_overhang.py` (slab over powder),
 `benchmarks/literature/keyhole_penetration.py` (break-through map of the gyroid), and the GPU
 batches `run_keyhole_gpu.sh`, `run_closed_keyhole_gpu.sh`. Analysis: `tools/lbm/keyhole_figure.py`.
+`keyhole_ti64.py` logs, every microsecond with the laser on, where the absorbed power lands
+(`power_landing` in `tpmsfem.process.keyhole`). The rim share and the shares by depth quarter
+ahead of and behind the keyhole's deepest point add up to 1. Also logged: the mean landing depth
+and the temperature where the power lands. `keyhole_figure.py compare` prints the second-half
+means for both runs.
+`--jets F` adds the push of the vapour thrown off one wall on the wall it reaches (`VapourJets`;
+F = 1 the upper bound, off by default); `keyhole_jets_reach.py` estimates, from a run's saved
+sections, how much of the recoil would reach another wall. See keyhole.md, step 2g.
+`--props mohr2020` swaps in the liquid ρ, c_p, k, σ(T) and viscosity measured on the ISS by Mohr et
+al. 2020 (default `gan2021`, the v1.0 set). The sourced property dataset behind it, with the
+alloy vapour pressure over Ti, Al and V and the list of what is still missing, is
+[benchmarks/literature/ti64/](../benchmarks/literature/ti64/README.md).
+`--vapour alloy` takes the recoil and evaporation from the alloy's vapour (Ti, Al and V by Raoult's
+law; `--gamma-al` sets the Al activity; `AlloyEvaporation` in `tpmsfem.process`). The GPU groups
+`vapour` (T2 and T4) and `nist` (NIST's measured absorptance case, 0.495 at 0.7 m/s) run it.
+`--props measured` is `mohr2020` with the flat-surface absorptivity A0 = 0.323 NIST measured
+before the keyhole formed; `--A0` and `--k-over-n` set the ray tracer's optics directly. The GPU
+group `measured` runs T2, T4 and Z200 with `--props measured --vapour alloy` (`KN=` sets k/n).
+
+**Validated settings (v1.1).** The validation runs of the flow solver all use
+`--props measured --vapour alloy --k-over-n 0.5 --surface-T extrapolated`, 2.5 µm cells and float32
+on the GPU (`DTYPE=float32`, files `*_vapAlloy_measured_kn0.5_f32*`). k/n = 0.5 is calibrated on
+the one track with absorptance measured during the X-ray video (Z200: 0.498 against 0.495); nothing
+else is tuned. A run is judged on the mean over the second half of the laser-on time, within ±20%.
+
+| GPU group | cases | compared with | check |
+|---|---|---|---|
+| `measured` (`KN=0.5`; `MEASURED_CASES`, default T2, T4, Z200) | Gan et al.'s T1–T6, Z200 | X-ray keyhole depth | `keyhole_figure.py validate RUN.json ...` |
+| `spot` | `NSPOT`: NIST's stationary spot, 102 W for 2.0 ms (`--scenario spot`, `--dwell`) | absorptance 0.323 (flat) and 0.652 ± 0.063 (1.5–2.0 ms); X-ray depth 80 ± 24 and 116 ± 25 µm | `nist_spot_check.py` |
+| `cook` (`COOK_CASES`, default C10) | Cook and Ritchie 2023's keyhole-mode tracks C5, C6, C10, C11 (r₀ 71 µm) | fusion depth and width from etched cross-sections | `fusion_zone_check.py` |
+
+```bash
+WINDOW=1 KN=0.5 MEASURED_CASES="T1:150e-6 T3:200e-6 T5:250e-6 T6:250e-6" bash tools/lbm/run_closed_keyhole_gpu.sh measured
+WINDOW=1 KN=0.5 bash tools/lbm/run_closed_keyhole_gpu.sh spot
+WINDOW=1 KN=0.5 COOK_CASES="C10 C11" bash tools/lbm/run_closed_keyhole_gpu.sh cook
+```
+
+* **`nist_spot_check.py RUN.json [--out]`** gives the mean and standard deviation of the depth and
+  of the absorbed fraction in each measured window, the verdicts (depth ±20%, absorption within the
+  measured SD), the keyhole onset against 0.85 ms, and the late window sampled every 20 µs like the
+  camera (range, and the share of time below the camera's 33 µm minimum).
+* **`fusion_zone_check.py RUN.json [--out]`** reads the finished run's peak temperatures
+  (`_final.npz`, kept by every track run). In each cross-section from mid-track to 2 r₀ before the
+  end it measures, on the centre line, the fusion depth from the final surface to the deepest cell
+  that reached the liquidus, as Cook and Ritchie measure it, and the width where the melted zone
+  meets the surface. It does the same for the heat-affected zone (1280 K). It counts only metal
+  connected to the plate, so spatter in flight is ignored. It also reports the depth below the
+  original plate, the final surface's height (`surface_rise_um`), and whether the depth changes
+  by more than 5% across the window (`steady`).
+* **Short tracks end below the plate.** On a 500 µm track the melt carries metal backwards: the
+  first half ends raised and the second half sunken (37 µm on C10). A long track would be nearly
+  level, so compare both depths the check reports.
+* **Track runs** record `x_start` and `x_end` in their json; spot runs record `measured_windows`,
+  Cook cases `measured_fusion_*` and `T_liquidus_K` of the property set.
 
 **Results so far** (details in [keyhole.md](keyhole.md)):
 
@@ -1126,7 +1216,11 @@ batches `run_keyhole_gpu.sh`, `run_closed_keyhole_gpu.sh`. Analysis: `tools/lbm/
 | break-through, CoCrFeMnNi 90 µm slab over powder | open at 92 µs; 240,000 µm³ of powder melted, 60 µm deep, under a 100 µm track |
 | gyroid map (Gan depth vs solid below each scan point) | keyhole reaches the powder under 23 % of every layer (32 % at its deepest), 37 % in 0.2–0.3 mm walls; conduction pool 5 % |
 | scan paths | a gyroid layer has 28–44 track ends per mm², 5–8× a solid block |
-| pending (GPU) | the six X-ray cases at 2.5 µm; Martin's turns with and without constant-Ke power; slabs of 90–250 µm |
+| flow solver, Gan et al.'s six Ti-6Al-4V X-ray tracks (validated settings above) | 5 of 6 within ±20%, mean absolute error 17%; T1 (129 W, 0.4 m/s) +43% |
+| calibration, NIST Z200 (200 W, 0.7 m/s) | absorbed 0.498 against 0.495 ± 0.019; depth +14% against our segmentation |
+| NIST stationary spot (102 W, 2 ms) | depth +19% and −11% in the two windows; absorbed 0.56 against 0.65 (0.66 when deeper than 90 µm); keyhole opens at 0.30 ms against 0.85 ms |
+| Cook and Ritchie C10 (120 W, 0.15 m/s) | fusion depth 156 µm from the final surface against 181 µm (−14%), 193 µm below the plate; width +8% |
+| pending (GPU) | k/n 1 sensitivity (T2, T4, Z200); Martin's turns with and without constant-Ke power; slabs of 90–250 µm |
 
 Tutorials: [18](tutorials/18_porosity_keyhole_maps.md) (laws and maps) and
 [21](tutorials/21_keyholes.md) (dynamics and closed keyholes).

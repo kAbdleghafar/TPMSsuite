@@ -1,0 +1,17 @@
+[
+ {
+  "case": "T3",
+  "base": "T3_dx5um.json",
+  "variant": "T3_dx5um_sTx.json",
+  "variant_finished": true,
+  "measured_um": 169.4,
+  "base_depth_um": 80.76303674572384,
+  "base_error_pct": -52.32406331421261,
+  "base_absorbed": 0.5699492148651142,
+  "base_front_tan": 1.5151340026891513,
+  "variant_depth_um": 86.3937827744502,
+  "variant_error_pct": -49.00012823231984,
+  "variant_absorbed": 0.5899381035626604,
+  "variant_front_tan": 1.621156387656048
+ }
+]

@@ -1,0 +1,38 @@
+[
+ {
+  "case": "T2",
+  "base": "T2_dx2.5um_sTx_f32.json",
+  "variant": "T2_dx1.67um_sTx_f32.json",
+  "variant_finished": false,
+  "measured_um": 79.4804,
+  "base_depth_um": 38.489184093718514,
+  "base_error_pct": -51.57399296717365,
+  "base_absorbed": 0.3511668725913754,
+  "base_front_tan": 1.0053363474382992,
+  "base_landing": null,
+  "variant_depth_um": 40.72931887419587,
+  "variant_error_pct": -48.7555184999121,
+  "variant_absorbed": 0.3630956902456161,
+  "variant_front_tan": 1.0415781500543184,
+  "variant_landing": {
+   "power_rim": 0.0012069224080674993,
+   "power_front_q1": 0.2648170180907092,
+   "power_front_q2": 0.1335265473034829,
+   "power_front_q3": 0.12301870852766862,
+   "power_front_q4": 0.1276101005439268,
+   "power_rear_q1": 0.03177115988782394,
+   "power_rear_q2": 0.06437995233874534,
+   "power_rear_q3": 0.12025535399436175,
+   "power_rear_q4": 0.13341423690521398,
+   "power_depth_mean": 1.9606876725032754e-05,
+   "T_abs_front_lower": 3240.119836288567,
+   "T_abs_front_upper": 2478.2712978121863,
+   "T_abs_rear": 2930.8474029893127,
+   "power_front": 0.6489723744657875,
+   "power_front_lower": 0.2506288090715954,
+   "power_rear": 0.349820703126145,
+   "power_depth_mean_um": 19.606876725032752,
+   "rows": 227
+  }
+ }
+]

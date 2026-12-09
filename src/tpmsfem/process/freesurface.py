@@ -60,6 +60,17 @@ def _nb(xp, a, c):
     return xp.roll(a, shift=(-int(c[0]), -int(c[1]), -int(c[2])), axis=(0, 1, 2))
 
 
+def _face(xp, h2, h1, h0):
+    """Value carried through a link from h1 (donor) to h0 (receiver), h2 the cell beyond the
+    donor: the donor's value plus half its van Leer limited slope. It lies between h1 and h0,
+    and is h1 where the profile has an extremum at the donor. Both cells of a link evaluate it
+    from the same three values (exactly conservative)."""
+    a, b = h1 - h2, h0 - h1
+    ab = a * b
+    pos = ab > 0.0
+    return h1 + 0.5 * xp.where(pos, 2.0 * ab / xp.where(pos, a + b, 1.0), 0.0)
+
+
 class FreeSurfaceLBM:
     """Free-surface D3Q19 TRT lattice Boltzmann solver in lattice units.
 
@@ -98,6 +109,9 @@ class FreeSurfaceLBM:
         self.f = self._feq(self.rho, self.u)
         self.set_tau(tau, magic)
         self.sigma = float(sigma)
+        # per-cell surface tension (lattice units) for the Laplace pressure, set by a coupler
+        # (FreeSurfaceMeltPool.sigma_T): where given it replaces ``sigma``; None: ``sigma`` everywhere
+        self.sigma_field = None
         self.g = np.asarray(gravity, float)
         self.rho_gas = float(rho_gas)
         self.off = float(fill_offset)
@@ -111,7 +125,11 @@ class FreeSurfaceLBM:
         self.smooth = 1                # smoothing passes for the normal and curvature
         self.u_limit = 0.25            # lattice speed limit (Mach ~0.43); 0 or None: off
         self.h = None                  # optional scalar carried with the mass (e.g. enthalpy per mass):
-                                       # moved along every link with the mass flux, upwind
+                                       # moved along every link with the mass flux
+        self.h_order = 1               # 1: the donor's value (upwind); 2: the donor's value plus half
+                                       # its van Leer limited slope (_face), the new value bounded by
+                                       # the cell's and its link partners' values (h_residual books
+                                       # what the bound removes)
         self.h_residual = 0.0          # carried quantity (x mass) the bounded update could not place
         from . import freesurface_kernels as _k
         # fused numba kernels on the CPU (float64), fused CUDA kernels on CuPy; "array" (the
@@ -346,7 +364,8 @@ class FreeSurfaceLBM:
             kap = self.height_function_curvature(nrm, fallback=kap)
         if self.sigma != 0.0:
             self.kappa = xp.clip(kap, -0.5, 0.5)
-            rho_g = self.rho_gas + 3.0 * self.sigma * self.kappa
+            sig = self.sigma if self.sigma_field is None else self.sigma_field
+            rho_g = self.rho_gas + 3.0 * sig * self.kappa
         else:
             rho_g = xp.full(self.shape, self.rho_gas, dtype=self.dtype)
         if self.gas_pressure is not None:
@@ -370,6 +389,10 @@ class FreeSurfaceLBM:
             E_in = xp.zeros(self.shape, dtype=self.dtype)
             M_in = xp.zeros(self.shape, dtype=self.dtype)
             M_out = xp.zeros(self.shape, dtype=self.dtype)
+            order2 = self.h_order == 2
+            if order2:
+                E_out = xp.zeros(self.shape, dtype=self.dtype)
+                H_lo, H_hi = self.h.copy(), self.h.copy()
         for i in range(Q):
             c = C[i]
             fi = _roll(xp, f[i], c)
@@ -407,8 +430,22 @@ class FreeSurfaceLBM:
                 J = xp.where(itf, wgt * ex_itf, xp.where(liq & ((src == LIQUID) | (src == INTERFACE)), ex, 0.0))
                 Jp = xp.maximum(J, 0.0)
                 M_in += Jp
-                E_in += Jp * _roll(xp, self.h, c)
-                M_out -= xp.minimum(J, 0.0)
+                if order2:
+                    # inflow from n = x - c: (x - 2c, n, x); outflow to n: (x + c, x, n); a third
+                    # cell that is not metal gives the donor's own value
+                    h, hn = self.h, _roll(xp, self.h, c)
+                    f_in = xp.where(_roll(xp, fluid, 2 * c), _face(xp, _roll(xp, h, 2 * c), hn, h), hn)
+                    f_out = xp.where(_nb(xp, fluid, c), _face(xp, _nb(xp, h, c), h, hn), h)
+                    Jm = -xp.minimum(J, 0.0)
+                    E_in += Jp * f_in
+                    E_out += Jm * f_out
+                    M_out += Jm
+                    act = J != 0.0
+                    H_lo = xp.where(act, xp.minimum(H_lo, hn), H_lo)
+                    H_hi = xp.where(act, xp.maximum(H_hi, hn), H_hi)
+                else:
+                    E_in += Jp * _roll(xp, self.h, c)
+                    M_out -= xp.minimum(J, 0.0)
         self.mass = xp.where(itf, self.mass + dm, self.mass)
         # macroscopic fields
         if self.shifted:
@@ -471,7 +508,9 @@ class FreeSurfaceLBM:
         self.f = xp.where(fluid[None], out, fs)
         self.rho, self.u = rho, u
         self.mass = xp.where(flag == LIQUID, rho, self.mass)
-        if carry:
+        if carry and order2:
+            self._mix2(fluid, m_old, M_in, E_in, M_out, E_out, H_lo, H_hi)
+        elif carry:
             self._mix(fluid, m_old, M_in, E_in, M_out)
         self._convert()
         self.steps += 1
@@ -500,15 +539,19 @@ class FreeSurfaceLBM:
         force = self.force if self.force is not None else np.zeros((3,) + sh)
         damp = self.damping if isinstance(self.damping, np.ndarray) else np.full(sh, float(self.damping or 0.0))
         h = self.h if carry else np.zeros((1, 1, 1))
+        order = 2 if (carry and self.h_order == 2) else 1
+        E_out, H_lo, H_hi = (np.empty(sh), np.empty(sh), np.empty(sh)) if order == 2 else (np.empty((1, 1, 1)),) * 3
         n_lim = stream_collide(self.f, np.ascontiguousarray(flag), self.mass, np.ascontiguousarray(self.fill),
                                np.ascontiguousarray(rho_g), self.u, h, np.ascontiguousarray(solid),
                                np.ascontiguousarray(force), np.ascontiguousarray(damp), self.g.astype(np.float64),
                                self.w_plus, self.w_minus, float(self.u_limit or 0.0), carry, C, W, OPP,
                                f_out, rho, u, mass, E_in, M_in, M_out, np.ascontiguousarray(self._itype(flag, itf)),
-                               self.tau, self.magic, float(self.smagorinsky))
+                               self.tau, self.magic, float(self.smagorinsky), order, E_out, H_lo, H_hi)
         self.limited = max(self.limited, int(n_lim))
         self.f, self.rho, self.u, self.mass = f_out, rho, u, mass
-        if carry:
+        if carry and order == 2:
+            self._mix2(fluid, m_old, M_in, E_in, M_out, E_out, H_lo, H_hi)
+        elif carry:
             self._mix(fluid, m_old, M_in, E_in, M_out)
         self._convert()
         self.steps += 1
@@ -520,11 +563,13 @@ class FreeSurfaceLBM:
         carry = self.h is not None
         if carry:
             m_old = xp.where(itf, self.mass, xp.where(flag == LIQUID, self.rho, 0.0))
-        f_out, rho, u, mass, E_in, M_in, M_out, n_lim = stream_collide(self, flag, self._itype(flag, itf), rho_g,
-                                                                       self.fill)
+        f_out, rho, u, mass, E_in, M_in, M_out, n_lim, order2 = stream_collide(self, flag, self._itype(flag, itf),
+                                                                               rho_g, self.fill)
         self.limited = max(self.limited, n_lim)
         self.f, self.rho, self.u, self.mass = f_out, rho, u, mass
-        if carry:
+        if carry and order2 is not None:
+            self._mix2(fluid, m_old, M_in, E_in, M_out, *order2)
+        elif carry:
             self._mix(fluid, m_old, M_in, E_in, M_out)
         self._convert()
         self.steps += 1
@@ -592,6 +637,20 @@ class FreeSurfaceLBM:
         exact = m_before * h + E_in - m_out * h
         if extra_true is not None:
             exact = exact + extra_true
+        self.h_residual += float(xp.sum(xp.where(mask, exact - m_after * h_new, 0.0)))
+        self.h = xp.where(mask, h_new, h)
+
+    def _mix2(self, mask, m_before, m_in, E_in, m_out, E_out, lo, hi):
+        """The second-order update (h_order 2): mass ``m_out`` leaves carrying ``E_out`` (its link
+        values, not the cell's own h). The new h is the exact balance divided by the new mass,
+        bounded to [lo, hi] (the cell's and its active link partners' values); what the bound
+        removes, and what an emptied cell cannot hold, is added to ``h_residual``."""
+        xp = self.xp
+        h = self.h
+        m_after = m_before + m_in - m_out
+        exact = m_before * h + E_in - E_out
+        h_new = xp.where(m_after > 1e-12, exact / xp.maximum(m_after, 1e-12), h)
+        h_new = xp.minimum(xp.maximum(h_new, lo), hi)
         self.h_residual += float(xp.sum(xp.where(mask, exact - m_after * h_new, 0.0)))
         self.h = xp.where(mask, h_new, h)
 
@@ -835,7 +894,7 @@ class FreeSurfaceMeltPool:
         self.lbm = FreeSurfaceLBM(flag, fill, tau=tau, sigma=sigma_lat if smooth_surface_tension else 0.0,
                                   magic=magic, dtype=dtype, gravity=g_lat)
         self.mushy_C = float(mushy_C)
-        self.tau, self.sigma_lat = tau, sigma_lat
+        self.tau, self.sigma_lat, self.sigma = tau, sigma_lat, float(sigma)
         # heat
         self.H = xp.full(self.shape, float(np.interp(T0, tt, HH * 1e6)), dtype=dtype)
         self.T = xp.full(self.shape, T0, dtype=dtype)
@@ -856,6 +915,20 @@ class FreeSurfaceMeltPool:
         # carried with the lattice mass flux itself (conserved through filling and emptying)
         self.energy_transport = energy_transport
         self.heat_weight = "mass"           # lattice mass (conserves heat through mass exchange) or "fill"
+        # temperature that evaporation, radiation and recoil read on an interface cell: "cell" (the
+        # cell's mean) or "extrapolated" (the near-surface profile extrapolated to the interface,
+        # see _surface_temperature)
+        self.surface_T = "cell"
+        self.surface_T_depths = (1.0, 2.0)       # sample depths [cells] of the extrapolation
+        # surface tension of the capillary (Laplace) pressure: False keeps the constant ``sigma``
+        # (the v1.0 physics); True takes it at the temperature the recoil reads (``surface_T``):
+        # sigma + dsigma_dT (T - sigma_T_ref) for a number dsigma_dT, or the model's sigma(T)
+        # (e.g. SahooSurfaceTension), with T no lower than the solidus and sigma no lower than
+        # sigma_min * sigma. The Marangoni term already uses that slope; with it the capillary
+        # pressure of a keyhole wall at 3300-3600 C drops by 25-30 % (Ti-6Al-4V, -2.6e-4 N/(m K)).
+        self.sigma_T = False
+        self.sigma_T_ref = self.Tl            # [degC] where ``sigma`` holds (the liquidus)
+        self.sigma_min = 0.1
         self.recoil_cap = 0.1                 # largest recoil density jump on the lattice (3 p dt^2 / rho dx^2)
         self.recoil_clipped = 0               # most interface cells clipped in one step
         # keyhole physics (tpmsfem.process.keyhole): a RayTracer replaces the vertical
@@ -867,6 +940,14 @@ class FreeSurfaceMeltPool:
         self.bubbles = None
         self.bubble_every = 10
         self._bubble_dp = None
+        # a VapourJets (tpmsfem.process.keyhole) adds the push of the vapour thrown off one
+        # wall on the walls it reaches, recomputed every ``jet_every`` steps around the beam
+        # (or where it last was); off by default
+        self.jets = None
+        self.jet_every = 10
+        self.jet_stats = {}
+        self._jet_p = None
+        self._jet_at = None
         # active window: with ``window`` on, the flow (surface terms, solid/liquid coupling,
         # lattice step) runs only in a box around the hot metal and the beam, from below the
         # deepest hot cell up to the top of the domain (gas and spatter included). Outside it
@@ -1167,6 +1248,80 @@ class FreeSurfaceMeltPool:
         self._melt_powder()
         return e_in, e_out
 
+    def _surface_temperature(self, n, depths=None, max_shift=1500.0):
+        """Temperature at the interface [degC] for evaporation, radiation and recoil.
+
+        On each interface cell: the temperature profile under the surface, sampled at
+        ``depths`` cells (default ``self.surface_T_depths``) below the interface along the
+        normal ``n`` (unit, into the metal; trilinear over metal cells only), extrapolated to
+        the interface with the polynomial through the samples (linear for two depths,
+        quadratic for three). Elsewhere, and where a sample has too little metal around it
+        (thin films, droplets), the cell temperature. The interface point is the cell centre
+        moved against the normal by (fill - 1/2) cells (exact for a plane along a lattice
+        axis); the shift from the cell temperature is capped at ``max_shift`` K.
+
+        Why: an interface cell's mean lies about q dx / (2 k) below the surface temperature
+        while a flux q is conducted into the metal: 250-350 K at 10 GW/m^2 with 2.5-3.33 um
+        cells, near the boiling point, where the vapour pressure doubles every ~170 K. The
+        linear extrapolation from 1 and 2 cells brings that under 50 K at 2.5 um; the quadratic
+        one overshoots in thin thermal layers (tools/lbm/keyhole_wall_checks.py)."""
+        xp = self.xp
+        T = self.T
+        I, J, K = xp.nonzero(self.lbm.flag == INTERFACE)
+        if int(I.size) == 0:
+            return T
+        dt_ = self.dtype
+        m = self.metal()
+        nx, ny, nz = self.shape
+        nn = [n[a][I, J, K] for a in range(3)]
+        off = xp.clip(self.lbm.mass[I, J, K] / self.lbm.rho[I, J, K], 0.0, 1.0) - 0.5      # fill - 1/2
+        base = [idx.astype(dt_) + 0.5 - off * nn[a] for a, idx in enumerate((I, J, K))]   # interface point
+
+        def sample(d):
+            q = [base[a] + d * nn[a] - 0.5 for a in range(3)]        # in cell-centre units
+            i0 = [xp.floor(v).astype(np.int64) for v in q]
+            t = [q[a] - i0[a] for a in range(3)]
+            acc = xp.zeros_like(q[0])
+            wsum = xp.zeros_like(q[0])
+            for a in (0, 1):
+                ii = xp.clip(i0[0] + a, 0, nx - 1)
+                wa = t[0] if a else 1.0 - t[0]
+                for b in (0, 1):
+                    jj = xp.clip(i0[1] + b, 0, ny - 1)
+                    wb = wa * (t[1] if b else 1.0 - t[1])
+                    for c in (0, 1):
+                        kk = xp.clip(i0[2] + c, 0, nz - 1)
+                        w = xp.where(m[ii, jj, kk], wb * (t[2] if c else 1.0 - t[2]), 0.0)
+                        acc += w * T[ii, jj, kk]
+                        wsum += w
+            return acc / xp.maximum(wsum, 1e-12), wsum
+        depths = tuple(self.surface_T_depths if depths is None else depths)
+        Tc = T[I, J, K]
+        ext = xp.zeros_like(Tc)
+        ok = xp.ones(Tc.shape, bool)
+        for i, di in enumerate(depths):              # Lagrange weights of the value at depth 0
+            L = 1.0
+            for j, dj in enumerate(depths):
+                if j != i:
+                    L *= dj / (dj - di)
+            Ti, wi = sample(di)
+            ext += L * Ti
+            ok &= wi > 0.5
+        Ts = xp.where(ok, xp.clip(ext, Tc - max_shift, Tc + max_shift), Tc)
+        out = T.copy()
+        out[I, J, K] = Ts.astype(T.dtype)
+        return out
+
+    def capillary_sigma(self, T):
+        """Surface tension [N/m] of the capillary pressure at T [degC] with ``sigma_T`` on:
+        sigma + dsigma_dT (T - sigma_T_ref), or the model's sigma(T), with T no lower than the
+        solidus and the result no lower than sigma_min * sigma."""
+        xp = self.xp
+        Tq = xp.maximum(T, self.Ts)                                       # self.Ts: the solidus
+        ds = self.dsigma_dT
+        sig = ds.sigma(Tq, xp) if hasattr(ds, "sigma") else self.sigma + ds * (Tq - self.sigma_T_ref)
+        return xp.maximum(sig, self.sigma_min * self.sigma)
+
     def _surface_terms(self):
         """Marangoni force and recoil pressure for the lattice, and the surface heat loss
         [W/m^3], with the interface spread over the cells by |grad eps| (continuum surface
@@ -1187,13 +1342,23 @@ class FreeSurfaceMeltPool:
         delta = xp.where(flag == INTERFACE, faces / l1, 0.0)
         T = self.T
         Tk = xp.where(m, T, 0.0)
+        # the temperature the surface physics reads (Marangoni keeps the cell field)
+        Ts = self._surface_temperature(n) if self.surface_T == "extrapolated" else T
+        if self.sigma_T and self.lbm.sigma != 0.0:
+            # the capillary pressure with the surface tension at that temperature (interface
+            # cells), as a ratio to sigma, so the lattice value is exact at the reference
+            ratio = self.capillary_sigma(Ts) / self.sigma
+            self.lbm.sigma_field = xp.where(flag == INTERFACE, self.lbm.sigma * ratio,
+                                            self.lbm.sigma).astype(self.dtype, copy=False)
+        else:
+            self.lbm.sigma_field = None
         loss = None
         if self.emissivity > 0.0 or self.evaporation is not None:
             q = xp.zeros(self.shape, dtype=self.dtype)
             if self.emissivity > 0.0:
-                q += self.emissivity * 5.670374419e-8 * ((T + 273.15) ** 4 - (self.T_amb + 273.15) ** 4)
+                q += self.emissivity * 5.670374419e-8 * ((Ts + 273.15) ** 4 - (self.T_amb + 273.15) ** 4)
             if self.evaporation is not None:
-                q += self.evaporation.flux(T, xp) * 1e3                                  # mW/mm^2 -> W/m^2
+                q += self.evaporation.flux(Ts, xp) * 1e3                                 # mW/mm^2 -> W/m^2
             loss = xp.where(m, q * delta / dx, 0.0)
         if hasattr(self.dsigma_dT, "dsigma_dT") or self.dsigma_dT != 0.0:
             gT = []
@@ -1215,9 +1380,10 @@ class FreeSurfaceMeltPool:
         gp = None
         if self.evaporation is not None and self.recoil_factor > 0.0:
             ev = self.evaporation
-            Tk_ = xp.maximum(T + 273.15, 300.0)
-            expo = xp.minimum(ev.L_v * ev.M / 8.314462618 * (1.0 / (ev.T_boil + 273.15) - 1.0 / Tk_), 50.0)
-            p_r = self.recoil_factor * ev.p0 * xp.exp(expo)                               # Pa
+            Tk_ = xp.maximum(Ts + 273.15, 300.0)
+            p_r = self.recoil_factor * ev.p_sat(Tk_, xp)                                   # Pa
+            if self._jet_p is not None:                  # the vapour jets from the other walls
+                p_r = p_r + self._jet_p
             p_lat = p_r * dt * dt / (self.rho0 * dx * dx)
             rp = xp.where(self.lbm.flag == INTERFACE, 3.0 * p_lat, 0.0)
             self.recoil_clipped = max(self.recoil_clipped, int(xp.sum(rp > cap)))
@@ -1229,6 +1395,57 @@ class FreeSurfaceMeltPool:
         if gp is not None:
             self.lbm.gas_pressure = gp
         return loss
+
+    def _jet_pressure(self, x_l, y_l, radius):
+        """Pressure [Pa] of the vapour jets (``self.jets``) on the interface cells, full
+        domain shape: jets from the interface cells within ``jets.box`` radii of (x_l, y_l)
+        whose recoil reaches ``jets.p_min``, traced on the host over the smoothed fill."""
+        from .keyhole import jet_pressure_field
+        xp, dx = self.xp, self.dx
+        J = self.jets
+        nx, ny, nz = self.shape
+        out = xp.zeros(self.shape, dtype=self.dtype)
+        if self.evaporation is None or self.recoil_factor <= 0.0:
+            return out
+        half = int(np.ceil(J.box * radius / dx)) + 4
+        ic, jc = int(x_l / dx), int(y_l / dx)
+        i0, i1 = max(ic - half, 0), min(ic + half + 1, nx)
+        j0, j1 = max(jc - half, 0), min(jc + half + 1, ny)
+        sub = (slice(i0, i1), slice(j0, j1), slice(None))
+        flag = self.lbm.flag[sub]
+        itf = flag == INTERFACE
+        n_arr, _ = self.lbm.normal_curvature(1)
+        Ts = (self._surface_temperature(n_arr) if self.surface_T == "extrapolated" else self.T)[sub]
+        n_s = n_arr[(slice(None),) + sub]
+        ev = self.evaporation
+        Tk = xp.maximum(Ts + 273.15, 300.0)
+        p_r = self.recoil_factor * ev.p_sat(Tk, xp)
+        # faces to the gas per interface cell, as in _surface_terms, in the box with one cell more
+        a0, a1, b0, b1 = max(i0 - 1, 0), min(i1 + 1, nx), max(j0 - 1, 0), min(j1 + 1, ny)
+        gas = self.lbm.flag[a0:a1, b0:b1, :] == GAS
+        faces = xp.zeros(gas.shape, dtype=self.dtype)
+        for ax in range(3):
+            faces += xp.roll(gas, -1, ax).astype(self.dtype) + xp.roll(gas, 1, ax).astype(self.dtype)
+        faces = faces[i0 - a0:i1 - a0, j0 - b0:j1 - b0, :]
+        l1 = xp.maximum(xp.abs(n_s[0]) + xp.abs(n_s[1]) + xp.abs(n_s[2]), 1.0)
+        area = xp.where(itf, faces / l1, 0.0) * dx * dx                                   # m^2
+        emit = itf & (p_r >= J.p_min) & (area > 0)
+        ii, jj, kk = xp.nonzero(emit)
+        nv = xp.stack([n_s[a][emit] for a in range(3)])                                  # into the metal
+        nn = xp.sqrt((nv ** 2).sum(axis=0))
+        ok = nn > 1e-6
+        nv = nv[:, ok] / nn[ok]
+        fl = self.lbm.fill[sub][emit][ok]
+        c = xp.stack([ii[ok], jj[ok], kk[ok]]).astype(xp.float64) + 0.5
+        pos = c - (fl - 0.5)[None, :] * nv                                                # interface point
+        F = J.factor * (p_r * area)[emit][ok]
+        e = self.lbm.smoothed_fill(1)[sub]
+        hit, Fn, st = J.trace(asnumpy(e), asnumpy(itf), asnumpy(pos), asnumpy(-nv), asnumpy(F))
+        p = jet_pressure_field(hit, Fn, area, itf, xp)
+        out[sub] = p.astype(self.dtype)
+        st["p_max_Pa"] = float(p.max()) if p.size else 0.0
+        self.jet_stats = st
+        return out
 
     def _ray_source(self, x_l, y_l, power, radius):
         """Absorbed power density [W/m^3] from the ray tracer, traced in a box of
@@ -1393,6 +1610,11 @@ class FreeSurfaceMeltPool:
                 q_rays = None
             if self.bubbles is not None and not frozen_flow and n % self.bubble_every == 0:
                 self._bubble_dp = self.bubbles.update(self.lbm.flag, self.lbm.fill, self.T, self.Ts)
+            if self.jets is not None:
+                if xl is not None:
+                    self._jet_at = (xl, yl)
+                if self._jet_at is not None and not frozen_flow and (n % self.jet_every == 0 or self._jet_p is None):
+                    self._jet_p = self._jet_pressure(self._jet_at[0], self._jet_at[1], laser.radius)
             mode, win = "full", None
             if self.window and not frozen_flow and self.energy_transport == "lbm":
                 win = self._window_box(xl, yl, laser.radius)

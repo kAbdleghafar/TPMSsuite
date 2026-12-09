@@ -64,3 +64,22 @@ def test_evaporation_flux_at_boiling_point_and_volumetric_source_energy():
     assert res.absorbed_energy == pytest.approx(0.3 * 180.0 * 1e3 * 0.3 / 800.0, rel=1e-9)   # A P t [mJ]
     assert abs(res.energy_balance) < 1e-9
     assert res.T_peak.max() < 4000.0                                          # capped by evaporation
+
+
+def test_alloy_evaporation_sums_its_elements():
+    from tpmsfem.process import AlloyEvaporation, Evaporation, Vapour
+
+    e = Evaporation(T_boil=3290.0, L_v=9.3e6, M=0.048)
+    one = AlloyEvaporation((Vapour("X", 1.0, 3290.0, 9.3e6 * 0.048, 0.048),))
+    T = np.array([2000.0, 3290.0, 4000.0])
+    assert np.allclose(one.p_sat(T + 273.15), e.p_sat(T + 273.15), rtol=1e-12)
+    assert np.allclose(one.flux(T), e.flux(T), rtol=1e-12)
+    assert one.T_boil == pytest.approx(3290.0, abs=1e-6)
+    a, b = Vapour("A", 0.9, 3290.0, 4.4e5, 0.048), Vapour("B", 0.1, 2470.0, 2.8e5, 0.027, gamma=0.5)
+    two = AlloyEvaporation((a, b))
+    pa = AlloyEvaporation((a,)).p_sat(T + 273.15)
+    pb = AlloyEvaporation((b,)).p_sat(T + 273.15)
+    assert np.allclose(two.p_sat(T + 273.15), pa + pb, rtol=1e-12)
+    assert np.allclose(two.flux(T), AlloyEvaporation((a,)).flux(T) + AlloyEvaporation((b,)).flux(T), rtol=1e-12)
+    assert pb[1] == pytest.approx(0.1 * 0.5 * Evaporation(T_boil=2470.0, L_v=2.8e5 / 0.027, M=0.027).p_sat(3563.15))
+    assert two.T_boil < 3290.0                        # the volatile element lowers the boiling point

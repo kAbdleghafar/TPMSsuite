@@ -10,6 +10,7 @@ About 2 minutes.
 * `BubbleModel`: pressures, frozen pores, open sides;
 * `keyhole_metrics`, `open_gas_reaches`;
 * the numerics a keyhole needs (time step, sub-grid viscosity);
+* comparing a run with measurements: `nist_spot_check.py`, `fusion_zone_check.py`;
 * what the studies have found so far.
 
 Units: SI. Cell coordinates where stated.
@@ -186,6 +187,66 @@ Martin-type turn: 200 segments, 2.00 ms
 | `tools/lbm/run_keyhole_gpu.sh`, `run_closed_keyhole_gpu.sh` | the GPU batches |
 | `benchmarks/literature/keyhole_penetration.py` | where the keyhole breaks through the gyroid's walls |
 
+## Step 6: compare a run with measurements
+
+The validation runs of v1.1 use one setting throughout: `--props measured --vapour alloy
+--k-over-n 0.5 --surface-T extrapolated`, 2.5 µm cells, float32 on a GPU. Besides the X-ray
+keyhole depths of the six Gan et al. tracks (GPU group `measured`), two checks compare a run with
+other kinds of measurement:
+* **NIST's stationary spot** (`keyhole_ti64.py NSPOT`, group `spot`): the beam held still,
+  102 W for 2 ms; absorptance and X-ray depth in time windows. `nist_spot_check.py` compares them.
+* **Cook and Ritchie's tracks** (`keyhole_ti64.py C10`, also C5, C6, C11; group `cook`): the
+  fusion zone on etched cross-sections. `fusion_zone_check.py` reads the run's peak temperatures.
+
+Both scripts work on the stored runs in `tools/lbm/keyhole_runs/` (run from the repository root):
+
+```python
+import json
+import sys
+
+import numpy as np
+
+sys.path.insert(0, "tools/lbm")
+import fusion_zone_check as FZ
+import nist_spot_check as NC
+
+K = "tools/lbm/keyhole_runs/"
+spot = NC.check(json.load(open(K + "NSPOT_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json")))
+late = spot["late"]
+print(f"spot, 1.5-2.0 ms: depth {late['depth_um']['mean']:.0f} um ({late['depth_error']:+.0%}), "
+      f"absorbed {late['absorbed']['mean']:.2f} (measured {late['measured']['eta']})")
+print(f"spot, keyhole onset: {spot['onset_ms']['depth_half_r0']:.2f} ms (measured {spot['onset_ms']['measured']} ms)")
+
+c10 = K + "C10_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32"
+fz = FZ.check(json.load(open(c10 + ".json")), np.load(c10 + "_final.npz"))
+d = fz["fusion_depth"]
+print(f"C10: fusion depth {d['mean_um']:.0f} um from the final surface ({d['error']:+.0%}), "
+      f"{fz['fusion_depth_below_plate_um']:.0f} um below the plate; surface {fz['surface_rise_um']:+.0f} um, "
+      f"steady {fz['steady']}, {fz['floating_metal_cells']} cells of spatter ignored")
+```
+
+Output (from the test run):
+
+```text
+spot, 1.5-2.0 ms: depth 103 um (-11%), absorbed 0.56 (measured 0.652)
+spot, keyhole onset: 0.30 ms (measured 0.85 ms)
+C10: fusion depth 156 um from the final surface (-14%), 193 um below the plate; surface -37 um, steady True, 14 cells of spatter ignored
+```
+
+* **Fusion depth is not keyhole depth.** Molten metal reaches below the keyhole tip (about 40 µm
+  on C10), and Cook and Ritchie measure from the final surface, as the check does.
+* **A short track ends below the plate.** Over 500 µm the melt carries metal backwards, so the
+  window ends in a 37 µm trench. A long track would be nearly level, so read both depths.
+* **Spatter in flight is ignored:** only metal connected to the plate counts.
+
+To run them yourself on a GPU (about 5 h and 14 h on the one used here):
+
+<!-- not run -->
+```bash
+WINDOW=1 KN=0.5 bash tools/lbm/run_closed_keyhole_gpu.sh spot
+WINDOW=1 KN=0.5 bash tools/lbm/run_closed_keyhole_gpu.sh cook
+```
+
 ## View it in ParaView
 
 ```python
@@ -224,7 +285,13 @@ For full runs, `tools/lbm/keyhole_to_vtk.py` writes sections, 3-D snapshots and 
 * **Gyroid map.** At the study settings the keyhole reaches through the solid into the powder
   under 23 % of every layer (32 % at its deepest), 37 % in 0.2–0.3 mm walls, against 5 % for a
   conduction pool. A gyroid layer has 28–44 track ends per mm², 5–8× a solid block.
-* **Pending on the GPU.** The six X-ray cases at 2.5 µm, Martin's turn points with and without
+* **Validation, 2.5 µm on the GPU.** With k/n 0.5 calibrated on NIST's Z200 track (absorbed
+  0.498 against 0.495), five of Gan et al.'s six Ti-6Al-4V X-ray depths fall within ±20% (mean
+  absolute error 17%); T1 (129 W, 0.4 m/s) is 43% too deep. NIST's stationary spot: depth within
+  ±20% in both windows, absorption right while the keyhole is deep but low on average (0.56
+  against 0.65) because it collapses too often, and it opens at 0.30 ms against 0.85 ms. Cook and
+  Ritchie's C10: fusion depth −14% from the final surface.
+* **Pending on the GPU.** k/n 1 sensitivity (T2, T4, Z200), Martin's turn points with and without
   the constant-Ke power schedule, and the slabs of 90–250 µm.
 
 Details: [keyhole.md](../keyhole.md).

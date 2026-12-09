@@ -370,7 +370,9 @@ solver is not part of the v1.0 claims.
 
 * **Both conditions fail.** Five of six cases are outside ±20 %; the fitted error changes by 37
   points across Ke (allowed: 20).
-* **Not resolution.** T3 gave −20 % at 3.33 µm and −19 % at 2.5 µm.
+* **Not resolution between 3.33 and 2.5 µm.** T3 gave −20 % at 3.33 µm and −19 % at 2.5 µm. That
+  step is small: the wall checks below find two errors proportional to the cell size, and it changes
+  each of them by only a quarter, so a finer grid is not ruled out.
 * **Not an unfinished keyhole.** In every finished case the depth is flat across the averaging
   window (first, middle and last third within 3 µm; T6 244 / 245 / 241 µm).
 * **Not the recoil cap.** At most 21 interface cells were clipped in any one step (T6), none in T2.
@@ -390,6 +392,1118 @@ solver is not part of the v1.0 claims.
   (`test_resumed_run_keeps_its_energy_balance`).
 
 The next study (v1.1) gets its own pass rule, written down before it runs.
+
+### v1.1 diagnosis, step 1: how the solver heats a keyhole wall
+
+In the validation runs the keyhole walls sit near or below the boiling point (3,287 °C), where the
+recoil pressure is only about 0.5 atm. `tools/lbm/keyhole_wall_checks.py` (CPU, about 5 minutes;
+results in `tools/lbm/keyhole_wall_checks.json`) asks where the wall heat goes:
+* a uniform beam heats flat and inclined walls with the flow frozen, compared with exact or
+  fine-grid 1-D solutions;
+* a hot pulse in a uniform melt flow measures how much heat the flow spreads numerically.
+
+* **The stepped surface is not the problem.**
+  * *Area.* Surface area per interface cell, the weight of evaporation and radiation: within 2.2 %
+    of the true area at 0–75°.
+  * *Absorption.* Absorbed fraction on the plane: within 1–4 % of the Fresnel value. All of it reaches
+    the heat equation; none is lost to the heat-capacity floor of nearly empty cells.
+  * *Conduction.* Constant properties at 1 GW/m²: cell temperatures are within 0.05 % (flat plate,
+    full top cell) to 6 % (30° and 60°) of the exact solution.
+  * *Ti-6Al-4V at 10 GW/m².* The 45° and 60° walls stay within 50 K of the flat wall until boiling.
+* **The surface cell lags the surface.** Evaporation and recoil read the mean temperature of the
+  interface cell. While conduction carries most of the absorbed flux, that mean lies about
+  q·dx/(2k) below the true surface temperature. Lag at 10 GW/m², Ti-6Al-4V (1-D reference on a
+  0.1 µm grid):
+
+  | cells | wall | 2 µs | 8 µs | 16 µs | 32 µs |
+  |---|---|---|---|---|---|
+  | | reference surface temperature | 1,934 °C | 3,283 °C | 3,875 °C | 4,076 °C |
+  | 1.25 µm | flat | 169 K | 83 K | −1 K | −13 K |
+  | 2.5 µm | flat | 313 K | 248 K | 35 K | −7 K |
+  | 3.33 µm | flat | 346 K | 354 K | 64 K | −4 K |
+  | 2.5 µm | flat, top cell 20 % full | 415 K | 369 K | 138 K | 45 K |
+  | 2.5 µm | 45° | 340 K | 290 K | 72 K | −42 K |
+  | 3.33 µm | 45° | 432 K | 405 K | 123 K | −44 K |
+
+  * *Near boiling.* The validation walls are near boiling, where a 250–350 K lag at 2.5–3.33 µm
+    means the recoil is evaluated 3–4 times too low.
+  * *Above about 3,800 °C.* Once evaporation takes a large share of the flux, the evaporation pins
+    the cell temperature itself and the lag closes.
+* **The melt flow spreads heat numerically.** Both enthalpy transports (`lbm` and `fv`) are
+  first-order upwind.
+  * *Size.* A hot pulse in a uniform flow spreads with an extra diffusivity of u·dx/2·(1 − u·dt/dx),
+    matched to within 4 %. At 2.5 µm that is 0.6, 1.2 and 2.2–2.3 times the physical diffusivity of
+    liquid Ti-6Al-4V at 5, 10 and 20 m/s.
+  * *Effect on the wall.* Where the flow runs along a wall inclined to the grid, this acts as extra
+    conductivity and draws heat from the wall into the melt.
+  * *Consequence.* Switching the transport from `lbm` to `fv` would not change it.
+* **What this means.**
+  * Both errors cool the wall where the recoil is computed, and both shrink with the cell size.
+  * Neither is shown to cause the depth deficit. They are the first candidates for step 2:
+    * a surface temperature for evaporation and recoil, reconstructed at the interface instead of
+      taken as the cell mean;
+    * a higher-order, limited enthalpy transport;
+    * a grid study beyond the 3.33 → 2.5 µm step.
+  * The run logs keep only the fastest cell's speed (13–45 m/s), not the speed along the walls, so
+    they cannot say how large the numerical spreading is in the runs.
+
+### v1.1 diagnosis, step 2a: surface temperature for evaporation and recoil
+
+**What changed.** `FreeSurfaceMeltPool.surface_T` is a new option.
+* `"cell"` is the default: the v1.0 physics, and every result above.
+* `"extrapolated"` makes evaporation, radiation and recoil read the temperature at the interface
+  instead of the interface cell's mean (`_surface_temperature`):
+  * the profile under the surface is sampled 1 and 2 cells below the interface, along the normal;
+  * it is extrapolated linearly to the interface.
+* Marangoni stresses still use the cell field.
+* In the run script: `tools/lbm/keyhole_ti64.py --surface-T extrapolated`. It adds `_sTx` to the
+  file names, so it never resumes or overwrites a v1.0 run.
+
+**Checks** (`keyhole_wall_checks.py exact ti64`).
+* *Constant flux, constant properties.* The temperature the surface physics reads is now 2–5 % of
+  the surface rise below the exact surface temperature, against 6–15 % for the cell mean.
+* *Ti-6Al-4V at 10 GW/m².* Lag of the temperature the surface physics reads behind the 1-D
+  reference surface temperature (negative: reads too hot):
+
+  | cells | wall | mode | 2 µs | 8 µs | 16 µs | 32 µs |
+  |---|---|---|---|---|---|---|
+  | 2.5 µm | flat | cell | 313 K | 248 K | 35 K | −7 K |
+  | | | extrapolated | 11 K | −1 K | −26 K | −17 K |
+  | 2.5 µm | 45° | cell | 340 K | 290 K | 72 K | −42 K |
+  | | | extrapolated | 26 K | 46 K | −6 K | −14 K |
+  | 2.5 µm | 60° | cell | 336 K | 284 K | 22 K | −116 K |
+  | | | extrapolated | −21 K | 15 K | −52 K | −60 K |
+  | 2.5 µm | flat, top cell 20 % full | cell | 415 K | 369 K | 138 K | 45 K |
+  | | | extrapolated | −112 K | −68 K | −35 K | −21 K |
+  | 3.33 µm | flat | cell | 346 K | 354 K | 64 K | −4 K |
+  | | | extrapolated | 99 K | 32 K | −28 K | −17 K |
+  | 3.33 µm | 45° | cell | 432 K | 405 K | 123 K | −44 K |
+  | | | extrapolated | 154 K | 76 K | 10 K | −12 K |
+
+  * *Near and above boiling (8–32 µs).* The lag was 250–400 K in the conduction phase; it is now
+    within ±76 K in every case, and within 50 K on flat and 45° walls at 2.5 µm.
+  * *Thin top cell.* It now reads 68–112 K too hot before boiling: its absorbed power goes into
+    the cell below, so the extrapolation reaches about 0.2 cell above where the heat enters.
+  * *Quadratic extrapolation.* Sampling 1, 2 and 3 cells deep overshoots thin thermal layers by up
+    to 330 K, so the default stays linear.
+* *Tests.*
+  * `test_extrapolated_surface_temperature_closes_the_half_cell_lag`: flat plate, cell lag 11 %
+    against 3 % extrapolated; the energy balance still closes with evaporation.
+  * `test_melt_pool_with_rays_and_bubbles` now also runs with `"extrapolated"`: mass and energy
+    are still conserved with flow, rays and bubbles.
+
+**CPU pilot: T3 at 5 µm, both modes.**
+* *Setup.* Same box and settings as the CPU check above: 72 µm of track, 120 µs. Logs are in
+  `tools/lbm/keyhole_runs/surfaceT_pilot/`, and `keyhole_figure.py compare` writes `comparison.json`
+  there.
+* *Why 5 µm.* At 5 µm the cell lag is about twice that at 2.5 µm, so any effect should show.
+* *Depth.*
+
+  | | 40–80 µs | 80–120 µs | 100–120 µs |
+  |---|---|---|---|
+  | cell | 57.0 µm | 86.4 µm | 91.9 µm |
+  | extrapolated | 58.4 µm | 93.6 µm | 100.0 µm |
+
+  The gap grows as the keyhole deepens: +0.7 µm over 20–60 µs, +5.6 µm over 60–120 µs (+8 %).
+  The keyhole is still deepening at 120 µs (X-ray steady depth 169 µm), so the pilot cannot be
+  compared with the X-ray depth.
+* *Flow.*
+  * The melt is calmer: the fastest cell's median speed is 9.5–9.8 m/s against 17–19 m/s.
+  * Fewer droplets are thrown off (4 against 12 at the end), and the recoil cap never acted.
+* *Conservation.* Mass error 7e-13 in both runs; energy residual (booked) 0.25 % against 0.45 %.
+* *Reading.*
+  * The surface-temperature lag deepens the keyhole, but by much less than the deficit (−19 %
+    for T3 at 2.5 µm, −58 % for T2).
+  * At 2.5 µm, where the lag is half as large, the effect should be smaller still.
+  * Whether it grows to steady state is for the GPU runs (step 2c): T2 and T4 at 2.5 µm,
+    `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh surfaceT`, compared with their
+    validation runs in `keyhole_runs/surfaceT_comparison.json`. Answered below: +15–16 %.
+
+### v1.1 diagnosis, step 2b: second-order heat carried by the melt
+
+**What changed.** `FreeSurfaceLBM.h_order` is a new option for `energy_transport="lbm"`.
+* `1` is the default: upwind, the v1.0 physics, and every result above. Each link of the lattice
+  carries its mass flux times the donor cell's enthalpy.
+* `2` carries the donor's value plus half its van Leer limited slope (`_face`).
+  * *The three cells.* The value is built from the donor, the receiver and the cell beyond the
+    donor. Both cells of a link compute it from the same three values, so heat is conserved
+    exactly.
+  * *Fallback.* Where the cell beyond the donor is not metal (gas, wall, the window's halo), the
+    link carries the donor's own value.
+  * *Bound.* The new value (`_mix2`) is the exact balance divided by the new mass, kept within
+    the values of the cell and its active link partners. What the bound removes, and what an
+    emptied cell cannot hold, is booked in `h_residual` (reported as `energy_residual`).
+* It runs in the array step, the numba kernel and the CUDA kernel.
+* In the run script: `tools/lbm/keyhole_ti64.py --h-order 2`. It adds `_h2` to the file names.
+
+**Checks.**
+* *Numerical spreading* (`keyhole_wall_checks.py transport`, liquid Ti-6Al-4V at 2.5 µm): extra
+  diffusivity in units of the melt's own:
+
+  | | 5 m/s | 10 m/s | 20 m/s |
+  |---|---|---|---|
+  | upwind (`lbm`, v1.0) | 0.60 | 1.17 | 2.23 |
+  | second order | 0.004 | −0.016 | −0.12 |
+  | `fv` | 0.60 | 1.18 | 2.33 |
+
+  The small negative value at 20 m/s is the explicit time step's u²·dt/2.
+* *Periodic pulse* (`test_second_order_carry_cuts_the_numerical_diffusion`). A Gaussian pulse at
+  lattice speed 0.05 spreads by 0.12 cells² in 200 steps, against 9.5 with upwind. Σ(mass·h) is
+  exact and no new extrema appear.
+* *Kernels.*
+  * The numba kernel equals the array version bit for bit.
+  * The CUDA kernel source, compiled for the CPU, equals numba bit for bit over a droplet run.
+    Both orders were tested, with damping, a solid mask, a body force and the sub-grid viscosity.
+  * The CuPy tests (`test_cuda_kernel_matches_array_version`,
+    `test_cuda_melt_pool_matches_array_version`) now cover order 2 too; they run on a GPU only.
+* *Conservation with flow, rays and bubbles.*
+  `test_energy_conserved_with_flow_and_mass_carried_heat` and
+  `test_melt_pool_with_rays_and_bubbles` run with order 2 as well: mass is conserved and the
+  energy balance closes on the booked residual. On the Marangoni track that residual is 2.4e-4
+  of the absorbed energy, against 4.3e-4 upwind.
+
+**CPU pilot: T3 at 5 µm.** Same box and settings as the 2a pilot; logs in
+`tools/lbm/keyhole_runs/order2_pilot/`, with `keyhole_figure.py compare` (v1.0 against 2b, 2a
+against 2a + 2b) in `comparison.json` there.
+* *Depth.*
+
+  | | 40–80 µs | 80–120 µs | 100–120 µs | fastest cell, median, 60–120 µs | droplets at 120 µs |
+  |---|---|---|---|---|---|
+  | v1.0 (cell, upwind) | 57.0 µm | 86.4 µm | 91.9 µm | 19.3 m/s | 12 |
+  | 2a: extrapolated surface temperature | 58.4 µm | 93.6 µm | 100.0 µm | 9.7 m/s | 4 |
+  | 2b: second order | 53.1 µm | 84.0 µm | 89.8 µm | 27.5 m/s | 17 |
+  | 2a + 2b | 57.2 µm | 92.0 µm | 98.3 µm | 9.5 m/s | 2 |
+
+* *Conservation.* Mass error 7e-13 in all four runs. Energy residual (booked): 0.49 % with
+  second order against 0.45 % upwind; 0.35 % with 2a + 2b against 0.25 % with 2a.
+* *Reading.*
+  * Second order does not deepen the keyhole at 5 µm: it is 2–3 µm (3 %) shallower. Each pilot
+    is a single run, so a difference this small may be scatter.
+  * The melt moves faster (median fastest cell 27.5 against 19.3 m/s) and throws off more
+    droplets. A likely cause, not tested: with less numerical diffusion the temperature
+    differences along the surface stay sharper and drive stronger Marangoni and recoil flows.
+  * A likely reason the depth does not change, not tested: upwind spreads heat along the flow,
+    and the melt flows mostly along the keyhole wall rather than through it. Step 1's extra
+    conductivity then draws less heat out of the wall than its size suggested.
+  * With the extrapolated surface temperature, second order changes nothing that matters: the
+    keyhole is 1–2 µm shallower than with 2a alone, and the flow is as calm (9.5 against
+    9.7 m/s).
+  * So, of the two step-1 errors, only the surface-temperature lag moves the depth, by +8 % at
+    5 µm. The numerical spreading, though 0.6–2.2 times the melt's conductivity, does not.
+    Neither comes near the validation deficit (−19 to −58 %).
+  * *What this means for step 2c (GPU).*
+    * The 2a runs (`surfaceT`: T2 and T4 at 2.5 µm) remain the useful test: does the
+      surface-temperature effect grow at steady state? (Done; see step 2c.)
+    * The 2b runs (`order2`) are low priority. If run, T2 alone is enough (`SURFACE_CASES=T2:150e-6`),
+      to confirm at 2.5 µm what the pilot shows at 5 µm.
+    * The grid check (T2 at 1.67 µm) is still open. So is everything step 1 did not check:
+      multiple reflections in a deep keyhole (step 1 checked absorption on a single wall), the
+      recoil model and the material data.
+
+### v1.1 diagnosis, step 2c: the surface temperature on the GPU
+
+**Runs.** `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh surfaceT` on an A100: T2 and T4 at
+2.5 µm, float32, in the validation box, side by side (1.1 h and 1.6 h). Everything else is as
+in the validation runs; the only change is `--surface-T extrapolated`.
+* Results: `tools/lbm/keyhole_runs/T2_dx2.5um_sTx_f32.*`, `T4_dx2.5um_sTx_f32.*`,
+  `surfaceT_comparison.json`.
+* Logs: `surfaceT_T2.log`, `surfaceT_T4.log` and `surfaceT.log` (the final compare) at the
+  repository root, with the other batch logs.
+
+**Depth** (mean over the second half of the track, as in the pass rule):
+
+| case | scan speed | Ke | X-ray | v1.0 (cell) | extrapolated | gain | deficit closed |
+|---|---|---|---|---|---|---|---|
+| T2 | 1.1 m/s | 4.4 | 79 µm | 33 µm (−58 %) | 38 µm (−52 %) | +5 µm (+16 %) | 11 % |
+| T4 | 0.9 m/s | 10.1 | 172 µm | 105 µm (−39 %) | 121 µm (−30 %) | +15 µm (+15 %) | 23 % |
+
+**The rest of the run:**
+
+| | T2 v1.0 | T2 extrapolated | T4 v1.0 | T4 extrapolated |
+|---|---|---|---|---|
+| absorbed (Gan's measured: 0.36, 0.52) | 0.31 | 0.35 | 0.56 | 0.59 |
+| front-wall tangent | 0.91 | 1.01 | 1.50 | 1.71 |
+| fastest cell, median | 13 m/s | 15 m/s | 40 m/s | 19 m/s |
+| logged steps at the speed limit | 0.9 % | 2.6 % | 10 % | 1.4 % |
+| droplets at the end | 0 | 1 | 994 | 6 |
+| bubbles formed per mm (frozen in as pores) | 0 | 0 | 44 (0) | 798 (2) |
+
+* *Steady.* The depth is flat over the averaging window: thirds 38.5 / 38.3 / 38.6 µm (T2) and
+  122.6 / 119.7 / 119.7 µm (T4).
+* *Conservation.* Mass error 1e-8 (float32); booked energy residual 0.07 % (T2) and 0.13 % (T4).
+  The v1.0 T4 run lost its energy balance on a resume (the bookkeeping bug above); its depths are
+  not affected.
+
+**Reading.**
+* At steady state the extrapolated surface temperature deepens both keyholes by 15–16 %, about
+  twice the 5 µm pilot's +8 % (which was still deepening).
+* That closes only 11 % (T2) and 23 % (T4) of the deficit. Both cases stay far outside the ±20 %
+  band.
+* The scan-speed pattern stays: T2 (1.1 m/s) is still the worst, and the T2–T4 gap is
+  22 points, against 19.5.
+* T4's melt is much calmer: droplets 994 → 6, speed-limit hits 10 % → 1.4 %. Its keyhole tip now
+  pinches off many short-lived bubbles, two of which freeze in as pores. These pores are not
+  compared with X-ray porosity here.
+* T2 now absorbs about what Gan measured (0.35 against 0.36). T4 and the v1.0 T3–T6 runs absorb
+  more than measured, yet still drill less: the "energy goes sideways" pattern stays.
+* *Where the diagnosis stands.*
+  * Of the two numerical errors found in step 1, the surface-temperature lag is worth keeping
+    fixed: it moves the depth the right way, calms the melt and conserves as well. The
+    second-order transport changes nothing (step 2b).
+  * Neither explains most of the deficit, and neither touches its dependence on scan speed.
+    Step 3 (a pre-registered rule on held-out tracks) would fail as things stand, so it waits.
+  * Still open:
+    * the grid check on the worst case (T2 at 1.67 µm with the extrapolated surface temperature,
+      `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid`, about 25 M cells, compared in
+      `keyhole_runs/grid_comparison.json`);
+    * the front wall: the simulated walls are flatter than the X-ray fits, and the deficit grows
+      with scan speed, as it would if the wall drilled too slowly for the intensity it absorbs
+      (step 2d below);
+    * multiple reflections in a deep keyhole, the recoil model and the material data.
+
+### v1.1 diagnosis, step 2d: how fast the solver drills a wall
+
+**Question.** The validation keyholes absorb at least the measured power yet drill too shallow,
+their front walls are flatter than the X-ray fits, and the deficit grows with the scan speed.
+* The finished T2–T6 walls have 0.46–0.56 of the tangent the X-ray fit gives at the X-ray depth
+  (0.67–0.88 of the fit at their own, shallower depth).
+* A wall that drills too slowly for the intensity it absorbs would settle flatter. In a steady
+  keyhole the front wall recedes along its normal at v sin θ while it absorbs I cos θ per unit
+  area. If the drilling speed were proportional to the absorbed intensity (an assumption), then
+  tan θ = k I / v, and a wall drilling at a fraction f of the right speed would settle at f times
+  the right tangent.
+* This check measures how fast the solver drills under a known absorbed intensity, without the
+  scan, the rays or the reflections.
+
+**Setup** (`tools/lbm/keyhole_drill_check.py`).
+* A stationary top-hat beam of radius a = 30 µm drills a Ti-6Al-4V plate: 110 µm of metal,
+  30 µm of gas, 130 µm wide.
+* The absorbed intensity I goes into the top metal of each column inside the beam (the solver's
+  column deposit, area-weighted at the rim; no rays, no reflections).
+* The physics is that of the validation runs: flow, Marangoni, recoil (0.54 p_sat), evaporation
+  and radiation, the sub-grid viscosity 0.15, and the extrapolated surface temperature (step 2a)
+  unless marked "cell".
+* A run ends at 80 µs (10 GW/m²: 120 µs) or once the hole is 60 µm deep.
+* Logged every 0.5 µs, at the bottom (interface cells within a/2 of the axis, medians):
+  * the depth;
+  * the surface temperature T_s;
+  * the recoil pressure at T_s;
+  * the capillary pressure σκ, with the curvature the solver applies;
+  * the melt speed;
+  * the share of the absorbed energy lost to evaporation and radiation.
+* Drilling speeds are straight-line fits of depth against time over three depth bands:
+  0.25–0.5 a, 0.5–1 a and 1–2 a.
+
+**Yardstick: a Semak–Matsunawa type model.**
+* The recoil pushes the melt at the bottom out through the rim of the hole at the Bernoulli
+  speed u_B = √(2 p_r / ρ). The melt layer is as thick as the steady thermal layer above the
+  melting point.
+* Mass balance gives the ejection speed v_ej = √(2 α u_B ln((T_s − T₀)/(T_m − T₀)) / a). The
+  evaporative recession adds to it.
+* The energy balance at the bottom, I = v (e(T_s) − e(T₀)) + q_evap(T_s), then fixes the drilling
+  speed and the surface temperature for an intensity I.
+* Variant "with capillary": the melt is driven by the recoil less 2σ/a = 1.10 bar, the capillary
+  pressure of a hemispherical bottom of radius a.
+* The model ignores viscous losses, lateral conduction, melt flowing back from the walls, and
+  the depth of the hole. It is a yardstick, not an exact solution.
+
+| absorbed intensity | model: T_s, v | with capillary: T_s, v |
+|---|---|---|
+| 10 GW/m² | 2955 °C, 0.99 m/s | 3467 °C, 0.79 m/s |
+| 20 GW/m² | 3351 °C, 1.73 m/s | 3547 °C, 1.59 m/s |
+| 40 GW/m² | 3821 °C, 2.92 m/s | 3867 °C, 2.85 m/s |
+
+![drilling check](img/keyhole_drill.png)
+
+**Drilling speed** (m/s; T_s: the extrapolated surface temperature, median over 0.5–2 a; the
+cell run applies the cell temperature, in brackets):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a | T_s | model with capillary |
+|---|---|---|---|---|---|
+| 20 GW/m², 5 µm | 1.23 | 0.88 | 0.43 | 3557 °C | 1.59 m/s, 3547 °C |
+| 20 GW/m², 3.33 µm | 1.28 | 0.92 | 0.44 | 3579 °C | |
+| 20 GW/m², 2.5 µm | 1.27 | 0.98 | 0.56 | 3501 °C | |
+| 20 GW/m², 2.5 µm, cell temperature | 1.22 | 0.83 | 0.51 | 3631 °C (cell 3589 °C) | |
+| 20 GW/m², 3.33 µm, half the surface tension | 1.60 | 1.29 | 0.66 | 3335 °C | 1.65 m/s, 3458 °C |
+| 40 GW/m², 2.5 µm | 2.84 | 2.93 | 2.26 | 3879 °C | 2.85 m/s, 3867 °C |
+| 10 GW/m², 2.5 µm | 0.29 | 0.13 (reaches 0.8 a) | – | 3619 °C | 0.79 m/s, 3467 °C |
+
+**What drives the melt out** (median recoil and capillary pressure at the bottom, bar):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a |
+|---|---|---|---|
+| 20 GW/m², 3.33 µm | 2.51 − 0.91 = +1.60 | 2.44 − 1.28 = +1.16 | 1.36 − 1.55 = −0.19 |
+| 20 GW/m², 3.33 µm, half σ | 1.87 − 0.37 = +1.50 | 1.27 − 0.59 = +0.68 | 0.60 − 0.77 = −0.17 |
+| 20 GW/m², 2.5 µm | 2.39 − 0.98 = +1.41 | 2.70 − 1.35 = +1.35 | 0.91 − 1.48 = −0.57 |
+| 40 GW/m², 2.5 µm | 9.07 − 0.24 = +8.82 | 8.56 − 0.35 = +8.20 | 3.74 − 1.23 = +2.51 |
+| 10 GW/m², 2.5 µm | 1.83 − 1.07 = +0.76 | 1.97 − 1.37 = +0.60 | – |
+
+* *Conservation.* Mass error at most 1e-12. The booked energy residual is 0.3–1 % of the
+  absorbed energy. At most 8 cells hit the speed limit in any one step; recoil was clipped only
+  at 40 GW/m² (at most 8 interface cells in a step).
+* *Reproducible.* The runs repeated with the capillary logging (3.33 µm full and half σ, 40 GW/m²
+  and 20 GW/m² at 2.5 µm) gave the same depths and speeds.
+
+**Finer grids (GPU) and float32** (20 GW/m²; `run_closed_keyhole_gpu.sh drill` on an A100,
+float64, results in `keyhole_runs/drill_gpu/`; float32 on the CPU):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a | net drive at 1–2 a | T_s |
+|---|---|---|---|---|---|
+| 2.5 µm, GPU | 1.27 | 0.98 | 0.54 | −0.64 bar | 3480 °C |
+| 1.67 µm, GPU | 1.51 | 1.20 | 0.54 | −0.03 bar | 3512 °C |
+| 1.25 µm, GPU | 1.72 | 1.24 | 0.50 | +0.05 bar | 3533 °C |
+| 0.833 µm, GPU (stopped at 60 µs, 54 µm deep) | 1.42 | 0.88 | 0.57 | −0.51 bar | 3480 °C |
+| 3.33 µm, float32 (CPU) | 1.31 | 0.94 | 0.49 | −0.07 bar | 3572 °C |
+| 3.33 µm, float64 (CPU, above) | 1.28 | 0.92 | 0.44 | −0.19 bar | 3579 °C |
+
+* The GPU reproduces the CPU at 2.5 µm (1.27 / 0.98 / 0.54 against 1.27 / 0.98 / 0.56 m/s).
+* *The stall does not depend on the grid.* At 1–2 a the hole drills at 0.50–0.57 m/s from 5 µm
+  down to 0.833 µm, and the net drive there stays near zero. The 0.833 µm run collapses and
+  refills at the same depth as the 2.5 µm one (from about 45 µm to 35 µm).
+* *The shallow hole is not settled.* At 0.25–0.5 a the speed rises from 1.27 m/s (2.5 µm) to 1.51
+  (1.67 µm) and 1.72 (1.25 µm), above the model's 1.59. Then it falls to 1.42 at 0.833 µm.
+  This band spans only 5–7 µs, so it is noisy.
+* *float32 is not the cause.* float32 drills like float64 (1.31 / 0.94 / 0.49 against
+  1.28 / 0.92 / 0.44 m/s), within the scatter between grids. Its mass error is 1e-9.
+
+**Reading.**
+* *Where the model's assumptions hold, the solver drills as the model says.*
+  * At 40 GW/m² the recoil at the bottom is about 9 bar, against 0.2–0.4 bar of capillary
+    pressure while the hole is shallow. The heat stays near the bottom: the thermal layer α/v is
+    about 4 µm against a = 30 µm (Péclet number v a/α ≈ 8).
+  * There the solver drills at 2.84–2.93 m/s at 3879 °C, against the model's 2.85–2.92 m/s at
+    3821–3867 °C.
+  * So the solver reproduces the drilling mechanism the model describes: the recoil pushes the
+    melt out.
+* *Nearer the capillary limit the solver drills slower, and the hole stalls as it deepens.*
+  * At 20 GW/m², while the hole is shallower than a/2, the recoil is 2.4–2.5 bar against
+    0.9–1.0 bar. The solver drills at 1.23–1.28 m/s, 0.8 of the model with capillary.
+  * As the hole deepens, the bottom cools (the recoil drops to 0.9–1.4 bar at 1–2 a) and narrows
+    (the capillary pressure rises to 1.5–1.6 bar).
+  * The two balance at about 1.2 a; the median net drive below that is −0.2 to −0.6 bar. From
+    there the hole grows only in spurts and partly refills in between: 0.43–0.56 m/s.
+  * At 10 GW/m² the hole hardly deepens: 0.29 m/s, then 0.13 m/s, and 24 µm (0.8 a) after
+    120 µs.
+    * The bottom is hot (3619 °C, 150 K above the model with capillary) and its recoil exceeds
+      the capillary pressure by 0.6–0.8 bar. The melt moves at about 4 m/s, yet little of it
+      leaves.
+    * At these speeds the thermal layer (α/v = 35–80 µm) is wider than the beam, so most of the
+      heat goes sideways. The model, which is one-dimensional, does not apply here.
+* *Capillarity sets the pace near the limit.*
+  * With half the surface tension the shallow hole drills at 1.60 m/s; the model with half the
+    capillary pressure gives 1.65 m/s.
+  * The deep band rises to 0.66 m/s. The bottom then runs cooler, so the net drive comes out
+    about the same (+1.5 / +0.7 / −0.2 bar).
+  * The hole still stalls below about a. Weaker capillarity lets it get there sooner; it does
+    not remove the stall.
+* *Grid.*
+  * The stall is a property of the solver, not of its grid: from 5 µm down to 0.833 µm the
+    deep band stays at 0.43–0.57 m/s.
+  * The shallow band agrees on the CPU grids (1.23 / 1.28 / 1.27 m/s at 5 / 3.33 / 2.5 µm).
+    It rises on the finer GPU grids (1.5–1.7 m/s at 1.67 and 1.25 µm), which is not settled.
+* *Surface temperature.* With the cell temperature the hole drills 4–15 % slower than with the
+  extrapolated one (20 GW/m²), in line with step 2c.
+* *What the check cannot judge.*
+  * The model has no depth, no melt flowing back from the walls and no lateral conduction. So
+    the slow-down below the limit and the stall cannot be judged against it.
+  * Why the bottom cools as the hole deepens (heat into the walls, or cooler melt draining back
+    from them) was not tested.
+
+**What it means for the validation.**
+* A rough estimate puts the validation front walls near the capillary limit, where the solver
+  drills slower than the model, not at 40 GW/m², where it matches.
+  * The X-ray front walls of T2–T6 lean 61–81° from the horizontal and take an incident
+    intensity of 21–29 GW/m² (the Gaussian's peak, projected on the fitted wall).
+  * The first hit absorbs 0.30–0.42 of it (the solver's Fresnel law at those angles), so about
+    8–9 GW/m² before reflections. That is close to the 10 GW/m² run, where the stationary hole
+    barely deepens. (With the ray tracer instead of the column deposit, the same intensity
+    drills the stationary hole to 60 µm in 77 µs: step 2f.)
+* A scanning front wall is not a stationary hole: the scan brings cold metal at v, so less heat
+  goes sideways. The stationary speeds do not transfer directly.
+* No wall in this check is compared with a measured drilling speed. So the check cannot say the
+  solver drills too slowly near the limit, and it does not explain why the deficit grows with
+  the scan speed.
+* What it does is narrow the question to the balance at a hot, curved wall between:
+  * the recoil (the 0.54 p_sat law sets how fast the drive grows with temperature);
+  * the surface temperature the wall reaches;
+  * the capillary pressure;
+  * the heat that leaves sideways.
+
+**Next.**
+* *A physical correction: the surface tension at the wall temperature* (implemented and
+  checked in step 2e below). The capillary pressure used a constant σ = 1.65 N/m, the value
+  near the melting point, while the Marangoni term already used dσ/dT = −2.6e-4 N/(m K). So at
+  a 3300–3600 °C keyhole wall, where σ is 1.15–1.22 N/m, the solver held the keyhole shut with
+  25–30 % too much capillary pressure.
+* T2 at 1.67 µm (`WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid`): a scanning front wall
+  is closer to the shallow hole, whose speed rose on the finer GPU grids.
+* Vapour flow: the solver applies the vapour as a pressure only. The shear of the vapour jet,
+  which carries melt up and out along the walls, is not modelled.
+* Stationary-beam X-ray drilling of Ti-6Al-4V (depth against time) with a known absorbed power,
+  if such data can be found: the only absolute test of the slow-down near the limit.
+
+### v1.1 diagnosis, step 2e: surface tension at the wall temperature
+
+**Why.**
+* The solver held the keyhole shut with a constant surface tension, σ = 1.65 N/m, while its
+  Marangoni term used the slope of the same property set, dσ/dT = −2.6e-4 N/(m K). With that
+  slope σ is 1.15–1.22 N/m at a 3300–3600 °C keyhole wall, so the capillary pressure there was
+  25–30 % too high.
+* Step 2d found that near the capillary limit, where the validation front walls sit, the
+  drilling follows the recoil less the capillary pressure.
+* Making the two terms consistent is a correction, not a fit: σ, dσ/dT and the reference
+  temperature come from the property set and are not adjusted to the X-ray depths.
+
+**What changed** (`FreeSurfaceMeltPool.sigma_T`; off by default, so the v1.0 results stand).
+* The Laplace pressure of each interface cell takes σ(T) = σ + dσ/dT (T − T_liquidus), at the
+  temperature the recoil reads (`surface_T`).
+  * σ = 1.65 N/m is taken to hold at the liquidus (1660 °C), the usual reference of a tabulated
+    surface tension.
+  * T is taken no lower than the solidus, and σ no lower than 0.1 σ (never reached here).
+  * With a surface-tension model such as `SahooSurfaceTension`, the model's σ(T).
+* The Marangoni force is unchanged: it already used the slope.
+* In the lattice, `FreeSurfaceLBM.sigma_field` holds σ per cell. The gas-side density is formed
+  before the kernels, so the numba and CUDA paths need no change.
+* *Tests* (`tests/test_freesurface.py`):
+  * a per-cell σ equal to the constant repeats the run to the bit; half of it gives half the
+    Laplace jump (within the 8 % of the existing Laplace test);
+  * the field follows the linear law, the solidus clamp, the floor, the extrapolated surface
+    temperature and the Sahoo model;
+  * a droplet 3000 K above the liquidus with dσ/dT = −3e-4 N/(m K) carries the Laplace pressure
+    of half σ (1.07 times it, against 2.13 times without the option). At the liquidus the
+    option repeats the constant-σ run to the bit.
+* Switches: `keyhole_ti64.py --sigma-T` and `keyhole_drill_check.py --sigma-T` (files `*_sigT*`).
+
+**Drilling check** (the step 2d setup; the capillary pressure is logged with the local σ, and
+the model's capillary pressure is taken at σ(T_s)):
+
+![drilling with sigma(T)](img/keyhole_drill_sigmaT.png)
+
+**Drilling speed** (m/s, fitted over the depth bands as in step 2d; T_s: the extrapolated
+surface temperature, median over 0.5–2 a; the model with capillary at σ(T_s) for the σ(T) runs):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a | 60 µm deep at | T_s | model with capillary |
+|---|---|---|---|---|---|---|
+| 20 GW/m², 3.33 µm, constant σ (step 2d) | 1.28 | 0.92 | 0.44 | not in 80 µs (57.5 µm) | 3579 °C | 1.59 m/s, 3547 °C |
+| 20 GW/m², 3.33 µm, σ(T) | 1.33 | 0.99 | 0.50 | not in 80 µs (59.5 µm) | 3450 °C | 1.62 m/s, 3497 °C |
+| 20 GW/m², 3.33 µm, half σ (step 2d) | 1.60 | 1.29 | 0.66 | 64.8 µs | 3335 °C | 1.65 m/s, 3458 °C |
+| 20 GW/m², 2.5 µm, constant σ (step 2d) | 1.27 | 0.98 | 0.56 | 77.0 µs | 3501 °C | 1.59 m/s, 3547 °C |
+| 20 GW/m², 2.5 µm, σ(T) | 1.57 | 0.88 | 0.54 | 71.5 µs | 3453 °C | 1.62 m/s, 3497 °C |
+| 10 GW/m², 2.5 µm, constant σ (step 2d) | 0.29 | 0.13 (reaches 0.8 a) | – | 24.6 µm after 120 µs | 3619 °C | 0.79 m/s, 3467 °C |
+| 10 GW/m², 2.5 µm, σ(T) | 0.36 | 0.14 (reaches 0.9 a) | – | 26.1 µm after 120 µs | 3544 °C | 0.82 m/s, 3390 °C |
+
+**What drives the melt out** (median recoil and capillary pressure at the bottom, bar):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a |
+|---|---|---|---|
+| 20 GW/m², 3.33 µm, constant σ | 2.51 − 0.91 = +1.60 | 2.44 − 1.28 = +1.16 | 1.36 − 1.55 = −0.19 |
+| 20 GW/m², 3.33 µm, σ(T) | 2.27 − 0.60 = +1.66 | 1.79 − 0.94 = +0.85 | 0.94 − 1.14 = −0.20 |
+| 20 GW/m², 3.33 µm, half σ | 1.87 − 0.37 = +1.50 | 1.27 − 0.59 = +0.68 | 0.60 − 0.77 = −0.17 |
+| 20 GW/m², 2.5 µm, constant σ | 2.39 − 0.98 = +1.41 | 2.70 − 1.35 = +1.35 | 0.91 − 1.48 = −0.57 |
+| 20 GW/m², 2.5 µm, σ(T) | 1.97 − 0.57 = +1.40 | 2.00 − 0.82 = +1.18 | 0.84 − 0.88 = −0.04 |
+| 10 GW/m², 2.5 µm, constant σ | 1.83 − 1.07 = +0.76 | 1.97 − 1.37 = +0.60 | – |
+| 10 GW/m², 2.5 µm, σ(T) | 1.49 − 0.80 = +0.69 | 1.51 − 0.98 = +0.53 | – |
+
+* *Conservation* (σ(T) runs). Mass error at most 1.3e-12; booked energy residual 0.3–0.7 % of
+  the absorbed energy; one cell hit the speed limit once (10 GW/m²); no recoil was clipped.
+
+**Reading.**
+* *σ(T) lowers the capillary pressure as intended.* At the bottom it drops by a quarter to two
+  fifths: at 20 GW/m², from 0.91 / 1.28 / 1.55 to 0.60 / 0.94 / 1.14 bar (3.33 µm) and from
+  0.98 / 1.35 / 1.48 to 0.57 / 0.82 / 0.88 bar (2.5 µm). σ itself falls by about 28 % (to
+  1.18 N/m at 3450 °C); at 2.5 µm the bottom is also less curved.
+* *The bottom runs cooler, and the drive stays about where it was.*
+  * T_s falls by 50–130 K at 20 GW/m² (to about 3450 °C) and by 75 K at 10 GW/m², and the
+    recoil falls with it.
+  * While the hole is shallower than a, the recoil less the capillary pressure stays within
+    about 0.3 bar of the constant-σ runs.
+  * Below about a it is near zero in every run: −0.6 to 0 bar, with constant σ, σ(T) or half σ.
+* *The hole drills a little faster and still stalls.*
+  * At 20 GW/m², 2.5 µm, it reaches 60 µm 7 % sooner (71.5 against 77.0 µs). At 3.33 µm the two
+    runs reach 30 and 45 µm within 1 µs of each other and end 2 µm apart after 80 µs. Half σ,
+    a larger change, reaches 60 µm at 64.8 µs.
+  * The band speeds move by −10 to +24 %; the shallow band spans only 5–7 µs and is the
+    noisiest. Below about a the hole still advances in spurts, at 0.50–0.54 m/s (0.44–0.56 with
+    constant σ).
+  * At 10 GW/m², near the absorbed intensity of the validation front walls (step 2d), the hole
+    reaches 20 µm in 66 µs instead of 81 µs and is 26 µm deep after 120 µs instead of 25 µm. It
+    still drills at 0.14–0.36 m/s, against the model's 0.82 m/s.
+* *Why so little* (a reading, not tested). The bottom cools until the drive is about what it
+  was. Weaker capillarity lets the melt leave at a lower temperature, but heating the metal to
+  that temperature still takes most of the absorbed intensity. A bottom 130 K cooler saves
+  3.5 % of the heat per cubic metre of metal (e(3450 °C) against e(3579 °C)), about the size of
+  the gains here.
+
+**What it means for the validation.**
+* σ(T) is the consistent physics, costs no run time and conserves as before. It is recommended
+  for the v1.1 runs that follow.
+* On its own it is unlikely to close much of the deficit (after step 2c: T2 −52 %, T4 −30 %).
+  Near the front-wall intensities it deepens the stationary hole by about 6 % in 120 µs. That
+  is an expectation from the drilling check; the GPU runs below measure it.
+* Within this check, the capillary term is not what stalls the hole: with constant σ, σ(T) or
+  half σ, with the cell or the extrapolated surface temperature, and on grids from 5 µm to
+  0.833 µm, the hole slows below about a to 0.43–0.66 m/s. What is left is the heat balance at
+  the bottom (heat into the walls, cooler melt flowing back), the resolution at a scanning front
+  wall, and the vapour flow. Without an absolute measurement none of these can be judged.
+  *Step 2f:* the stall comes from the check's beam, which holds the absorbed power fixed while
+  the hole deepens. With the validation runs' ray tracer the hole drills through.
+
+**Next.**
+* *What σ(T) does to the validation keyholes* (GPU):
+  `WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh sigmaT` runs T2 and T4 at 2.5 µm (float32,
+  extrapolated surface temperature) with σ(T) and compares them with the step 2c runs in
+  `keyhole_runs/sigmaT_comparison.json` (about 6–8 h).
+* *The grid check on the worst case, with σ(T)*:
+  `SIGMA_T=1 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh grid` (T2 at 1.67 µm, about 25 M
+  cells, compared with the 2.5 µm σ(T) run in `keyhole_runs/grid_comparison.json`, so it needs
+  the sigmaT group first). A scanning front wall keeps meeting fresh metal, like the shallow
+  hole, whose speed rose on the finer GPU grids (step 2d). Its thermal layer also thins as the
+  scan speeds up, which would fit a deficit that grows with the scan speed. Not tested.
+* *An absolute drilling test.* Stationary-beam measurements of depth and absorptance taken
+  together would judge the slow-down near the capillary limit, which the model here cannot.
+  Candidates (material, spot and power still to be checked):
+  * Allen et al., Phys. Rev. Applied 13, 064070 (2020): inline coherent imaging of the
+    vapour-depression depth with integrating-sphere absorptance under a stationary beam;
+  * Simonds et al., Applied Materials Today (2021), "The causal relationship between melt pool
+    geometry and energy absorption measured in real time during laser-based manufacturing":
+    Ti-6Al-4V bare plate and powder, absorption with synchrotron X-ray imaging.
+* Vapour flow, as in step 2d.
+
+### v1.1 diagnosis, step 2f: the drilling check with the solver's ray tracer
+
+**Why.**
+* In steps 2d and 2e the stationary hole stalls below about a, whatever the surface tension,
+  the surface temperature or the grid. Snapshots of the 3.33 µm, 20 GW/m² run (every 1 µs,
+  rerun bit for bit) show why its bottom cools:
+  * the hole narrows into a tip: 12 µm in radius a/6 above the deepest point, against a = 30 µm;
+  * the column deposit puts each column's power into the first metal it meets, so most of the
+    beam lands on the walls. Below a, 15 % reaches the bottom (within a/6 of the deepest point)
+    and 60 % the walls higher up;
+  * the bottom's temperature follows the share it gets (correlation 0.57 over the snapshots
+    deeper than a).
+* The drop is in the bottom cells themselves, not only in the logged median over the a/2
+  column (which also takes in wall cells): their median is 3454 °C at 1–2 a, against 3670 °C at
+  0.5–1 a. (The check never uses the active window, which plays no part here.)
+* The column deposit is the check's own simplification. The validation runs absorb the beam
+  with the ray tracer: Fresnel absorption at each hit and multiple reflections, which send
+  light from steep walls down the hole and trap it in a deep one.
+* The question: does the stall survive the validation runs' optics?
+
+**What changed** (`keyhole_drill_check.py --beam`; the default stays `column`).
+* `rays`: the solver's ray tracer with the validation optics (flat-melt absorptivity 0.26,
+  k/n = 1, a trace every 10 steps), and the same top-hat as rays of equal power
+  (`TopHatRays`). The incident power is I πa²/0.26, so a flat plate absorbs I; a deepening
+  hole traps reflections and absorbs more.
+* `rays-fixed`: the same rays, every trace rescaled to the column runs' absorbed power. Only
+  where the power lands differs from the column deposit.
+* Every run now logs where the absorbed power lands, by height above the deepest point: the
+  bottom (below a/6), the tip walls (a/6 to a/2), the walls above, and the rim (above the
+  plate). It also logs the bottom's own temperature and the tip radius (`landing` in the
+  summary). The 3.33 µm column run was repeated with this logging; it matches the saved run to
+  rounding.
+* *Checks.* On a flat plate the rays absorb 0.260 of the incident power, and the absorbed power
+  equals the column runs'. The column mode repeats the saved 5 µm run exactly.
+
+![drilling with the ray tracer](img/keyhole_drill_rays.png)
+
+**Drilling** (constant σ, extrapolated surface temperature, float64; speeds in m/s, fitted
+over the depth bands as in step 2d; the absorbed intensity is the mean over the top-hat at
+1–2 a):
+
+| run | 0.25–0.5 a | 0.5–1 a | 1–2 a | 30 µm at | 60 µm at | absorbed intensity |
+|---|---|---|---|---|---|---|
+| 20 GW/m², 3.33 µm, column (step 2d) | 1.28 | 0.92 | 0.44 | 27.8 µs | not in 80 µs (57.5 µm) | 20 GW/m² |
+| 20 GW/m², 3.33 µm, rays, same absorbed power | 1.15 | 1.72 | 0.73 | 22.8 µs | 51.1 µs | 20 GW/m² |
+| 20 GW/m², 3.33 µm, rays, physical | 2.08 | 3.27 | 2.23 | 16.7 µs | 28.3 µs | 42 GW/m² |
+| 10 GW/m², 2.5 µm, column (step 2d) | 0.29 | 0.13 (reaches 0.8 a) | – | not in 120 µs (24.6 µm) | – | 10 GW/m² |
+| 10 GW/m², 2.5 µm, rays, same absorbed power | 0.24 | 0.20 | spurts | 105.5 µs | not in 120 µs | 10 GW/m² |
+| 10 GW/m², 2.5 µm, rays, physical | 0.32 | 1.37 | 1.35 | 56.5 µs | 76.5 µs | 22 GW/m² |
+
+**Where the power lands, and what drives the melt out** (20 GW/m², 3.33 µm; shares of the
+absorbed power, means per band; the bottom's temperature and the recoil less the capillary
+pressure at the bottom, medians):
+
+| run | band | bottom | tip walls | walls above | rim | bottom temperature | recoil − capillary | tip radius |
+|---|---|---|---|---|---|---|---|---|
+| column | 0.5–1 a | 30 % | 34 % | 25 % | 12 % | 3670 °C | 2.44 − 1.28 = +1.16 bar | 14.6 µm |
+| | 1–2 a | 15 % | 19 % | 60 % | 6 % | 3454 °C | 1.36 − 1.55 = −0.19 bar | 11.6 µm |
+| rays, same absorbed power | 0.5–1 a | 33 % | 35 % | 24 % | 7 % | 3669 °C | 2.41 − 1.41 = +1.00 bar | 15.5 µm |
+| | 1–2 a | 20 % | 20 % | 54 % | 6 % | 3555 °C | 1.42 − 1.67 = −0.25 bar | 9.2 µm |
+| rays, physical | 0.5–1 a | 37 % | 32 % | 26 % | 5 % | 3813 °C | 3.42 − 1.11 = +2.31 bar | 12.4 µm |
+| | 1–2 a | 22 % | 29 % | 45 % | 4 % | 3837 °C | 3.60 − 1.14 = +2.46 bar | 11.9 µm |
+
+At 10 GW/m², 1–2 a: the rays with the same absorbed power put 22 % on the bottom, which sits at
+3328 °C with −1.10 bar of drive; with physical absorption 16 % of a power 2.2 times larger, at
+3707 °C and +0.34 bar.
+
+* *Conservation.* Mass error at most 1.3e-12; booked energy residual 0.20–0.47 % of the
+  absorbed energy. The speed limit acted on at most one cell; recoil was clipped only in the
+  20 GW/m² physical run (4 interface cells).
+
+**Reading.**
+* *With the absorbed power held fixed, the stall stays.* The rays put a little more of it on
+  the bottom below a (20–22 % against 15 %), and the median drive there is still negative
+  (−0.25 bar at 20 GW/m², −1.1 bar at 10 GW/m²).
+  * The timing differs. At 20 GW/m² the ray-traced hole reaches 60 µm at 51 µs. At
+    10 GW/m² it is shallower than the column run for the first 70 µs (12.3 against 17.2 µm at
+    60 µs), then collapses and reopens between 7.5 and 40.8 µm.
+  * These are single runs of a hole that collapses and refills, so the difference is not a
+    settled gain.
+* *With physical absorption, the stall goes.*
+  * As the hole deepens it traps reflections. The absorbed share rises from 0.26 to 0.55–0.58
+    below a (up to 0.61–0.66; 2.6–2.8 hits per ray), and the absorbed intensity over the
+    top-hat roughly doubles (20 → 42 and 10 → 22 GW/m²).
+  * The bottom stays hot (3710–3840 °C below a), the drive stays positive (+0.3 to +2.5 bar),
+    and the hole drills through. It reaches 60 µm at 28 µs (20 GW/m²) and 77 µs (10 GW/m²),
+    against 57.5 µm after 80 µs and 24.6 µm after 120 µs with the column deposit.
+  * At 10 GW/m² the hole first creeps as with the column deposit (16.8 µm at 50 µs). Once it
+    is about half of a deep, the trapped light raises the absorbed power, and it breaks out:
+    from 19 to 60 µm in 23 µs, while the absorbed share climbs from 0.40 to 0.63.
+  * At 20 GW/m², absorbing 42 GW/m² below a, it drills at 2.2 m/s, near the yardstick at
+    40 GW/m² (2.85–2.92 m/s). The 40 GW/m² column run of step 2d agreed with it the same way.
+* *So the stall of steps 2d and 2e comes from the check's beam.* It holds the absorbed power
+  fixed while the hole deepens. A real deepening hole, and the solver's ray tracer, absorb
+  more. The step 2e reading (the bottom cools until the drive is about what it was) holds for
+  that fixed-power beam only.
+
+**What it means for the validation.**
+* With the validation optics, the solver drills a stationary hole at about the rate its
+  absorbed intensity implies. The drilling check therefore no longer points at the melt
+  physics at the bottom of a hole. Step 2d's comparison of the validation front walls
+  (8–9 GW/m² at the first hit) with the stalled 10 GW/m² column run no longer holds either.
+* The validation runs trace rays and absorb at least the measured fraction (T2 0.35 against
+  Gan's 0.36; T3–T6 more than his), yet drill too shallow. A keyhole shallower than the
+  measured one that absorbs as much either puts its power where it does not deepen the keyhole,
+  or turns it into less drilling. What is left is specific to the scanning keyhole:
+  * *Where its absorbed power lands:* the lower front wall, against the upper front wall, the
+    rear and side walls, and the rim. The validation logs keep only the total.
+  * *The resolution of the scanning front wall:* its thermal layer α/v is about 9 µm (under 4
+    cells) at T2's 1.1 m/s, against 17 µm at T3's 0.6 m/s.
+  * *The recoil law:* the yardstick uses the same 0.54 p_sat, so agreeing with it does not test
+    the law.
+  * *The optics:* the flat-melt absorptivity 0.26 and k/n = 1 set how much each hit absorbs
+    and how much light goes down the hole. They are not checked against a stationary-beam
+    measurement.
+* Not tested: σ(T) with the ray tracer, and grids other than 3.33 µm (20 GW/m²) and 2.5 µm
+  (10 GW/m²) for the ray-traced beam.
+
+**Next.**
+* *Log where the absorbed power lands in the validation runs*: done.
+  [`power_landing`](../src/tpmsfem/process/keyhole.py) books the ray tracer's last deposit to
+  the rim (above the original surface) and to the quarters of the keyhole depth, ahead of and
+  behind its deepest point. It also gives the power-weighted mean landing depth and the
+  power-weighted surface temperature where the power lands (lower front half, upper front half,
+  rear). `keyhole_ti64.py` logs it every microsecond (`power_*` and `T_abs_*`; laser on only).
+  `keyhole_figure.py compare` averages it over the track's second half. It changes no physics;
+  runs logged before it have no landing fields.
+* The GPU runs of step 2e and the grid check, as listed there: `grid` first (T2 at 1.67 µm
+  without σ(T)), then `sigmaT`. Both now log the landing. The 2.5 µm T2 run the grid check
+  compares with was logged before that, so `LANDING_BASE=1` reruns it first with the landing
+  logged (`*_landing*` files, about 1 h more), for a like-for-like landing comparison across the
+  two grids.
+* *An absolute drilling test* (step 2e's candidates). Depth and absorptance measured together
+  under a stationary beam would also judge the optics.
+
+### v1.1 diagnosis, step 2g: the vapour's push on the opposite wall
+
+**Why.** The solver's recoil (0.54 p_sat) pushes only the wall that evaporates. In a real
+keyhole the vapour thrown off the front wall crosses the keyhole and pushes the rear wall; the
+side walls push each other. That holds a keyhole open and drives melt out of its bottom, and it
+is specific to a moving keyhole, so it was the first candidate on the flow side.
+
+**What changed.** [`VapourJets`](../src/tpmsfem/process/keyhole.py) (`md.jets`, off by default;
+`keyhole_ti64.py --jets F`):
+* Every interface cell within 2.5 beam radii whose recoil reaches 1 kPa sends one straight jet
+  along its outward normal. The jet carries F × the cell's recoil force: the momentum the vapour
+  takes away (in Anisimov's model the recoil is the vapour's momentum flux).
+* Jets march through the smoothed fill like the laser rays. Where one meets metal again (after
+  more than 1.5 cells), the force along that wall's normal becomes a pressure on the receiving
+  interface cells, spread over one cell and scaled to keep the force. A jet that leaves the
+  keyhole pushes nothing.
+* Updated every `jet_every` steps (10) on the full domain, around the beam; added to the recoil
+  on the lattice, under the same cap. F = 1 is the upper bound: a straight jet that stagnates on
+  the wall. Not modelled: the jet spreading and turning in the gas, shear along the wall, and the
+  heat and mass the vapour returns where it condenses.
+* The run logs `jet_*`: jets, emitted force, the share that landed, escaped or hit its own
+  surface, the mean travel and the largest pressure.
+
+**Checks** (`tests/test_keyhole.py`):
+* Two parallel walls: every jet crosses at normal incidence and lands on the opposite cell; the
+  pressure times the area adds up to the emitted force; inside, the pressure is force / area
+  (4 % less from the one-cell spreading); the emitting wall gets nothing; a jet from a flat plate
+  escapes.
+* A slot in the solver whose left wall is at 3,700 °C: the right wall gets 0.998 × the left
+  wall's recoil; the left wall gets nothing. A run with jets, rays and the active window keeps
+  mass to 1e-12 and the energy balance to 1e-9.
+
+**Result: the simulated keyholes are too open for the vapour to reach another wall.**
+* *CPU, T2 at 5 µm* (80 µm track): every jet escaped (landed 0.00 at every log), and the run
+  matched the run without jets in every logged digit. At 26 µm deep under a 95 µm wide beam the
+  keyhole is a bowl, and a bowl's normals all point out of it.
+* *The 2.5 µm validation keyholes:* [`keyhole_jets_reach.py`](../tools/lbm/keyhole_jets_reach.py)
+  casts the jets on the centreline sections saved every microsecond, over the second half of the
+  track, weighted by the recoil at the cell temperature (a slot 8 cells wide and 25 deep gives
+  0.53). Share of the recoil whose jet reaches another wall
+  (`tools/lbm/keyhole_runs/jets_reach.json`):
+
+  | case | speed | depth error (2.5 µm) | jets that reach a wall |
+  |---|---|---|---|
+  | T2 | 1.1 m/s | −52 % (step 2c) | 0.00 |
+  | T4 | 0.9 m/s | −30 % (step 2c) | 0.03 (0–0.27) |
+  | T5 | 0.7 m/s | −30 % (v1.0) | 0.22 (0.03–0.57) |
+  | T3 | 0.6 m/s | −19 % (v1.0) | 0.24 (0.02–0.55) |
+  | T6 | 0.7 m/s | −31 % (v1.0) | 0.52 (0.14–0.87) |
+
+* So, as modelled, the jets act on the deep, slow keyholes and not at all on T2, the worst case.
+  They cannot explain a deficit that grows with the scan speed, and they cannot start the
+  deepening of a shallow, open keyhole: they need walls that already face each other. In a real
+  keyhole that is already deep and narrow they would help keep it so.
+* Limits: the centreline plane only (the side walls, which face each other across the track, are
+  not in it, though at T2's depth the keyhole is a bowl that way too); cell temperatures, not the
+  extrapolated surface temperature; T3, T5 and T6 from the v1.0 runs.
+
+**What it means.** The flow-side candidate that is specific to a scanning keyhole does not act on
+T2. What is left points at the energy side: how hot the lower front wall gets
+(`T_abs_front_lower`, logged since the landing logging) against the about 3,600 °C its recoil
+needs to beat the capillary pressure of the tip, and the optics that set how much of the beam
+reaches it.
+
+**Next.**
+* Read `T_abs_front_lower` from the 1.67 µm grid run.
+* `--k-over-n` (optics) and `--smagorinsky 0.1` (sub-grid viscosity) on T2 at 2.5 µm: no new code.
+* The GPU group `jets` (`WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh jets`, T2 and T4 at
+  2.5 µm, about 3 h) would measure the 3-D effect; on the evidence above it is not a priority
+  for T2.
+
+### v1.1 diagnosis, step 2h: a sourced Ti-6Al-4V property set
+
+Every v1.0 run uses Gan et al.'s property set. We gathered what has been measured into
+[benchmarks/literature/ti64/](../benchmarks/literature/ti64/README.md). In that dataset, every
+value has its source, temperature range and status (verified, baseline, secondary, derived or
+unverified), and a loader evaluates the properties as functions of T.
+
+**Liquid at the liquidus.** Mohr et al. 2020 measured the liquid in levitation on the ISS. Against
+the solver's values:
+
+| property | Mohr et al. 2020 | solver |
+|---|---|---|
+| ρ | 4087 kg/m³ | 3920 kg/m³ |
+| c_p | 930 J/(kg K) | 830 J/(kg K) |
+| k | 29.8 W/(m K) | 33.4 W/(m K) |
+| σ | 1.493 − 1.9e-4 (T − T_liq) N/m | 1.65 − 2.6e-4 (T − T_liq) N/m |
+| μ | ≈ 4 mPa s | 2.66 mPa s |
+
+These are differences of 10–50%. The larger ρ·c_p (+17%) would make the keyhole shallower, the
+lower k and σ deeper. `--props mohr2020` runs this set.
+
+**Vapour pressure: the larger lever.** The solver's recoil uses pure Ti (T_b = 3560 K).
+- **Raoult's law** over Ti, Al and V, with the element fits of Mondal et al. 2022, gives 2.9× the
+  solver's pressure at 3500 K. Al is 65% of the vapour.
+- **Equal recoil 230–280 K cooler.** The alloy reaches the recoil the solver needs at 3,400 °C
+  (or 3,600 °C) at 3,120 °C (or 3,370 °C).
+- **Activity coefficient.** With the Redlich–Kister activity of Al (an unverified reading,
+  extrapolated), the factor at 3500 K is 2.8.
+- **Fit for the solver.** An effective Clausius–Clapeyron fit over 3000–4000 K gives
+  T_b = 3259 K and L_v·M/R = 38,050 K (the solver uses 53,430 K).
+
+**Caveats.** The Al fit ends at 3370 K. The Al activity in liquid Ti-6Al-4V at these temperatures
+is not settled. No source for the 1070 nm optical constants of the liquid has been read.
+
+**What it means.** At the temperatures the walls reach, the alloy's vapour pushes about 3× harder
+than the solver assumes. That acts on the side the step 2g analysis points to: how hot the lower
+front wall must get. It is the first material-property candidate that could move T2.
+
+**The option.** `--vapour alloy` uses the alloy's vapour (`AlloyEvaporation`) in the recoil and in
+the evaporative cooling.
+- **Model:** each element's Clausius–Clapeyron curve (Mondal's boiling point and H_vap) times its
+  mole fraction. `--gamma-al` sets the Al activity coefficient.
+- **Agreement:** within 10% of Mondal's fitted curves over 2500–3800 K. The alloy boils at 3261 K.
+- **Size of the change at 3500 K:** the recoil is 2.9× the pure-Ti value and the evaporative heat
+  flux 2.6×.
+- **GPU group:** `vapour` runs T2 and T4 at 2.5 µm. Add `PROPS=mohr2020` to also use the measured
+  liquid properties.
+
+**Measured absorptance (NIST mds2-2525).** NIST measured the absorptance of bare Ti-6Al-4V with an
+integrating sphere at the same time as X-ray imaging (1070 nm, 1/e² radius 61 µm):
+- **Stationary 102 W pulse:** 0.32 before the keyhole formed, then 0.65 with it.
+- **Scan at 0.7 m/s and ≈ 196 W** (Gan Ke ≈ 3.1): 0.495 ± 0.019 along the steady track.
+
+Zhang et al. 2025 measured the keyhole depth in the same X-ray video: 55 ± 5 µm, at 200 W and r₀
+60 µm. Their second case, 196 W at 1.0 m/s and r₀ 50 µm, gave 72 ± 3 µm. These are cases `Z200`
+and `Z196`.
+
+Zhang et al.'s absorptance model stores its training set (benchmarks/literature/ti64/): the
+absorptance their CFD needed to reproduce X-ray keyhole depths at r₀ 50 µm.
+- **Near T2** (197 W, 1.1 m/s) it is 0.49; our T2 absorbs 0.35.
+- **Near T4** (311 W, 0.9 m/s) it is 0.75; our T4 absorbs 0.59.
+
+Their values are model-dependent, but they point the same way as the measurements: our ray tracer
+absorbs too little, by 25–30% at these settings.
+
+**Keyhole depth from NIST's X-ray frames.** `benchmarks/literature/ti64/nist_mds2525_xray.py`
+segments the record's processed X-ray frames (50,000 frames/s) by simple thresholding of the
+bright keyhole against a fitted surface line:
+
+| case | window | depth | absorptance |
+|---|---|---|---|
+| scan, 0.7 m/s, ~194 W | 0.49–1.95 ms, steady | 63.5 ± 2.9 µm | 0.495 |
+| stationary spot, 102 W | 1.5–2.0 ms | 116 ± 25 µm (oscillating) | 0.652 |
+
+Two checks support the scale and the timing:
+- **Scan:** the keyhole tip moves at 0.711 m/s through the frames; the nominal speed is 0.7 m/s.
+- **Stationary spot:** the keyhole opens at 0.85 ms, where the absorptance jumps (0.86 ms).
+
+Zhang et al. give 55 ± 5 µm for the scan; the 8 µm difference is not resolved. The Z200 target is
+therefore a depth of 55–64 µm at an absorptance of 0.495.
+
+**The measured set.** `--props measured` is `mohr2020` with A0 = 0.323, the flat-surface value NIST
+measured, in place of Gan's 0.26. `--A0` and `--k-over-n` set the optics directly.
+
+First CPU check: T2, 5 µm, an 80 µm track, float32. These depths are at 70 µs, before steady state
+(the measured depth is 79.5 µm):
+
+| run | depth | absorbed | T at the lower front wall |
+|---|---|---|---|
+| v1.0 (gan2021, Ti vapour) | 25.8 µm | 0.30 | 3185 °C |
+| alloy vapour | 32.4 µm | 0.35 | 3132 °C |
+| measured set + alloy vapour | 48.4 µm | 0.46 | 3001 °C |
+
+- **Depth:** the measured set with the alloy vapour drills 1.9× as fast as v1.0, and the keyhole is
+  still deepening at 70 µs.
+- **Absorption:** the higher A0 raises the absorbed fraction more than in proportion (0.35 → 0.46
+  for 0.26 → 0.32), because multiple reflections compound it. The value nears what Zhang et al.'s
+  model needed at this setting (0.49).
+
+Z200 on the CPU (200 W, 0.7 m/s, r₀ 60 µm; 5 µm, a 150 µm track, float32). The v1.0 run stopped at
+120 µs (the job's time limit):
+
+| t | v1.0: depth, absorbed | measured set + alloy vapour: depth, absorbed, T lower front |
+|---|---|---|
+| 60 µs | 15.6 µm, 0.26 | 26.6 µm, 0.37, 3127 °C |
+| 100 µs | 21.7 µm, 0.26 | 46.3 µm, 0.47, 2944 °C |
+| 120 µs | 24.3 µm, 0.26 | 52.0 µm, 0.48, 2846 °C |
+| 140–210 µs | | 56–64 µm, 0.46–0.50, 2800–2890 °C |
+| measured | | 55 ± 5 µm (Zhang) / 63.5 ± 2.9 µm (our segmentation), 0.495 ± 0.019 |
+
+- **Result:** with the measured set and the alloy vapour, Z200 lands on both measurements at once:
+  depth and absorbed fraction. v1.0 reaches less than half the depth and absorbs about half as
+  much.
+- **Caveat 1, resolution:** this is a 5 µm grid (12 cells per beam radius). For v1.0, 5 µm and
+  2.5 µm agree (below: 26 µm and 0.27 at 100–200 µs on the GPU).
+- **Caveat 2, track length:** the track is short; the depth still rises slowly (60 → 64 µm over the
+  last 50 µs).
+
+The GPU's Z200 run in the `measured` group, at 2.5 µm, is the test of whether this holds.
+
+**GPU, 2.5 µm, alloy vapour only** (Gan's properties and A0 = 0.26; `vapour_comparison.json`;
+`N196` is the NIST scan as first defined, 196.2 W, 0.7 m/s, r₀ 61 µm, the same case as `Z200`):
+
+| case | measured | v1.0: depth, absorbed | alloy vapour: depth, absorbed |
+|---|---|---|---|
+| T2 (209 W, 1.1 m/s) | 79.5 µm | 38.5 µm (−52%), 0.35 | 46.8 µm (−41%), 0.38 |
+| T4 (312.5 W, 0.9 m/s) | 172 µm | 121 µm (−30%), 0.59 | 133 µm (−23%), 0.61 |
+| N196, 400–700 µs | 55–64 µm, 0.495 | 32.6 µm, 0.26 | 43.7 µm, 0.32 |
+
+The alloy vapour alone adds 8–12 µm and a few percent of absorption. On the NIST case it
+leaves the absorbed fraction at 0.32 against 0.495: the rest has to come from the optics. On the
+CPU at 5 µm the measured set (A0 0.323 and Mohr's liquid) with the alloy vapour reached 0.48 on the
+same case. The 2.5 µm runs of the `measured` group (k/n 1, then `KN=0.5`) separate the two.
+
+First of those: T2, measured set + alloy vapour, k/n 0.5 (log, single time): 65.4 µm (−18%),
+absorbed 0.58, 11% of the power on the rim, one pore and up to 10 drops. It absorbs more than the
+0.49 Zhang et al.'s model needed near this setting and is still 18% shallow.
+
+**k/n 0.5 on the GPU, 2.5 µm, measured set + alloy vapour** (`*_vapAlloy_measured_kn0.5_f32`;
+means over the second half of the laser-on time, ± the standard deviation of the log):
+
+| case | measured depth | depth | error | measured absorptance | absorbed |
+|---|---|---|---|---|---|
+| Z200 (200 W, 0.7 m/s, r₀ 60 µm) | 63.5 ± 2.9 µm (our segmentation); 55 ± 5 µm (Zhang) | 72.7 ± 1.6 µm | +14% / +32% | **0.495 ± 0.019** (NIST) | **0.498 ± 0.009** |
+| T2 (209 W, 1.1 m/s) | 79.5 µm | 66.6 ± 1.0 µm | −16% | (Zhang's model: 0.49) | 0.53 |
+| T4 (312.5 W, 0.9 m/s) | 172 µm | 152.9 ± 3.1 µm | −11% | (Zhang's model: 0.75) | 0.72 |
+
+- **Calibration case:** on the only case with absorptance measured during the X-ray video, k/n 0.5
+  reproduces it (0.498 against 0.495 ± 0.019). k/n = 0.5 is therefore the calibrated value. On the
+  same case, the v1.0 set (`N196`) absorbed 0.26 at 32.6 µm.
+- **Depths:** the error now has both signs: Z200 too deep, T2 and T4 too shallow. All three are
+  within ±20% against our segmentation of the NIST video. Against Zhang et al.'s 55 µm, Z200 is
+  +32%. Our segmentation measures from the original plate surface, as the solver does; the
+  reference Zhang et al. used is not stated.
+- **Against Gan et al.'s absorptivities** (0.36 for T2, 0.52 for T4), the calibrated solver
+  absorbs much more. Those values come from Gan's fit, not from a measurement on these tracks;
+  NIST's measurement on Z200 supports the solver's level.
+- **Stability:** the start-up overshoot (absorbed 0.54, rim 9%, one bubble at 100–200 µs) settles
+  by 400 µs. T4 forms up to 11 bubbles early and 4 late.
+
+**Validation: all six Gan et al. cases at k/n 0.5**
+
+The settings were unchanged from the calibration on Z200. The runs are `*_vapAlloy_measured_kn0.5_f32`, logged in
+`measured.log` and `measured_T3T6T5T1.log`. Each value is the mean over the second half of the
+laser-on time (500 µm of track) ± the standard deviation of the log.
+
+| case | P, v | X-ray depth | depth | error | absorbed | Gan's η (fit) |
+|---|---|---|---|---|---|---|
+| T1 | 129 W, 0.4 m/s | 85.3 µm | 121.7 ± 5.5 µm | **+43%** | 0.71 | 0.50 |
+| T3 | 260 W, 0.6 m/s | 169.4 µm | 199.7 ± 5.4 µm | +18% | 0.84 | 0.57 |
+| T5 | 365 W, 0.7 m/s | 257.2 µm | 243.3 ± 6.1 µm | −5% | 0.82 | 0.61 |
+| T6 | 468 W, 0.7 m/s | 351.4 µm | 318.0 ± 7.2 µm | −10% | 0.84 | 0.65 |
+| T4 | 312.5 W, 0.9 m/s | 171.7 µm | 152.9 ± 3.1 µm | −11% | 0.72 | 0.52 |
+| T2 | 209 W, 1.1 m/s | 79.5 µm | 66.6 ± 1.0 µm | −16% | 0.53 | 0.36 |
+
+The rule, fixed before the runs, was ±20%.
+- **Five of six cases pass.** T1 fails at +43%.
+- **Mean absolute error:** 17% over the six, 12% over the five that pass. For comparison:
+  - Gan et al.'s scaling law, fitted to data, gives 16% on 71 Ti-6Al-4V tracks.
+  - Zhang et al.'s VOF model with ray tracing gives 20% mean error on Ti-6Al-4V.
+- **Pattern:** the error falls with scan speed, from +43% at 0.4 m/s through +18% at 0.6 m/s to
+  −5 to −16% at 0.7–1.1 m/s. At 0.7 m/s it also falls with power: Z200 +14% at 200 W (against
+  our segmentation), T5 −5%, T6 −10%. Slow, low-power tracks come out too deep.
+- **Absorption:** it is everywhere above Gan's fitted η, by 0.14–0.27. Those values are not
+  measurements.
+- **T1:** the json ends at 1254 µs, after the laser-off time of 1250 µs. The run was stopped by
+  hand in the cooling tail, so there is no `_final.npz`. Its depth is steady over the window
+  (122 ± 6 µm, no bubbles) and does not settle back.
+
+**A second test of slow tracks: Cook and Ritchie's experiment 10.** Cook and Ritchie (Opt. Laser
+Technol. 162 (2023) 109247) cut and etched 11 single tracks on a bare Ti-6Al-4V plate (beam radius
+71 µm). Their experiment 10, 120 W at 0.15 m/s, is slower and lower in power than T1, on another
+machine, and measured another way.
+- **What it measures:** the fusion zone, i.e. how deep metal melted, not the keyhole. The depth
+  is 181.2 µm, from the final surface on the track centreline.
+- **Case:** `keyhole_ti64.py C10` (also C5, C6 and C11, their other keyhole-mode tracks).
+- **Settings:** the measured set, alloy vapour, k/n 0.5 and 2.5 µm, all unchanged.
+- **GPU group:** `cook`; `COOK_CASES` picks the cases.
+- **Comparison:** `tools/lbm/fusion_zone_check.py` reads the run's peak temperatures (`_final.npz`).
+  In each cross-section from mid-track to 2 r₀ before the end it measures the depth from the final
+  surface to the deepest melted cell (liquidus 1933 K; Cook used 1928 K). It also reports the
+  width and the HAZ (1280 K), and whether the depth is level across the window.
+- **Verdict, fixed before the run:** the mean fusion depth within ±20% (145–217 µm). If the depth
+  still changes by more than 5% across the window, the verdict is provisional.
+- **Figure:** `docs/figures/cook_c10_check.svg`.
+
+Cook and Ritchie's own model absorbs a constant fraction at each reflection, with no Fresnel angle
+dependence. It needs 0.27 ± 0.03 in conduction mode and under-predicts the keyhole-mode tracks.
+
+**C10 on the GPU** (`C10_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32`, 11.9 M cells, 343,334 steps in
+13.8 h; mass error 2e-8, energy residual 7e-5; `fusion_C10_kn0.5.json`). 43 sections at
+x = 402–510 µm:
+
+| | run | measured | error |
+|---|---|---|---|
+| fusion depth, from the final surface | 156.2 ± 3.6 µm | 181.2 µm | −14%, **pass** |
+| fusion depth, below the original plate | 193.2 µm | — | (+7% against 181.2) |
+| fusion width | 254.0 ± 4.8 µm | 235.6 µm | +8% |
+| HAZ depth (1280 K), from the final surface | 193.2 ± 3.6 µm | 204.0 µm | −5% |
+| HAZ width | 404.9 ± 12.8 µm | 305.1 µm | +33% |
+
+- **Steady:** the depth changes by −0.4 µm across the window.
+- **Keyhole:** over the second half of the track it is 154 ± 21 µm deep (85–186), and the run
+  absorbs 0.648 ± 0.038. Molten metal reaches about 40 µm below the keyhole's mean depth. 175
+  bubbles form; none freezes into a pore.
+- **The final surface is a trench, 37 µm below the plate in the window.** The melt carried metal
+  backwards: over the first half of the track the surface ends above the plate, over the second
+  half below it, with the total metal unchanged. A track long enough to reach a steady surface
+  would be nearly level, so the measured depth of a long track falls between the two rows above,
+  −14% and +7%. Cook and Ritchie's track length was not recorded here. Both pass.
+- **The HAZ is too wide at the surface (+33%) but about right in depth.** It is not a verdict, and
+  the cause is not known. The trench's edges, light reflected onto the surface beside the track,
+  or the 1280 K threshold for what etches as HAZ could each contribute.
+- **A spatter drop in flight broke one section** in the first comparison: the script took the
+  drop as the surface and gave a 290 µm depth there (mean 159.3 ± 20.5 µm, "not steady"). It now
+  counts only metal connected to the plate; the test has a drop in it.
+
+**What C10 says about T1.** On a track slower than T1 and at a similar power, the solver's fusion
+depth passes. So slow tracks are not too deep as a rule. With the stationary spot (depth within
+±20%, absorption right in a deep keyhole), T1's +43% looks specific to that case or its
+measurement, not a bias of the solver at low speed. The keyhole forming too early (spot) remains.
+
+**Next.** The k/n 1 runs of T2, T4 and Z200 give the sensitivity.
+
+**A test of deep keyholes: NIST's stationary spot.** The depth errors run from too deep on
+slow, low-power tracks (T1 at 0.4 m/s +43%, T3 at 0.6 m/s +18%, Z200 at 200 W +14%) to too
+shallow on fast ones (T4 −11%, T2 −16%), with T5 and T6 (0.7 m/s, 365–468 W) slightly shallow.
+One reading: at k/n 0.5 the ray tracer absorbs too much in a keyhole that dwells long on one
+spot (T1 absorbs 0.71, T3 0.84). Z200, the calibration case, is
+shallow (64 µm). The only absorptance measured with a deep keyhole is NIST's stationary spot
+(102 W for 2.0 ms, r₀ 61.25 µm):
+- **Measured:** 0.652 ± 0.063 at 1.5–2.0 ms, with a 116 ± 25 µm keyhole in our segmentation of its
+  frames. Before the keyhole opens (0–0.7 ms) it is 0.323, the value `--props measured` takes as
+  A0, so that window is not a test.
+- **Case:** `keyhole_ti64.py NSPOT` (scenario `spot`, `--dwell`): the beam held still on a 500 µm
+  square plate 300 µm thick.
+- **Settings:** those of the scan runs, with nothing re-tuned (`--props measured --vapour alloy
+  --k-over-n 0.5 --surface-T extrapolated`, 2.5 µm, float32).
+- **GPU group:** `spot` (`KN=` as in `measured`, default 0.5).
+- **Comparison:** `tools/lbm/nist_spot_check.py` compares the run with the windows and writes
+  `nist_spot_check_kn0.5.json`.
+
+The verdicts were fixed before the run:
+- **Absorption:** the mean absorbed fraction at 1.5–2.0 ms within the measurement's ± 0.063.
+- **Depth:** within ±20% of 116 µm.
+- **Onset:** the opening time is compared with 0.85 ms but not judged, since the moment of opening
+  depends on how the depth is thresholded.
+
+If the spot absorbs well above 0.65 with a keyhole at the measured depth, k/n 0.5 over-absorbs in
+deep keyholes, and that explains the trend with speed. If it absorbs about 0.65, the cause of the
+trend lies elsewhere, in the flow or the heat.
+
+First look, CPU at 10 µm (six cells per beam radius, so coarse), same settings:
+
+| window | depth: run | depth: measured | absorbed: run | absorbed: measured |
+|---|---|---|---|---|
+| 0–0.7 ms | 22 µm | — | 0.34 | 0.323 (A0) |
+| 0.92–1.48 ms | 77 ± 25 µm (−4%) | 80 ± 24 µm | 0.52 | — |
+| 1.5–2.0 ms | 75 ± 34 µm (−36%) | 116 ± 25 µm | 0.50 ± 0.10 | 0.652 ± 0.063 |
+
+- **Collapse cycle:** the keyhole deepens to 116–127 µm, collapses to about 30 µm, with a bubble,
+  and re-forms, about every 200–250 µs.
+- **Absorption follows the depth:** at 1.5–2.0 ms the run absorbs 0.60 when deeper than 90 µm
+  (41% of the time), 0.51 at 50–90 µm and 0.38 when shallower.
+- **No over-absorption:** at the measured depth the run absorbs about 0.60, against 0.65 measured.
+  At this grid there is no sign of over-absorption at k/n 0.5.
+- **Both late-window verdicts fail on the means**, because of the deep collapses. NIST's video also
+  swings, from 33 to 151 µm, but around a higher mean.
+- **The collapses may be a resolution effect:** the keyhole neck is a few cells wide at 10 µm. The
+  2.5 µm GPU run decides.
+- **Aspect ratio:** the spot's keyhole is about as deep as the beam is wide (116 against 122.5 µm).
+  T3's is about twice as deep. So the spot tests deep keyholes only up to that aspect ratio.
+
+**GPU at 2.5 µm** (`NSPOT_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32`, 210,001 steps in 4.7 h; mass
+error 3e-8, energy residual 5e-4; `nist_spot_check_kn0.5.json`):
+
+| window | depth: run | depth: measured | absorbed: run | absorbed: measured |
+|---|---|---|---|---|
+| 0–0.7 ms | 44 µm | — (flat) | 0.43 ± 0.11 | 0.323 (A0) |
+| 0.92–1.48 ms | 95.5 ± 54 µm (+19%, pass) | 80 ± 24 µm | 0.55 ± 0.13 | — |
+| 1.5–2.0 ms | 103.5 ± 61 µm (−11%, pass) | 116 ± 25 µm | 0.563 ± 0.128 (−0.089, fail) | 0.652 ± 0.063 |
+| onset | 0.30 ms (depth r₀/2), 0.33 ms (absorbed halfway) | — | — | 0.85 ms |
+
+- **Depth passes in both windows.** The mean keyhole depth is right at 2.5 µm (at 10 µm the late
+  window was −36%).
+- **No over-absorption at k/n 0.5.** At 1.5–2.0 ms the run absorbs 0.66 when deeper than 90 µm
+  (54% of the time), against 0.652 measured. It absorbs 0.52 at 50–90 µm (17%) and 0.41 when
+  shallower (29%). Depth and absorbed fraction correlate at 0.87.
+- **The absorption fails on the mean because the keyhole collapses too often and too far.** Eight
+  collapses from above 100 µm to below 40 µm in 0.5 ms (one every ~60 µs; at 10 µm one every
+  200–250 µs). Sampled every 20 µs like the camera, the depth spans 6–200 µm, against 33–151 µm
+  measured, and is below the camera's 33 µm minimum 14% of the time. 180 bubbles form over the
+  run; none freezes into a pore.
+- **The keyhole opens much too early:** 0.30 ms against 0.85 ms. Before 0.25 ms the run absorbs
+  0.323, as on a flat surface, while the depression grows about 5 µm every 50 µs; at 0.30 ms it is
+  31 µm deep and the absorption rises. NIST's absorptance stays at 0.323 until 0.7 ms. So the
+  0–0.7 ms window is not flat in the run (0.43). The onset is not converged with the grid: at
+  10 µm it was 0.58 ms (depth) and 0.72 ms (absorbed). The onset was compared, not judged.
+
+**What it says about T1.** The spot rules out the first reading above: at k/n 0.5 the ray tracer
+does not over-absorb in a keyhole about as deep as the beam is wide. What T1 and the spot share
+is a low intensity, near the conduction-to-keyhole transition, and in the spot the depression
+forms and deepens too easily there, then collapses too often. A recoil or evaporation that is too
+strong just above boiling would do both, and would matter less in the high-power cases, which are
+far into keyhole mode. This is a hypothesis, not shown. The ±20% verdicts of the six scan cases
+are unchanged.
+
+**Next.** The GPU group `cook` (C10, fusion depth on a slow track; result above):
+`WINDOW=1 KN=0.5 bash tools/lbm/run_closed_keyhole_gpu.sh cook`.
 
 **Next after the Ti-6Al-4V validation:** IN625 and the CoCrFeMnNi gyroid at 80 and 300 °C.
 

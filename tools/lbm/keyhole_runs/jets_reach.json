@@ -1,0 +1,42 @@
+[
+ {
+  "run": "T2_dx2.5um_sTx_f32.json",
+  "sections": 227,
+  "depth_um": 38.489184093718514,
+  "reach_mean": 0.0,
+  "reach_min": 0.0,
+  "reach_max": 0.0
+ },
+ {
+  "run": "T4_dx2.5um_sTx_f32.json",
+  "sections": 277,
+  "depth_um": 120.64517315179505,
+  "reach_mean": 0.033044500363325444,
+  "reach_min": 0.0,
+  "reach_max": 0.2666747949191508
+ },
+ {
+  "run": "T3_dx2.5um_f32.json",
+  "sections": 416,
+  "depth_um": 137.72771307086134,
+  "reach_mean": 0.23506997995190176,
+  "reach_min": 0.020565258182133884,
+  "reach_max": 0.5519773045246689
+ },
+ {
+  "run": "T5_dx2.5um_f32.json",
+  "sections": 357,
+  "depth_um": 179.18909866777878,
+  "reach_mean": 0.2240947872529704,
+  "reach_min": 0.031124928281612747,
+  "reach_max": 0.5709822969835329
+ },
+ {
+  "run": "T6_dx2.5um_f32.json",
+  "sections": 357,
+  "depth_um": 243.36483351938614,
+  "reach_mean": 0.5209533223598685,
+  "reach_min": 0.13674836613509841,
+  "reach_max": 0.873333044231691
+ }
+]

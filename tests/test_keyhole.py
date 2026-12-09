@@ -195,10 +195,64 @@ def test_bubble_pressure_follows_volume():
     assert bm.bubbles == [] and bm.released == 1 and np.allclose(dp, 0.0)
 
 
-def test_melt_pool_with_rays_and_bubbles():
+def test_extrapolated_surface_temperature_closes_the_half_cell_lag():
+    """Flat plate under a uniform flux, flow frozen, constant properties: the interface cell's
+    mean lags the exact surface temperature by about q dx / (2 k); the temperature extrapolated
+    to the interface (what evaporation and recoil read with surface_T = "extrapolated") does
+    not. The surface physics changes the run only through that temperature, and the energy
+    balance still closes."""
+    import math
+
+    import tpmsfem as tf
+    from tpmsfem.fem.materials import ThermalProperties
+    from tpmsfem.process import Evaporation, Laser, ScanVector
+    from tpmsfem.process.freesurface import FreeSurfaceMeltPool
+
+    k, rho, cp = 33.4, 3920.0, 830.0
+    th = ThermalProperties.from_si([0.0, 20000.0], [k, k], [cp, cp], rho, 0.0)
+    mat = tf.Material("const", 110_000.0, 0.34, thermal=th, density=rho * 1e-12)
+    dx, t_end = 2.5e-6, 10e-6
+    metal = np.zeros((8, 8, 40), bool)
+    metal[1:-1, 1:-1, 1:31] = True
+    xc = 4 * dx
+    lag = {}
+    for mode in ("cell", "extrapolated"):
+        md = FreeSurfaceMeltPool(mat, dx, metal, dt=1e-8, T0=25.0, T_max=9000.0)
+        md.surface_T = mode
+        laser = Laser(1.0, 1.0, 1.0)                     # 1 m radius: uniform over the plate
+        q = asnumpy(md._laser_source(xc, xc, 1.0, 1.0, 1.0, 0.0))
+        q_abs = q[3, 3].sum() * dx                       # W/m^2 per watt
+        P = 1e9 / q_abs                                  # 1 GW/m^2 absorbed
+        res = md.run(laser, [ScanVector(xc, xc, xc + 1e-12, xc, 1e-12 / t_end, power=P)], frozen_flow=True)
+        s = math.sqrt(k / (rho * cp) * t_end)
+        dTs = 2e9 / k * s / math.sqrt(math.pi)          # exact surface rise
+        top = (res.flag == INTERFACE)[1:-1, 1:-1]
+        Tc = res.T[1:-1, 1:-1][top].mean()
+        Ts = asnumpy(md._surface_temperature(md.lbm.normal_curvature(1)[0]))[1:-1, 1:-1][top].mean()
+        lag[mode] = ((25.0 + dTs - Tc) / dTs, (25.0 + dTs - Ts) / dTs)
+        assert abs(res.energy_balance) < 1e-10
+    assert lag["cell"][0] > 0.08                         # the cell mean: about half a cell's drop
+    assert abs(lag["cell"][1]) < 0.04                    # extrapolated: within a few percent
+    assert lag["cell"][0] == pytest.approx(lag["extrapolated"][0], abs=1e-12)   # no losses: same run
+    # with evaporation the extrapolated surface reads hotter and so loses more, conservatively
+    lost = {}
+    for mode in ("cell", "extrapolated"):
+        md = FreeSurfaceMeltPool(mat, dx, metal, dt=1e-8, T0=3000.0, T_max=9000.0,
+                                 evaporation=Evaporation(T_boil=3290.0, L_v=9.3e6, M=0.048))
+        md.surface_T = mode
+        res = md.run(Laser(1.0, 1.0, 1.0), [ScanVector(xc, xc, xc + 1e-12, xc, 1e-12 / 2e-6, power=10 * P)],
+                     frozen_flow=True)
+        assert abs(res.energy_balance) < 1e-10
+        lost[mode] = md.lost
+    assert lost["extrapolated"] > 1.1 * lost["cell"]
+
+
+@pytest.mark.parametrize("surface_T,h_order", [("cell", 1), ("extrapolated", 1), ("cell", 2)])
+def test_melt_pool_with_rays_and_bubbles(surface_T, h_order):
     """The free-surface melt pool with the ray tracer and the bubble model: mass conserved,
     the energy balance closes on the booked residual, a flat plate absorbs A0 at first, and
-    the diagnostics run."""
+    the diagnostics run; with the cell temperature or the extrapolated surface temperature for
+    evaporation and recoil, and with the enthalpy carried at first or second order."""
     import tpmsfem as tf
     from tpmsfem.fem.materials import ThermalProperties
     from tpmsfem.process import Evaporation, Laser, ScanVector
@@ -216,6 +270,8 @@ def test_melt_pool_with_rays_and_bubbles():
     md.rays = RayTracer(A0=0.26)
     md.ray_every = 5
     md.bubbles = BubbleModel()
+    md.surface_T = surface_T
+    md.lbm.h_order = h_order
     q = md._ray_source(15 * h, 10 * h, 300.0, 25e-6)
     assert md.ray_stats["absorbed"] == pytest.approx(0.26, abs=1e-3)       # the flat plate
     assert float(q.sum()) * h ** 3 == pytest.approx(0.26 * 300.0, rel=1e-3)
@@ -231,6 +287,144 @@ def test_melt_pool_with_rays_and_bubbles():
     res = md.run(Laser(300.0, 0.0, 25e-6), [], t_extra=5e-7)
     assert abs(res.mass_error) < 1e-12
     assert abs(res.energy_balance + res.energy_residual) < 1e-9
+
+
+def test_power_landing_shares_and_temperatures():
+    """power_landing books each cell's power to the rim or to its depth quarter ahead of or
+    behind the deepest point, adds up to the total, swaps front and rear with the scan direction,
+    weights the temperature by the power, and gives NaN shares for a keyhole under two cells."""
+    import tpmsfem as tf
+    from tpmsfem.fem.materials import ThermalProperties
+    from tpmsfem.process.freesurface import FreeSurfaceMeltPool
+    from tpmsfem.process.keyhole import power_landing
+
+    th = ThermalProperties.from_si([0.0, 20000.0], [30.0, 30.0], [800.0, 800.0], 4000.0, 2.9e5, 1600.0, 1660.0)
+    mat = tf.Material("const", 110_000.0, 0.3, thermal=th)
+    h = 5e-6
+    metal = np.zeros((30, 20, 24), bool)
+    metal[1:-1, 1:-1, 1:15] = True
+    md = FreeSurfaceMeltPool(mat, h, metal, dt=5e-8, viscosity=3e-3, sigma=1.6, T0=25.0, T_max=8000.0)
+    zs, depth, x_l, x_b = 15 * h, 8 * h, 15 * h, 0.5 * h        # deepest point at x = 15.5 h
+    cells = {(20, 10, 13): (1.0, 2000.0),     # depth 1.5 h = 0.19 of the keyhole: front q1
+             (16, 10, 8): (2.0, 3000.0),      # 6.5 h = 0.81: front q4
+             (12, 10, 8): (3.0, 2500.0),      # rear q4
+             (10, 10, 16): (4.0, 1800.0),     # above the surface: rim
+             (5, 5, 3): (5.0, 1700.0)}        # below the deepest point: rear q4
+    q = np.zeros(md.shape)
+    for c, (p, T) in cells.items():
+        q[c] = p / h ** 3
+        md.T[c] = T
+    out = power_landing(md, q, x_l, zs, depth, x_b)
+    assert out["P_abs_W"] == pytest.approx(15.0)
+    shares = [out["power_rim"]] + [out[f"power_{s}_q{i}"] for s in ("front", "rear") for i in range(1, 5)]
+    assert sum(shares) == pytest.approx(1.0)
+    assert out["power_rim"] == pytest.approx(4 / 15)
+    assert out["power_front_q1"] == pytest.approx(1 / 15) and out["power_front_q4"] == pytest.approx(2 / 15)
+    assert out["power_rear_q4"] == pytest.approx(8 / 15)
+    assert out["power_front_q2"] == out["power_rear_q1"] == 0.0
+    zeta = {c: zs - (c[2] + 0.5) * h for c in cells}
+    assert out["power_depth_mean"] == pytest.approx(sum(cells[c][0] * zeta[c] for c in cells) / 15.0)
+    assert out["T_abs_front_upper"] == pytest.approx(2000.0)
+    assert out["T_abs_front_lower"] == pytest.approx(3000.0)
+    assert out["T_abs_rear"] == pytest.approx((3.0 * 2500.0 + 5.0 * 1700.0) / 8.0)
+    back = power_landing(md, q, x_l, zs, depth, x_b, direction=-1.0)   # scanning towards -x
+    assert back["power_front_q4"] == pytest.approx(8 / 15) and back["power_rear_q1"] == pytest.approx(1 / 15)
+    flat = power_landing(md, q, x_l, zs, 1.5 * h, x_b, temperature=False)
+    assert flat["power_rim"] == pytest.approx(4 / 15) and np.isnan(flat["power_front_q1"])
+    assert "T_abs_rear" not in flat
+    # the ray tracer on the flat plate: all of it lands in the top metal layer, below the surface
+    md.rays = RayTracer(A0=0.26)
+    qr = md._ray_source(15 * h, 10 * h, 300.0, 25e-6)
+    flat = power_landing(md, qr, 15 * h, zs, 0.0, 0.0)
+    assert flat["P_abs_W"] == pytest.approx(0.26 * 300.0, rel=1e-3)
+    assert flat["power_rim"] == 0.0 and 0.0 < flat["power_depth_mean"] < h
+
+
+def test_vapour_jets_between_two_walls():
+    """Two parallel walls 11 cells apart: the jets of the left wall cross the gap at normal
+    incidence and push the right wall with their whole force, as a pressure of force / area
+    away from the wall's ends; the left wall gets nothing; a jet sent upwards escapes."""
+    from tpmsfem.process.keyhole import VapourJets, jet_pressure_field, smooth_fill
+
+    f = np.zeros((30, 12, 12))
+    f[:9] = 1.0
+    f[9] = 0.5
+    f[20] = 0.5
+    f[21:] = 1.0
+    iface = np.zeros(f.shape, bool)
+    iface[9, 1:-1, 1:-1] = iface[20, 1:-1, 1:-1] = True
+    J, Y, Z = np.meshgrid([9], np.arange(2, 10), np.arange(2, 10), indexing="ij")
+    pos = np.stack([J.ravel() + 0.5, Y.ravel() + 0.5, Z.ravel() + 0.5])
+    dirs = np.zeros_like(pos)
+    dirs[0] = 1.0                                   # out of the left metal, across the gap
+    F = np.full(pos.shape[1], 1e-6)
+    hit, Fn, st = VapourJets().trace(smooth_fill(f), iface, pos, dirs, F)
+    assert (hit >= 0).all() and st["landed"] == pytest.approx(1.0, abs=1e-3)
+    assert st["travel_cells"] == pytest.approx(11.0, abs=0.6)
+    cells = np.array(np.unravel_index(hit, f.shape))
+    assert (cells[0] == 20).all() and (cells[1] == Y.ravel()).all() and (cells[2] == Z.ravel()).all()
+    dx = 2e-6
+    p = jet_pressure_field(hit, Fn, np.full(f.shape, dx * dx), iface)
+    assert (p * np.where(iface, dx * dx, 0.0)).sum() == pytest.approx(F.sum())
+    assert p[9].max() == 0.0
+    inner = p[20, 4:8, 4:8]                         # inside: force / area, less the share spread past the ends
+    assert inner.std() < 1e-9 * inner.mean() and inner.mean() == pytest.approx(1e-6 / dx ** 2, rel=0.05)
+    plate = np.zeros((12, 12, 12))                  # a flat plate: its jet leaves through the top
+    plate[:, :, :5] = 1.0
+    plate[:, :, 5] = 0.5
+    up = VapourJets().trace(smooth_fill(plate), plate == 0.5, np.array([[6.5], [6.5], [5.5]]),
+                            np.array([[0.0], [0.0], [1.0]]), np.array([1e-6]))
+    assert up[0][0] == -1 and up[2]["escaped"] == 1.0
+
+
+def test_vapour_jets_in_the_solver():
+    """In a slot whose left wall is hot, the jets push the right wall with about the left
+    wall's recoil, and the left wall not at all; a run with jets, rays and the active window
+    keeps mass and energy exact."""
+    import tpmsfem as tf
+    from tpmsfem.fem.materials import ThermalProperties
+    from tpmsfem.process import AlloyEvaporation, Evaporation, Laser, ScanVector, Vapour
+    from tpmsfem.process.freesurface import FreeSurfaceMeltPool
+    from tpmsfem.process.keyhole import VapourJets
+
+    th = ThermalProperties.from_si([0.0, 20000.0], [30.0, 30.0], [800.0, 800.0], 4000.0, 2.9e5, 1600.0, 1660.0)
+    mat = tf.Material("const", 110_000.0, 0.3, thermal=th)
+    h = 5e-6
+    ev = Evaporation(T_boil=3290.0, L_v=9.3e6, M=0.048)
+
+    def make(slot):
+        metal = np.zeros((30, 20, 24), bool)
+        metal[1:-1, 1:-1, 1:15] = True
+        if slot:
+            metal[12:18, 3:-3, 4:15] = False
+        return FreeSurfaceMeltPool(mat, h, metal, dt=h / 250, viscosity=3e-3, sigma=1.6, T0=25.0, T_max=8000.0,
+                                   dsigma_dT=-2.6e-4, evaporation=ev, energy_transport="lbm")
+
+    md = make(True)
+    md.jets = VapourJets()
+    md.T[11, 5:-5, 6:13] = 3700.0                     # the left wall of the slot
+    p = asnumpy(md._jet_pressure(15 * h, 10 * h, 25e-6))
+    flag = asnumpy(md.lbm.flag)
+    p_r = 0.54 * ev.p0 * np.exp(ev.L_v * ev.M / 8.314462618 * (1 / (ev.T_boil + 273.15) - 1 / (3700 + 273.15)))
+    right = p[18, 7:-7, 8:11]
+    assert (flag[18, 7:-7, 8:11] == INTERFACE).all()
+    assert right.mean() == pytest.approx(p_r, rel=0.25)
+    assert p[:12].max() == 0.0 and md.jet_stats["landed"] > 0.8
+    # an alloy's vapour pushes harder in proportion (the recoil reads evaporation.p_sat)
+    md.evaporation = AlloyEvaporation((Vapour("A", 0.9, 3290.0, 9.3e6 * 0.048, 0.048),
+                                       Vapour("B", 0.1, 2470.0, 2.8e5, 0.027)))
+    p2 = asnumpy(md._jet_pressure(15 * h, 10 * h, 25e-6))
+    ratio = md.evaporation.p_sat(3973.15) / ev.p_sat(3973.15)
+    assert ratio > 1.5 and p2[18, 7:-7, 8:11].mean() / right.mean() == pytest.approx(ratio, rel=0.1)
+    # a run with jets, rays and the window: exact balances, and the jets acted
+    md = make(False)
+    md.rays = RayTracer(A0=0.26)
+    md.jets = VapourJets()
+    md.jet_every = 5
+    md.window = True
+    r = md.run(Laser(300.0, 0.0, 25e-6), [ScanVector(h + 50e-6, 10 * h, h + 90e-6, 10 * h, 2.0)], t_extra=5e-7)
+    assert abs(r.mass_error) < 1e-12 and abs(r.energy_balance + r.energy_residual) < 1e-9
+    assert md.jet_stats["jets"] > 0
 
 
 def test_open_sides_and_breakthrough():
