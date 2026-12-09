@@ -34,7 +34,10 @@ $PY $L/porosity_maps.py run IN625 30
 $PY $L/porosity_maps.py run IN625 40          # spot-size sensitivity (the 40 um radius misses the keyhole cases)
 $PY $L/porosity_maps.py figure
 
-echo "== Figures 1-6 of the paper, IMMI format (docs/img/immi/)"
+echo "== Output snapshots for Figs. 2-6 (stored; --force recomputes; the 3-D renders need pyvista)"
+$PY $L/immi_snapshots.py
+
+echo "== Figures 1-7 of the paper, IMMI format (docs/img/immi/)"
 $PY $L/immi_figures.py
 
 if [ "${1:-}" = "keyhole" ]; then
