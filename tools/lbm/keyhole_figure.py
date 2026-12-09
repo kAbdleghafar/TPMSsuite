@@ -9,7 +9,7 @@ temperatures; tpmsfem.process.keyhole.power_landing).
 
     python tools/lbm/keyhole_figure.py [folder]
     python tools/lbm/keyhole_figure.py check <folder>     # one run: sections, depth, absorption
-    python tools/lbm/keyhole_figure.py validate [--out PNG] RUN.json ...   # the given runs (any tags)
+    python tools/lbm/keyhole_figure.py validate [--out PNG] [--summary JSON] RUN.json ...   # the given runs (any tags)
     python tools/lbm/keyhole_figure.py closure [--out PNG] [--sections RUN.json] [--times 0,10,25,60] RUN.json ...
     python tools/lbm/keyhole_figure.py compare [--out JSON] BASE.json NEW.json [BASE.json NEW.json ...]
 
@@ -530,14 +530,19 @@ if __name__ == "__main__":
         # validate [--out PNG] RUN.json ...: the X-ray comparison of the given runs
         args = sys.argv[2:]
         out = os.path.join(HERE, "..", "..", "docs", "img", "keyhole_validation.png")
+        summ = None
         if "--out" in args:
             i = args.index("--out")
             out = args[i + 1]
             del args[i:i + 2]
+        if "--summary" in args:              # where the summary (and the _verdict.json beside it) go
+            i = args.index("--summary")
+            summ = args[i + 1]
+            del args[i:i + 2]
         runs = [a for a in args if os.path.exists(a)]
         if not runs:
             sys.exit("validate: none of the run files exist yet")
-        summ = os.path.join(os.path.dirname(runs[0]), "keyhole_validation_summary.json")
+        summ = summ or os.path.join(os.path.dirname(runs[0]), "keyhole_validation_summary.json")
         figure(os.path.dirname(runs[0]), paths=runs, out=out, summary=summ)
         rs = [r for r in (summarise(p) for p in runs) if r]
         v = verdict(rs)
@@ -548,6 +553,11 @@ if __name__ == "__main__":
         if "trend_change_pct" in v:
             print(f"  trend across Ke {v['Ke_range'][0]:.1f}-{v['Ke_range'][1]:.1f}: {v['trend_change_pct']:+.0f} points"
                   f" ({'ok' if v['no_drift'] else 'drift'})")
+        if v["error_pct"]:
+            e = np.abs(list(v["error_pct"].values()))
+            ok = [abs(x) for c, x in v["error_pct"].items() if v["within_tolerance"][c]]
+            print(f"  within +-20 %: {len(ok)} of {len(e)}; mean absolute error {e.mean():.0f} %"
+                  + (f" ({np.mean(ok):.0f} % over those within)" if ok and len(ok) < len(e) else ""))
         if v["missing_or_unfinished"]:
             print("  missing or unfinished:", ", ".join(v["missing_or_unfinished"]))
         print("  VERDICT:", v["verdict"])

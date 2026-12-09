@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Reproduces the validated results of the TPMSsuite v1.0 paper, and only those. Resumable:
+# Reproduces the validated results of the TPMSsuite v1.1 paper, and only those. Resumable:
 # finished cases are cached in results/literature/. Run from anywhere:
 #     bash benchmarks/literature/reproduce_v1.sh            # all CPU parts, about 4-6 h on 4 cores
 #     bash benchmarks/literature/reproduce_v1.sh keyhole    # the GPU flow-solver batch as well
+# Without `keyhole`, the free-surface results are read from the stored runs in tools/lbm/keyhole_runs/.
 # The AM-Bench 2018 part geometry is downloaded from NIST on first use.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -34,15 +35,26 @@ $PY $L/porosity_maps.py run IN625 30
 $PY $L/porosity_maps.py run IN625 40          # spot-size sensitivity (the 40 um radius misses the keyhole cases)
 $PY $L/porosity_maps.py figure
 
+if [ "${1:-}" = "keyhole" ]; then
+  # The validated settings (docs/keyhole.md, "Validation: all six Gan et al. cases at k/n 0.5"):
+  # 2.5 um cells, float32, --props measured --vapour alloy --k-over-n 0.5 --surface-T extrapolated.
+  # Finished runs in tools/lbm/keyhole_runs/ are kept; REDO=1 recomputes them.
+  echo "== 7. Free-surface flow solver: k/n calibration (Z200), X-ray cases T1-T6 (GPU, a day or more)"
+  KN=0.5 WINDOW=1 MEASURED_CASES="Z200:200e-6 T3:200e-6 T6:250e-6 T5:250e-6 T4:200e-6 T1:150e-6 T2:150e-6" \
+    bash tools/lbm/run_closed_keyhole_gpu.sh measured
+  echo "== 7b. Extra checks: NIST stationary spot, Cook and Ritchie slow track (C10)"
+  KN=0.5 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh spot
+  KN=0.5 WINDOW=1 bash tools/lbm/run_closed_keyhole_gpu.sh cook
+fi
+echo "== 7. Free-surface flow solver against the X-ray depths (pass rule: +-20 %)"
+$PY tools/lbm/keyhole_figure.py validate --out results/literature/keyhole_validation_v1.1.png \
+  --summary results/literature/keyhole_validation_v1.1_summary.json \
+  tools/lbm/keyhole_runs/T[1-6]_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
+
 echo "== Output snapshots for Figs. 2-6 (stored; --force recomputes; the 3-D renders need pyvista)"
 $PY $L/immi_snapshots.py
 
 echo "== Figures 1-7 of the paper, IMMI format (docs/img/immi/)"
 $PY $L/immi_figures.py
 
-if [ "${1:-}" = "keyhole" ]; then
-  echo "== 7. Free-surface flow solver, bare-plate X-ray cases T1-T6 (GPU, about a day)"
-  WINDOW=1 JOBS=${JOBS:-3} bash tools/lbm/run_closed_keyhole_gpu.sh validate
-  $PY tools/lbm/keyhole_figure.py validate tools/lbm/keyhole_runs/T[1-6]_dx2.5um_f32.json
-fi
 echo "done: tables are printed above; figures are in docs/img/ and docs/img/immi/"

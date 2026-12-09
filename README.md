@@ -269,8 +269,9 @@ am.remove_from_plate()   # spring-back, final residual stress
 Each release is archived on Zenodo; [docs/release.md](docs/release.md) lists the version DOIs.
 To cite whichever version is newest, use [doi:10.5281/zenodo.24789446](https://doi.org/10.5281/zenodo.24789446).
 GitHub's "Cite this repository" button gives the reference in APA and BibTeX, from `CITATION.cff`.
-`benchmarks/literature/reproduce_v1.sh` reproduces every validated result in the v1.0 paper
-(version 1.0.1 and later; 1.0.0 lacks the Al6061 absorptivity check quoted there).
+`benchmarks/literature/reproduce_v1.sh` reproduces every validated result in the v1.1 paper
+(version 1.1.0 and later; `reproduce_v1.sh keyhole` reruns the free-surface flow solver batch on a GPU).
+The v1.0 paper's results need version 1.0.1 or later (1.0.0 lacks the Al6061 absorptivity check quoted there).
 
 ## Contributors
 

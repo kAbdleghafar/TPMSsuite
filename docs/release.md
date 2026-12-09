@@ -38,6 +38,9 @@ the flat-melt absorptivity sensitivity in `keyhole_maps.py` (the Al6061 numbers 
 paper), figure PDFs without a creation date (so a rerun gives identical files), and the DOI
 records.
 
+1.1.0 is the version the v1.1 paper cites. It adds the free-surface flow solver's keyhole
+validation (below) and changes no v1.0 result. Its DOI is recorded here once Zenodo has archived it.
+
 The 1.0.0 release was first published before Zenodo had picked up the renamed repository and was
 not archived; it was deleted and published again from the same tag (same commit, `59eb1dd`).
 
@@ -58,3 +61,24 @@ described as under development:
 Not claimed: the free-surface flow solver failed its pre-registered rule on the bare-plate
 X-ray cases (keyhole 19-58 % too shallow; `docs/keyhole.md`, "Verdict: FAIL"). It ships as under
 development and gets its own rule in v1.1.
+
+## What the v1.1 release adds
+
+Everything claimed in v1.0, unchanged, plus one validated calculation:
+
+| claimed in v1.1 | script |
+|---|---|
+| keyhole depth by the free-surface flow solver: six X-ray Ti-6Al-4V tracks of Gan et al., 5 of 6 within the ±20 % rule (T1 +43 %), mean absolute error 17 %; one optical ratio (k/n = 0.5) calibrated on NIST's absorptance scan | `tools/lbm/run_closed_keyhole_gpu.sh measured` (`KN=0.5`), `keyhole_figure.py validate` |
+| two further checks with the same settings: NIST's stationary spot (depth +19 % / −11 %, mean absorption fails, keyhole opens early) and Cook and Ritchie's slow track C10 (fusion depth −14 %) | groups `spot` and `cook`, `nist_spot_check.py`, `fusion_zone_check.py` |
+
+Settings: 2.5 µm cells, float32, `--props measured --vapour alloy --k-over-n 0.5
+--surface-T extrapolated` ([keyhole.md](keyhole.md), "Validation: all six Gan et al. cases at
+k/n 0.5"). The runs are stored in `tools/lbm/keyhole_runs/`, so `reproduce_v1.sh` reports them
+without a GPU; `reproduce_v1.sh keyhole` reruns them.
+
+Also new: the sourced Ti-6Al-4V property set and alloy vapour pressure, the extrapolated surface
+temperature for evaporation and recoil, the v1.1 diagnosis steps (keyhole.md), and the IMMI-format
+figures with output snapshots (`immi_snapshots.py`, `immi_figures.py`; pyvista for the 3-D renders,
+`pip install .[render]`).
+
+Not claimed: the keyhole porosity (bubbles that freeze into pores) and the flow solver on powder.
