@@ -32,6 +32,7 @@ Zenodo only archives releases published *after* this switch, so do it before ste
 |---|---|---|---|
 | 1.0.0 | 2026-12-03 | [10.5281/zenodo.24789447](https://doi.org/10.5281/zenodo.24789447) | [10.5281/zenodo.24789446](https://doi.org/10.5281/zenodo.24789446) |
 | 1.0.1 | 2026-12-03 | [10.5281/zenodo.24792745](https://doi.org/10.5281/zenodo.24792745) | same |
+| 1.1.0 | 2026-12-09 | [10.5281/zenodo.25024521](https://doi.org/10.5281/zenodo.25024521) | same |
 
 1.0.1 is the version the v1.0 paper cites. Against 1.0.0 it adds, without changing any result:
 the flat-melt absorptivity sensitivity in `keyhole_maps.py` (the Al6061 numbers quoted in the
@@ -39,7 +40,8 @@ paper), figure PDFs without a creation date (so a rerun gives identical files), 
 records.
 
 1.1.0 is the version the v1.1 paper cites. It adds the free-surface flow solver's keyhole
-validation (below) and changes no v1.0 result. Its DOI is recorded here once Zenodo has archived it.
+validation (below) and changes no v1.0 result. It was merged into `main` by pull request 6 and
+tagged `v1.1.0` on the merge commit (`d5eacf7`).
 
 The 1.0.0 release was first published before Zenodo had picked up the renamed repository and was
 not archived; it was deleted and published again from the same tag (same commit, `59eb1dd`).
