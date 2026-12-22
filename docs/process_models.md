@@ -140,6 +140,26 @@ and C are predictions:
   field near the solidification front. The predicted rates are therefore not validated.
 * **Cost.** One case-B run takes 2.5 minutes on 4 CPU cores (2,528 explicit steps, 0.96 M cells).
 
+### Heat build-up between tracks: a code-to-code check
+
+Holla et al. (2026, [doi:10.1007/s40192-026-00486-x](https://doi.org/10.1007/s40192-026-00486-x))
+simulate a fixed Gaussian beam scanning IN625 back and forth (285 W, 960 mm/s, 110 µm hatch, 0.5 ms
+between tracks) by heat conduction without surface losses. `holla_2026_tracks.py` runs their
+published inputs with nothing fitted. Both sides are simulations, so this verifies the solver and
+validates nothing.
+
+| | Holla et al. | TPMSsuite |
+|---|---|---|
+| width at 0.5 / 2.1 / 3.6 ms [µm] | 153 / 213 / 248 | 153 / 210 / 248 |
+| depth at 0.5 / 2.1 / 3.6 ms [µm] | 69 / 81 / 86 | 69 / 82 / 85 |
+| width, track 1 → 10 [µm] | 153 → 421 | 154 → 423 |
+| depth, track 1 → 10 [µm] | 69 → 94 | 70 → 94 |
+
+The three-track numbers (5 µm cells) are within 1.6 %, against a ±10 % rule set before the first
+run; the ten tracks used 7.5 µm cells. Peak temperatures are unphysical because nothing evaporates.
+
+![heat build-up](img/holla2026_tracks.png)
+
 ## 5. Solidification and grains (track B)
 
 `examples/05_lpbf_meltpool_microstructure.py` (summary in `results/process/summary.json`):
