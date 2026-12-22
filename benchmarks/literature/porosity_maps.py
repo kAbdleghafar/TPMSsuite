@@ -64,7 +64,7 @@ def track(args):
     mat, A, delta, evap = material(name)
     x0, x1 = 0.10, 0.90
     md = MeltPoolModel(mat, h, length=1.05, width=0.16, depth=0.20, powder=layer, T0=T0, emissivity=0.4,
-                       evaporation=evap)
+                       evaporation=evap, loss_limit=None)   # v1.1's step, so the paper's numbers reproduce
     t_end = (x1 - x0) / v
     t0 = time.perf_counter()
     res = md.run(Laser(P, A, radius, depth=delta), [ScanVector(x0, 0.0, x1, 0.0, v)], t_extra=2e-4,

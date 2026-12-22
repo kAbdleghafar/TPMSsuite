@@ -79,6 +79,7 @@ def gmsh_tetmesh(verts, faces, size: Optional[float] = None, order: int = 1,
         if order == 2:
             gmsh.model.mesh.setOrder(2)
         gmsh.model.addPhysicalGroup(3, [v[1] for v in gmsh.model.getEntities(3)], 1)
+        gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)     # Gmsh 5 writes 4.2, which meshio cannot read
         gmsh.write(msh)
     finally:
         gmsh.finalize()
@@ -103,6 +104,7 @@ def gmsh_from_file(path: str, size: Optional[float] = None, order: int = 1) -> M
         gmsh.model.mesh.generate(3)
         if order == 2:
             gmsh.model.mesh.setOrder(2)
+        gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)     # Gmsh 5 writes 4.2, which meshio cannot read
         gmsh.write(msh)
     finally:
         gmsh.finalize()

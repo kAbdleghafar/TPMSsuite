@@ -30,6 +30,10 @@ numbers below come from a 4-core CPU.
 * **Surface losses.** Radiation, convection, and evaporation (Clausius–Clapeyron vapour
   pressure with a Hertz–Knudsen–Langmuir mass flux and back-condensation). Evaporation caps
   the surface temperature near boiling, at about 3000 to 3500 °C here.
+* **Time step under intense beams.** The evaporative flux grows so steeply with temperature that a
+  step set by diffusion alone makes the surface temperature oscillate under a tight, powerful beam.
+  `run` shortens the step until the relaxation number `loss_number` is at most `loss_limit` (1.0);
+  `loss_limit=None` restores the v1.1.0 step. It warns when T reaches the end of the property table.
 * **Symmetry.** A symmetry plane under a single track halves the cost.
 * **Recorded per cell.** Peak temperature, number of melting events, last melting and
   solidification times, and, at solidification, cooling rate, `G = |grad T|`, its direction
@@ -135,6 +139,26 @@ and C are predictions:
   "differ drastically". The model, however, also omits fluid flow in the melt pool, which reshapes the temperature
   field near the solidification front. The predicted rates are therefore not validated.
 * **Cost.** One case-B run takes 2.5 minutes on 4 CPU cores (2,528 explicit steps, 0.96 M cells).
+
+### Heat build-up between tracks: a code-to-code check
+
+Holla et al. (2026, [doi:10.1007/s40192-026-00486-x](https://doi.org/10.1007/s40192-026-00486-x))
+simulate a fixed Gaussian beam scanning IN625 back and forth (285 W, 960 mm/s, 110 µm hatch, 0.5 ms
+between tracks) by heat conduction without surface losses. `holla_2026_tracks.py` runs their
+published inputs with nothing fitted. Both sides are simulations, so this verifies the solver and
+validates nothing.
+
+| | Holla et al. | TPMSsuite |
+|---|---|---|
+| width at 0.5 / 2.1 / 3.6 ms [µm] | 153 / 213 / 248 | 153 / 210 / 248 |
+| depth at 0.5 / 2.1 / 3.6 ms [µm] | 69 / 81 / 86 | 69 / 82 / 85 |
+| width, track 1 → 10 [µm] | 153 → 421 | 154 → 423 |
+| depth, track 1 → 10 [µm] | 69 → 94 | 70 → 94 |
+
+The three-track numbers (5 µm cells) are within 1.6 %, against a ±10 % rule set before the first
+run; the ten tracks used 7.5 µm cells. Peak temperatures are unphysical because nothing evaporates.
+
+![heat build-up](img/holla2026_tracks.png)
 
 ## 5. Solidification and grains (track B)
 

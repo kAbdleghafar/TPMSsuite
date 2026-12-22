@@ -4,7 +4,7 @@ import pytest
 
 import tpmsfem as tf
 from tpmsfem.fem.materials import ThermalProperties
-from tpmsfem.process import Laser, MeltPoolModel, ScanVector
+from tpmsfem.process import Evaporation, Laser, MeltPoolModel, ScanVector
 from tpmsfem.process.meltpool import fusion_zone, moving_gaussian_analytic, pool_length
 
 
@@ -83,3 +83,37 @@ def test_alloy_evaporation_sums_its_elements():
     assert np.allclose(two.flux(T), AlloyEvaporation((a,)).flux(T) + AlloyEvaporation((b,)).flux(T), rtol=1e-12)
     assert pb[1] == pytest.approx(0.1 * 0.5 * Evaporation(T_boil=2470.0, L_v=2.8e5 / 0.027, M=0.027).p_sat(3563.15))
     assert two.T_boil < 3290.0                        # the volatile element lowers the boiling point
+
+
+def test_intense_beam_with_evaporation_shortens_the_step_and_does_not_oscillate():
+    """285 W in a 42.5 um radius (Holla et al. 2026) on 10 um cells: at the diffusion step the
+    evaporating surface oscillates; the automatic step keeps it near the balance temperature."""
+    th = ThermalProperties.from_si([0.0, 1290.0, 9000.0], [9.8, 29.5, 29.5], [410.0, 766.0, 766.0], 8440.0, 2.8e5,
+                                   1290.0, 1350.0)
+    mat = tf.Material("m", 2e5, 0.3, thermal=th)
+    laser, path = Laser(285.0, 0.54, 0.0425), [ScanVector(0.1, 0.0, 0.25, 0.0, 960.0)]
+
+    def peak(**kw):
+        md = MeltPoolModel(mat, 0.01, 0.35, 0.12, 0.1, T_max=20000.0, evaporation=Evaporation(), **kw)
+        r = md.run(laser, path)
+        return md, r, float(r.T_peak.max())
+
+    md, r, T = peak()
+    assert md.loss_number(laser, path) > 2.0                       # the diffusion step is unstable here
+    assert md.loss_number(laser, path, dt=r.dt) == pytest.approx(1.0)
+    assert abs(r.energy_balance) < 1e-9
+    _, _, T_fine = peak(loss_limit=0.1)
+    _, _, T_raw = peak(loss_limit=None)
+    assert abs(T / T_fine - 1.0) < 0.05
+    assert T_raw > 1.3 * T_fine
+    # a mild beam (AM-Bench 2018-02 case B) keeps the diffusion step
+    mild = Laser(179.2, 0.323, 0.085)
+    md2 = MeltPoolModel(mat, 0.005, 0.2, 0.1, 0.05, evaporation=Evaporation())
+    assert md2.loss_number(mild) < 0.5
+
+
+def test_property_table_overflow_warns():
+    th = ThermalProperties.from_si([0.0, 1290.0], [9.8, 29.5], [410.0, 766.0], 8440.0, 2.8e5, 1290.0, 1350.0)
+    md = MeltPoolModel(tf.Material("m", 2e5, 0.3, thermal=th), 0.01, 0.2, 0.1, 0.06, T_max=2000.0)
+    with pytest.warns(RuntimeWarning, match="T_max"):
+        md.run(Laser(285.0, 0.54, 0.0425), [ScanVector(0.05, 0.0, 0.1, 0.0, 960.0)])

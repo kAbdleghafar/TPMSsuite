@@ -16,7 +16,9 @@ agnostic: NumPy or CuPy, the same kernel runs on a GPU):
   vectors; the discrete absorbed power is normalised to ``A P`` exactly;
 * radiation, convection and (optionally) evaporation from the top surface; the other faces are
   adiabatic (symmetry ``y = 0`` for a single track on the centreline);
-* stability: ``dt = cfl * h^2 / (6 alpha_max)`` from the property tables.
+* stability: ``dt = cfl * h^2 / (6 alpha_max)`` from the property tables, shortened further when
+  evaporation is on and the beam is intense (``loss_limit``): the evaporative flux grows so
+  steeply with temperature that a longer step makes the surface temperature oscillate.
 
 Recorded per cell (for solidification models and for ExaCA): peak temperature,
 number of melting events, last melting and last solidification time (liquidus
@@ -29,6 +31,7 @@ Units: mm, s, t, N, mJ (power in mW = W x 1e3), degC.
 from __future__ import annotations
 
 import time
+import warnings
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence
 
@@ -201,7 +204,10 @@ class MeltPoolModel:
                  powder: float = 0.0, powder_k_factor: float = 0.02, T0: float = 20.0,
                  symmetric_y: bool = True, liquid_k_factor=(1.0, 1.0, 1.0), emissivity: float = 0.4,
                  h_conv: float = 1e-5, cfl: float = 0.9, dtype=np.float64, T_max: float = 6000.0,
-                 evaporation: Optional[Evaporation] = None):
+                 evaporation: Optional[Evaporation] = None, loss_limit: Optional[float] = 1.0):
+        """``loss_limit``: largest relaxation of the surface temperature by evaporation in one step
+        (see :meth:`loss_number`); above 2 an explicit step oscillates. ``None`` keeps the
+        diffusion step whatever the beam."""
         th = material.thermal
         if th is None:
             raise ValueError("material needs ThermalProperties")
@@ -220,7 +226,7 @@ class MeltPoolModel:
         self.powder_k_factor = float(powder_k_factor)
         self.fl = np.broadcast_to(np.asarray(liquid_k_factor, float), (3,)).copy()
         self.emissivity, self.h_conv = float(emissivity), float(h_conv)
-        self.evaporation = evaporation
+        self.evaporation, self.loss_limit = evaporation, loss_limit
         # property tables (1 K) on the backend
         tt, HH = th.enthalpy_table(T_lo=T0 - 50.0, T_hi=T_max, dT=1.0)
         self._tt, self._HH = xp.asarray(tt, dtype=dtype), xp.asarray(HH, dtype=dtype)
@@ -228,6 +234,7 @@ class MeltPoolModel:
         rc = th.rho * np.interp(tt, th.T, th.cp)
         alpha = th.conductivity(tt) * self.fl.max() / rc
         self.dt = cfl * h * h / (6.0 * alpha.max())
+        self._rc_hot = float(rc[-1])
         # state
         self.H = xp.full(self.shape, float(np.interp(T0, tt, HH)), dtype=dtype)
         self.T = xp.full(self.shape, T0, dtype=dtype)
@@ -276,6 +283,19 @@ class MeltPoolModel:
         phi = xp.clip((T - self.Ts) / max(self.Tl - self.Ts, 1e-9), 0.0, 1.0)
         return k, phi
 
+    def loss_number(self, laser: Laser, path: Sequence[ScanVector] = (), dt: Optional[float] = None):
+        """Relaxation number ``dt (dq/dT) / (h rho c)`` of the surface cells by evaporation, at the
+        temperature where evaporation alone balances the absorbed peak intensity of the beam.
+        An explicit step overshoots above 1 and oscillates above 2. 0 without evaporation."""
+        if self.evaporation is None:
+            return 0.0
+        P = max([laser.power if v.power is None else v.power for v in path] or [laser.power])
+        q0 = laser.absorptivity * P * 1e3 / (np.pi * laser.radius ** 2) * (2.0 if laser.profile == "gaussian" else 1.0)
+        T = np.arange(self.T0, 20000.0, 1.0)
+        f = np.asarray(self.evaporation.flux(T))
+        i = min(int(np.searchsorted(f, q0)), len(T) - 2)
+        return float((self.dt if dt is None else dt) * (f[i + 1] - f[i]) / (self.h * self._rc_hot))
+
     def _source(self, laser, x_l, y_l, P_w):
         """Absorbed power density [mW/mm^3] (nx, ny, nz), normalised to A*P exactly."""
         xp, h = self.xp, self.h
@@ -312,6 +332,8 @@ class MeltPoolModel:
         array, shape (nx, ny, nz)) before it is stored, e.g. ``lambda T: T[:, :, -1]`` to keep
         only the surface when many frames are recorded for an animation."""
         xp, h, dt = self.xp, self.h, self.dt
+        if self.loss_limit is not None:
+            dt = dt * min(1.0, self.loss_limit / max(self.loss_number(laser, path), 1e-30))
         nx, ny, nz = self.shape
         t_start = time.perf_counter()
         # path schedule
@@ -418,6 +440,9 @@ class MeltPoolModel:
             if verbose and step % 1000 == 0:
                 print(f"  t = {self.t * 1e3:.3f} ms  T_max = {float(T_new.max()):.0f} C  "
                       f"({time.perf_counter() - t_start:.0f}s)", flush=True)
+        if float(T_peak.max()) >= float(self._tt[-1]) - 1e-6:
+            warnings.warn(f"the temperature reached the end of the property table ({float(self._tt[-1]):.0f} degC) and was "
+                          "held there; raise T_max", RuntimeWarning, stacklevel=2)
         dHtot = float(self.H.sum()) * h ** 3 * (2.0 if self.symmetric_y else 1.0) - H0 * (2.0 if self.symmetric_y else 1.0)
         bal = (dHtot - (absorbed - lost)) / max(abs(absorbed), 1e-30)
         Gn = asnumpy(G)

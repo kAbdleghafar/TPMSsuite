@@ -43,6 +43,22 @@ records.
 validation (below) and changes no v1.0 result. It was merged into `main` by pull request 6 and
 tagged `v1.1.0` on the merge commit (`d5eacf7`).
 
+1.1.1 is a maintenance release and changes no v1.1 result. Against 1.1.0:
+
+* **Gmsh 5 works.** Gmsh 5.0.0 writes MSH 4.2 by default, which meshio 5.3.5 cannot read, so
+  meshing through Gmsh failed on a fresh install of 1.1.0 (workaround there:
+  `pip install "gmsh<5"`). Meshes are now written in MSH 4.1.
+* **Melt-pool time step.** Under a tight, powerful beam the evaporation term made the surface
+  temperature oscillate at the old step. `MeltPoolModel` now shortens the step (`loss_limit`) and
+  warns when the temperature reaches the end of the property table. The AM-Bench tracks keep their
+  step. The porosity benchmark keeps the 1.1.0 step so its published numbers reproduce; rerun at a
+  quarter of the step, its 13 conditions keep their regime ([porosity_maps.md](porosity_maps.md)).
+* **Porosity count stated in full.** Of the 12 of 13 conditions counted as matching, 200 W at
+  1.5 m/s sits at the limit (criterion 1.03, unfused fraction 0.19 %). By the criterion alone the
+  count is 11 of 13.
+* **New code-to-code check** (not a validation) of heat build-up between tracks against Holla et
+  al. 2026: `holla_2026_tracks.py`, [process_models.md](process_models.md).
+
 The 1.0.0 release was first published before Zenodo had picked up the renamed repository and was
 not archived; it was deleted and published again from the same tag (same commit, `59eb1dd`).
 

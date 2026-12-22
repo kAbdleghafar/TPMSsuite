@@ -82,6 +82,7 @@ def gmsh_sphere_shell_octant(a, b, size, order=2):
         gmsh.option.setNumber("Mesh.MeshSizeMin", size * 0.5)
         gmsh.model.mesh.generate(3)
         gmsh.model.mesh.setOrder(order)
+        gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)     # Gmsh 5 writes 4.2, which meshio cannot read
         gmsh.write(path)
     finally:
         gmsh.finalize()
