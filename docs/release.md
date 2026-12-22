@@ -33,6 +33,7 @@ Zenodo only archives releases published *after* this switch, so do it before ste
 | 1.0.0 | 2026-12-03 | [10.5281/zenodo.24789447](https://doi.org/10.5281/zenodo.24789447) | [10.5281/zenodo.24789446](https://doi.org/10.5281/zenodo.24789446) |
 | 1.0.1 | 2026-12-03 | [10.5281/zenodo.24792745](https://doi.org/10.5281/zenodo.24792745) | same |
 | 1.1.0 | 2026-12-09 | [10.5281/zenodo.25024521](https://doi.org/10.5281/zenodo.25024521) | same |
+| 1.1.1 | 2026-12-22 | [10.5281/zenodo.25526516](https://doi.org/10.5281/zenodo.25526516) | same |
 
 1.0.1 is the version the v1.0 paper cites. Against 1.0.0 it adds, without changing any result:
 the flat-melt absorptivity sensitivity in `keyhole_maps.py` (the Al6061 numbers quoted in the
@@ -43,7 +44,8 @@ records.
 validation (below) and changes no v1.0 result. It was merged into `main` by pull request 6 and
 tagged `v1.1.0` on the merge commit (`d5eacf7`).
 
-1.1.1 is a maintenance release and changes no v1.1 result. Against 1.1.0:
+1.1.1 is a maintenance release and changes no v1.1 result. It was merged by pull request 7 and
+tagged `v1.1.1` on the merge commit (`8f97278`). Against 1.1.0:
 
 * **Gmsh 5 works.** Gmsh 5.0.0 writes MSH 4.2 by default, which meshio 5.3.5 cannot read, so
   meshing through Gmsh failed on a fresh install of 1.1.0 (workaround there:

@@ -26,6 +26,9 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.25024521
     description: Version 1.1.0
+  - type: doi
+    value: 10.5281/zenodo.25526516
+    description: Version 1.1.1
 keywords:
   - triply periodic minimal surfaces
   - lattice structures
