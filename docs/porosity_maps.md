@@ -67,6 +67,17 @@ absorptivity and absorption depth are those of the AM-Bench case-B calibration (
 * **The volumetric energy density does not decide.** The same P/(vht) can be dense or porous,
   as Locatelli et al. stress; the maps work with melt-pool geometry and Ke instead.
 
+* **One of the 7 is at the limit.** 200 W at 1.5 m/s has a criterion of 1.03, just above 1, with
+  a predicted unfused fraction of 0.19 %. It is counted as dense because that agrees with the
+  reported ~99.9 % density. By the criterion alone the count would be 6 of 8, and 11 of 13 overall.
+* **Time step.** The stored maps were run at the diffusion step, where evaporation under this
+  narrow beam is not resolved (relaxation number 1.5 at 100 W to 3.4 at 300 W; above 1 the
+  surface temperature overshoots) and T was capped at 6000 °C. All 13 conditions were rerun at a
+  quarter of the step with the cap at 30 000 °C: widths change by at most 0.12 µm, depths by at most
+  0.45 µm, and no condition changes regime. Peak temperatures of the high-power runs are not
+  reliable. `MeltPoolModel` now shortens the step by itself (`loss_limit`); this benchmark keeps
+  the old step so that the published numbers reproduce.
+
 ## CoCrFeMnNi (prediction, not validated)
 
 **Inputs.** A 35 µm spot radius, 30 µm layers and 85 µm hatch: the settings of the gyroid

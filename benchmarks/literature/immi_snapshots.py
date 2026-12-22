@@ -151,7 +151,7 @@ def pores():
     for P, v in PORE_POINTS:                             # as porosity_maps.track
         x0, x1 = 0.10, 0.90
         md = MeltPoolModel(mat, h, length=1.05, width=0.16, depth=0.20, powder=layer, T0=M.LOCATELLI["T0"],
-                           emissivity=0.4, evaporation=evap)
+                           emissivity=0.4, evaporation=evap, loss_limit=None)   # as porosity_maps.track
         res = md.run(Laser(P, A, radius, depth=delta), [ScanVector(x0, 0.0, x1, 0.0, v)], t_extra=2e-4)
         xs = x0 + 0.7 * (x1 - x0)
         w, d = fusion_zone(res, xs)

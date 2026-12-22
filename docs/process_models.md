@@ -30,6 +30,10 @@ numbers below come from a 4-core CPU.
 * **Surface losses.** Radiation, convection, and evaporation (Clausius–Clapeyron vapour
   pressure with a Hertz–Knudsen–Langmuir mass flux and back-condensation). Evaporation caps
   the surface temperature near boiling, at about 3000 to 3500 °C here.
+* **Time step under intense beams.** The evaporative flux grows so steeply with temperature that a
+  step set by diffusion alone makes the surface temperature oscillate under a tight, powerful beam.
+  `run` shortens the step until the relaxation number `loss_number` is at most `loss_limit` (1.0);
+  `loss_limit=None` restores the v1.1.0 step. It warns when T reaches the end of the property table.
 * **Symmetry.** A symmetry plane under a single track halves the cost.
 * **Recorded per cell.** Peak temperature, number of melting events, last melting and
   solidification times, and, at solidification, cooling rate, `G = |grad T|`, its direction
