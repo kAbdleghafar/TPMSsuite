@@ -89,16 +89,17 @@ def pool(T, y, z):
     return [1e3 * (e[1] - e[0]), 1e3 * w, -1e3 * d[0], float(s.max())]
 
 
-def name(n, h_um, losses):
-    return os.path.join(OUT, f"gauss_{n}tracks_h{h_um:g}um{'_losses' if losses else ''}.json")
+def name(n, h_um, losses, cfl=0.9):
+    return os.path.join(OUT, f"gauss_{n}tracks_h{h_um:g}um{'_losses' if losses else ''}"
+                             f"{'' if cfl == 0.9 else f'_cfl{cfl:g}'}.json")
 
 
-def run(n, h_um, losses=False):
+def run(n, h_um, losses=False, cfl=0.9):
     h = h_um * 1e-3
     width = 0.72 if n == 3 else 1.5
     y0 = -width / 2 + EDGE
     md = MeltPoolModel(material(), h, length=1.5, width=width, depth=0.3, T0=20.0, symmetric_y=False,
-                       emissivity=0.4 if losses else 0.0, h_conv=0.0, T_max=30000.0,
+                       emissivity=0.4 if losses else 0.0, h_conv=0.0, T_max=30000.0, cfl=cfl,
                        evaporation=Evaporation() if losses else None)
     vecs = path(n, y0)
     t_end = n * T_TRACK + (n - 1) * T_OFF
@@ -114,14 +115,14 @@ def run(n, h_um, losses=False):
         near = np.abs(md.y - (y0 + j * HATCH)) <= HATCH / 2
         c = Tp[near].max(axis=0)
         sec.append(-1e3 * ends(np.r_[c, 1.5 * c[-1] - 0.5 * c[-2]], np.r_[md.z, 0.0], TS)[0])
-    out = dict(tracks=n, h_um=h_um, losses=losses, dt_us=r.dt * 1e6, steps=r.steps, seconds=r.seconds,
+    out = dict(tracks=n, h_um=h_um, losses=losses, cfl=cfl, dt_us=r.dt * 1e6, steps=r.steps, seconds=r.seconds,
                energy_balance=r.energy_balance, absorbed_mJ=r.absorbed_energy,
                absorbed_expected_mJ=n * A * P * 1e3 * T_TRACK, section_depth_um=sec,
                t_ms=[1e3 * t for t, _ in r.snapshots], extent_um=[s[0] for _, s in r.snapshots],
                width_um=[s[1] for _, s in r.snapshots], depth_um=[s[2] for _, s in r.snapshots],
                T_max_C=[s[3] for _, s in r.snapshots])
     os.makedirs(OUT, exist_ok=True)
-    json.dump(out, open(name(n, h_um, losses), "w"), indent=0)
+    json.dump(out, open(name(n, h_um, losses, cfl), "w"), indent=0)
     print(f"done in {r.seconds:.0f} s; energy balance {r.energy_balance:.1e}", flush=True)
     return out
 
@@ -138,11 +139,11 @@ def numbers(d):
 
 def report():
     fs = sorted(f for f in os.listdir(OUT) if f.endswith(".json"))
-    ds = sorted((json.load(open(os.path.join(OUT, f))) for f in fs), key=lambda d: (d["tracks"], d["losses"], -d["h_um"]))
+    ds = sorted((json.load(open(os.path.join(OUT, f))) for f in fs), key=lambda d: (d["tracks"], d["losses"], -d["h_um"], -d["dt_us"]))
     for d in ds:
         n = numbers(d)
         print(f"\n== {d['tracks']} tracks, h = {d['h_um']:g} um{', with losses' if d['losses'] else ''} "
-              f"({d['steps']} steps, {d['seconds']:.0f} s, energy balance {d['energy_balance']:.0e}, "
+              f"(dt {d['dt_us']:.2f} us, {d['steps']} steps, {d['seconds']:.0f} s, energy balance {d['energy_balance']:.0e}, "
               f"absorbed {d['absorbed_mJ'] / d['absorbed_expected_mJ'] - 1:+.1%}, T_max {max(d['T_max_C']):.0f} C)")
         if d["tracks"] == 3:
             for q, u in (("width", n["width"]), ("depth", n["depth"])):
@@ -209,9 +210,10 @@ if __name__ == "__main__":
     ap.add_argument("tracks", nargs="?", type=int, default=3)
     ap.add_argument("h_um", nargs="?", type=float, default=10.0)
     ap.add_argument("--losses", action="store_true")
+    ap.add_argument("--cfl", type=float, default=0.9, help="time step as a fraction of the diffusion limit")
     a = ap.parse_args()
     if a.what == "run":
-        run(a.tracks, a.h_um, a.losses)
+        run(a.tracks, a.h_um, a.losses, a.cfl)
     if a.what == "figure":
         figure()
     else:
