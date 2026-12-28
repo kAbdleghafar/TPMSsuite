@@ -104,7 +104,7 @@ def build():
     np.savez(STATE, stress=md.stress(), plate_nodes=np.asarray(tm.plate_nodes))
     out = dict(vm_p50=float(np.median(vm)), vm_p95=float(np.percentile(vm, 95)), vm_max=float(vm.max()),
                build_peeq_p50=float(np.median(pe)), build_peeq_p95=float(np.percentile(pe, 95)),
-               yield_MPa=HK.FEMNCOCR_LPBF["yield_MPa"], hardening_build_MPa=H_BUILD, seconds=time.perf_counter() - t0)
+               yield_MPa=HK.FEMNCOCR_LPBF["yield_MPa"], hardening_build_MPa=H_BUILD, seconds_last_session=time.perf_counter() - t0)
     json.dump(out, open(BUILD_STORE, "w"), indent=1)
     print("as-built state saved", out, flush=True)
 
