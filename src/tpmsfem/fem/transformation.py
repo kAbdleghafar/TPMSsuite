@@ -8,6 +8,9 @@ increments. After each one it updates, at every integration point:
 * the transformation volume change, an isotropic eigenstrain (dV / 3) (f - f0);
 * the flow stress, sigma_y = measured tensile curve(eps_p) + h [f - law(eps_p)].
 
+eps_p counts from the moment the object is created: plastic strain that the model already carries
+(e.g. from a build simulation, hot, where FCC is stable) forms no HCP.
+
 The measured tensile curve already contains the hardening by the HCP that forms in tension, and
 its plastic strain already contains the transformation shear. So only the difference from tension
 is added, and a tensile test returns the measured curve. The transformation shear is taken along
@@ -40,6 +43,7 @@ class TransformingSolid:
         self.mask = xp.zeros((model.ne, 1), dtype=model.dtype)
         self.mask[slice(None) if cells is None else xp.asarray(cells)] = 1.0
         self.z = xp.zeros((model.ne, model.nq), dtype=model.dtype)       # tension-equivalent plastic strain
+        self._alpha0 = model.alpha.copy()
         self._alpha = model.alpha.copy()
         if self.dV:
             import numpy as np
@@ -61,7 +65,7 @@ class TransformingSolid:
         if self.dV:
             md.eig_target[...] = self.dV / 3.0 * (f - self.law.f0) * self.mask
         if self.hardening:
-            md.set_yield_shift(self.hardening * (f - self._fraction(md.alpha)) * self.mask)
+            md.set_yield_shift(self.hardening * (f - self._fraction(md.alpha - self._alpha0)) * self.mask)
 
     def solve(self, n_inc: int = 4, **kw):
         """Ramp the model's loads and prescribed displacements to their targets in ``n_inc``

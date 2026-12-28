@@ -121,3 +121,41 @@ def test_yield_shift_state_and_errors():
         TransformingSolid(el, HK.femncocr_lpbf_two_point())
     with pytest.raises(ValueError):
         el.set_yield_shift(1.0)
+
+
+def test_earlier_plastic_strain_forms_no_hcp():
+    law = HK.femncocr_lpbf_two_point(1.0)
+    md, top = cube(alloy())
+    md.fix(top, (2,), 0.03)
+    md.solve(n_inc=4)                                        # "build" strain, before the transformation
+    before = md.plastic_strain()[1].mean()
+    ts = TransformingSolid(md, law, hardening=550.0)
+    assert ts.fraction().mean() == pytest.approx(law.f0)
+    md.fix(top, (2,), 0.05)
+    ts.solve(n_inc=8)
+    ep = md.plastic_strain()[1].mean()
+    assert ts.fraction().mean() == pytest.approx(law.fraction(ep - before), rel=1e-4)
+    assert abs(md.yield_shift).max() < 1e-6                  # tension: nothing to add to the curve
+
+
+def test_initial_stress_reproduces_a_residual_state():
+    """Bend a clamped bar plastically and unload it; a fresh model given its residual stress stays put."""
+    mat = Material("m", E=200e3, nu=0.28, yield_stress=300.0, hardening=2000.0)
+    mesh = voxelize(lambda x, y, z: 0 * x - 1.0, (0, 0, 0), (4, 1, 1), 0.25)
+    p = mesh.points
+    left, tip = np.flatnonzero(p[:, 0] < 1e-9), np.flatnonzero(p[:, 0] > 4 - 1e-9)
+    a = tf.SolidModel(mesh, mat)
+    a.fix(left)
+    a.fix(tip, (2,), 0.15)
+    a.solve(n_inc=4, tol=1e-9)
+    a.release(tip, (2,))
+    a.solve(n_inc=4, tol=1e-9)
+    res = a.stress()
+    assert np.abs(res).max() > 50.0
+    b = tf.SolidModel(mesh, mat)
+    b.fix(left)
+    b.set_initial_stress(res)
+    b.solve(tol=1e-9)
+    assert np.abs(b.displacement()).max() < 1e-7 and np.allclose(b.stress(), res, atol=1e-3)
+    with pytest.raises(ValueError, match="fresh"):
+        b.set_initial_stress(res)

@@ -631,6 +631,22 @@ class SolidModel:
             self.eig_target[s:s + self.chunk] = th[cells[s:s + self.chunk]] @ Nq.T
         self._has_eig = True
 
+    def set_initial_stress(self, sig):
+        """Start an unloaded model from the residual stress ``sig`` [MPa], (ne, nq, 6) or (ne, 6),
+        order [xx, yy, zz, yz, xz, xy], e.g. ``stress()`` of a build simulation on the same mesh.
+        The displacements start at zero. A stress that is not in equilibrium with the supports, or
+        lies above the yield stress, relaxes in the next solve."""
+        xp = self.xp
+        if float(xp.abs(self.u).max()) > 0 or self.eps_ref is not None:
+            raise ValueError("set the initial stress on a fresh model, before any solve or activation")
+        s = xp.asarray(sig, dtype=self.dtype)
+        if s.ndim == 2:
+            s = s[:, None, :]
+        s = xp.broadcast_to(s, (self.ne, self.nq, 6)).copy()
+        lam, mu = self.lam[:, None], self.mu[:, None]
+        self.eps_ref = -C.add_iso(s, -lam / (3.0 * lam + 2.0 * mu) * C.trace(s)) / (2.0 * mu)[..., None]
+        self.sig[...] = s
+
     def set_yield_shift(self, shift):
         """Add ``shift`` [MPa], (ne, nq) or None, to the yield stress of every integration point:
         hardening from a second state variable (e.g. a phase fraction, fem.transformation)."""
