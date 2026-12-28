@@ -356,7 +356,7 @@ FAIL, or INCOMPLETE while cases are missing). The rule is not to be changed afte
 If it fails, the solver stays out of the v1.0 paper and the energy-partition and grid-convergence
 studies come first.
 
-**Verdict: FAIL** (`tools/lbm/keyhole_runs/keyhole_validation_verdict.json`, `validate.log`). The flow
+**Verdict: FAIL** (`tools/lbm/keyhole_runs/keyhole_validation_verdict.json`, `logs/validate.log`). The flow
 solver is not part of the v1.0 claims.
 
 | case | P, v | Ke | X-ray depth | simulated | error | absorbed: Gan → sim |
@@ -607,8 +607,8 @@ against 2a + 2b) in `comparison.json` there.
 in the validation runs; the only change is `--surface-T extrapolated`.
 * Results: `tools/lbm/keyhole_runs/T2_dx2.5um_sTx_f32.*`, `T4_dx2.5um_sTx_f32.*`,
   `surfaceT_comparison.json`.
-* Logs: `surfaceT_T2.log`, `surfaceT_T4.log` and `surfaceT.log` (the final compare) at the
-  repository root, with the other batch logs.
+* Logs: `surfaceT_T2.log`, `surfaceT_T4.log` and `surfaceT.log` (the final compare) in
+  `tools/lbm/keyhole_runs/logs/`, with the other batch logs.
 
 **Depth** (mean over the second half of the track, as in the pass rule):
 
@@ -1338,7 +1338,7 @@ means over the second half of the laser-on time, ± the standard deviation of th
 **Validation: all six Gan et al. cases at k/n 0.5**
 
 The settings were unchanged from the calibration on Z200. The runs are `*_vapAlloy_measured_kn0.5_f32`, logged in
-`measured.log` and `measured_T3T6T5T1.log`. Each value is the mean over the second half of the
+`measured.log` and `measured_T3T6T5T1.log` (`tools/lbm/keyhole_runs/logs/`). Each value is the mean over the second half of the
 laser-on time (500 µm of track) ± the standard deviation of the log.
 
 | case | P, v | X-ray depth | depth | error | absorbed | Gan's η (fit) |
