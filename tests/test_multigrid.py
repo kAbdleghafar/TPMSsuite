@@ -69,3 +69,32 @@ def test_gmg_preconditions_plastic_newton():
     b, _ = _compress(mesh, "gmg", mat, strain=6e-3, n_inc=3)
     assert a.plastic_strain()[1].max() > 0
     assert np.abs(a.displacement() - b.displacement()).max() < 1e-5 * np.abs(a.displacement()).max()
+
+
+def test_gmg_on_a_cut_out_with_driven_faces(monkeypatch):
+    """Submodel with every node of the cut faces prescribed. Some of these give an exactly singular coarse
+    matrix (femncocr_hinge_crystal.py); which ones depends on single voxels, so the failure is imposed."""
+    import scipy.sparse.linalg as sl
+
+    lu, calls = sl.splu, []
+
+    def splu(A, *args, **kw):
+        calls.append(A.shape)
+        if len(calls) == 1:
+            raise RuntimeError("Factor is exactly singular")
+        return lu(A, *args, **kw)
+
+    lo, hi = np.array([2.2, 1.7, 4.7]), np.array([2.9, 2.4, 5.4])
+    mesh = voxelize(TPMS("gyroid", 4.0, "sheet", 0.46), lo, hi, 0.7 / 21)
+    p = mesh.points
+    cut = np.flatnonzero((np.minimum(p - lo, hi - p) < 1e-9).any(axis=1))
+    u = []
+    for solver in ("direct", "gmg"):
+        if solver == "gmg":
+            monkeypatch.setattr(sl, "splu", splu)
+        md = tf.SolidModel(mesh, TI)
+        md.fix(cut, (0, 1, 2), 1e-3 * np.c_[p[cut, 1], p[cut, 2] ** 2, -p[cut, 2]])
+        md.solve(solver=solver)
+        u.append(md.displacement())
+    assert len(calls) >= 2 and calls[0] == calls[1]
+    assert np.abs(u[0] - u[1]).max() < 1e-6 * np.abs(u[0]).max()

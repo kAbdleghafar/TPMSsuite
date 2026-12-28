@@ -125,6 +125,18 @@ def volume_change(a_fcc: float, a_hcp: float, c_over_a: float) -> float:
     return np.sqrt(3.0) * a_hcp ** 3 * c_over_a / a_fcc ** 3 - 1.0
 
 
+def lode_angle(sig):
+    """Lode angle [rad] of stresses [xx, yy, zz, yz, xz, xy], shape (..., 6): 0 in uniaxial tension, pi/6
+    in shear, pi/3 in uniaxial compression."""
+    from ..fem import constitutive as C
+    xp = C.array_module(sig)
+    s = C.dev(sig)
+    q = xp.maximum(xp.sqrt(1.5 * C.ddot(s, s)), 1e-30)
+    J3 = (s[..., 0] * (s[..., 1] * s[..., 2] - s[..., 3] ** 2) - s[..., 5] * (s[..., 5] * s[..., 2]
+          - s[..., 3] * s[..., 4]) + s[..., 4] * (s[..., 5] * s[..., 3] - s[..., 1] * s[..., 4]))
+    return xp.arccos(xp.clip(13.5 * J3 / q ** 3, -1.0, 1.0)) / 3.0
+
+
 class StressStateFactor:
     """Transformation work per unit of von Mises stress relative to uniaxial tension (see the
     module docstring). ``dV``: volume change; ``n_rot`` random grain orientations."""
@@ -143,13 +155,24 @@ class StressStateFactor:
         """Factor for stresses [xx, yy, zz, yz, xz, xy] (NumPy or CuPy), shape (..., 6)."""
         from ..fem import constitutive as C
         xp = C.array_module(sig)
-        s = C.dev(sig)
-        q = xp.maximum(xp.sqrt(1.5 * C.ddot(s, s)), 1e-30)
-        J3 = (s[..., 0] * (s[..., 1] * s[..., 2] - s[..., 3] ** 2) - s[..., 5] * (s[..., 5] * s[..., 2]
-              - s[..., 3] * s[..., 4]) + s[..., 4] * (s[..., 5] * s[..., 3] - s[..., 1] * s[..., 4]))
-        theta = xp.arccos(xp.clip(13.5 * J3 / q ** 3, -1.0, 1.0)) / 3.0
+        q = xp.maximum(C.von_mises(sig), 1e-30)
+        theta = lode_angle(sig)
         M = xp.interp(theta.ravel(), xp.asarray(self.lode), xp.asarray(self.schmid)).reshape(theta.shape)
         return xp.maximum(SHEAR_FCC_HCP * M + self.dV * C.trace(sig) / 3.0 / q, 0.0) / self._ref
+
+
+class TabulatedStressState:
+    """Kinetic factor against the Lode angle of the stress [deg]: 0 tension, 30 shear, 60 compression.
+    For factors from a polycrystal model or from tests; linear in between, no effect of pressure."""
+
+    def __init__(self, lode_deg, s):
+        self.lode, self.s = np.radians(np.asarray(lode_deg, float)), np.asarray(s, float)
+
+    def __call__(self, sig):
+        from ..fem import constitutive as C
+        xp = C.array_module(sig)
+        theta = lode_angle(sig)
+        return xp.interp(theta.ravel(), xp.asarray(self.lode), xp.asarray(self.s)).reshape(theta.shape)
 
 
 def femncocr_lpbf_two_point(n: float = 1.0, E_MPa: float = 200e3) -> StrainInducedHCP:

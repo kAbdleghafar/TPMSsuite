@@ -45,6 +45,7 @@ CASES = {
     "n2": (2.0, DV, True, H_HCP, 1),
     "n1_dv1.7": (1.0, -0.0168, True, H_HCP, 1),
     "n1_fine": (1.0, DV, True, H_HCP, 2),      # step check, to 2 % strain
+    "n1_grains": (1.0, DV, "grains", H_HCP, 1),  # stress-state factor from the grain model (Level 2)
 }
 
 
@@ -72,7 +73,11 @@ def run(case):
     md.fix(bot)
     md.fix(top, (0, 1), 0.0)
     law = HK.femncocr_lpbf_two_point(n, E_MPA)
-    factor = HK.StressStateFactor(dV) if state else None
+    if state == "grains":
+        from femncocr_crystal_calibration import stress_state_factor
+        factor = stress_state_factor()
+    else:
+        factor = HK.StressStateFactor(dV) if state else None
     ts = TransformingSolid(md, law, dV=dV, stress_factor=factor, hardening=h)
     others = dict(level1a_exponential=HK.femncocr_lpbf("exponential", E_MPA),
                   level1a_sigmoidal=HK.femncocr_lpbf("sigmoidal", E_MPA),

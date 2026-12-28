@@ -244,7 +244,12 @@ class VoxelMultigrid:
         if len(free) <= self.coarse_direct_max:
             from scipy.sparse.linalg import splu
 
-            lu = splu(A)
+            try:
+                lu = splu(A)
+            except RuntimeError:
+                # Exactly singular: next to prescribed nodes several coarse nodes can act on the same few free
+                # fine nodes. The null vectors vanish on the fine grid, so a small shift only makes A regular.
+                lu = splu((A + ssp.diags(1e-8 * A.diagonal())).tocsc())
             solve = lu.solve
         else:
             try:
