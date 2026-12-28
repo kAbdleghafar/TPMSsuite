@@ -167,6 +167,7 @@ four independent groups and compares them:
   stresses bring the onset forward: 6.5 times the fault-prone volume at 0.4 % strain, 1.25 times at 3 %. How much HCP forms (§7.8, Level 1b): in a gyroid of the
   metastable Fe50Mn30Co10Cr10, an Olson–Cohen law fitted to LPBF EBSD data and coupled to the stresses gives 4–5 %
   HCP on average at 5 % compression (0.94 % as built), but 15–16 % in the bending hinges.
+  Starting from the simulated residual stress more than doubles the new HCP at 0.4 % strain but adds 1 % (relative) at 5 % (§7.9).
 * **Gan et al. 2021** (Nat. Commun., keyhole scaling laws; operando X-ray data): from power, speed and spot
   alone, the keyhole depths of 71 Ti-6Al-4V tracks (15–445 µm) are predicted with RMSE 17 µm (R² 0.98).
   The law fitted to Al6061 and SS316 only predicts Ti-6Al-4V just as well. Applied to IN625, the Ke 16 pore

@@ -425,8 +425,11 @@ for n in (1, 2):                                           # shape below 10 % st
 * **The free-partials bound gives none**: the stress overcomes only 18–24 mJ/m² that way.
 * **Residual stresses bring the onset forward**: 6.5 times the fault-prone volume at 0.4 %
   strain, 1.25 times at 3 %.
-* **Little HCP at test strains** in the metastable alloy: 2–3.5 % at 5 % strain, but 8–12 % in
+* **Little HCP at test strains** in the metastable alloy: 3.7–5.3 % at 5 % strain, but 15–16 % in
   the hinges; the small-strain shape of the kinetics is the main uncertainty.
+* **Residual stress brings HCP forward but adds almost none**: 2.2 times the new HCP at 0.4 %
+  strain, 1.01 times at 5 % (process_models.md §7.9). To start any model from a residual stress,
+  call `md.set_initial_stress(stress)` on the fresh model before the first solve.
 
 Tutorial: [07_stacking_faults_hcp.md](tutorials/07_stacking_faults_hcp.md).
 
@@ -1285,7 +1288,7 @@ compare predicted grains with this map.
 | keyhole dynamics, Ti-6Al-4V X-ray cases (GPU) | `tools/lbm/keyhole_ti64.py`, `run_keyhole_gpu.sh` | keyhole.md |
 | closed keyholes: turn-off, ramps, turn points, slabs over powder (GPU) | `keyhole_ti64.py --scenario`, `keyhole_overhang.py`, `run_closed_keyhole_gpu.sh` | keyhole.md |
 | keyhole break-through map of the gyroid | `benchmarks/literature/keyhole_penetration.py` | keyhole.md |
-| stacking faults and HCP in compressed gyroids | `cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp*.py` | process_models.md §7.5–§7.8 |
+| stacking faults and HCP in compressed gyroids | `cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp*.py` | process_models.md §7.5–§7.9 |
 | free-surface melt flow | `tools/lbm/*.py` | freesurface_lbm.md |
 
 Long studies store their results in `benchmarks/literature/results/` and can be resumed.
@@ -1337,6 +1340,9 @@ ready-made view (tutorial 24).
 * **Demo.** `python tools/paraview/demo_exports.py OUT/` runs a small case of every module
   (~30 s) and exports it; `pvpython tools/paraview/tpmssuite_view.py OUT/ --png-dir shots/`
   renders them (`docs/img/paraview_gallery.png`).
+* **Smooth lattice surfaces.** `pvbatch tools/paraview/lattice_field_view.py FILE.vti
+  FIELD:MIN:MAX:PRESET:OUT.png` cuts the solid out at the exact implicit surface, so the voxels of the
+  analysis mesh do not show. Example: `femncocr_gyroid_hcp_asbuilt.py vtk` and `render`.
 * **Combined scene.** `pvpython tools/paraview/combined_scene.py OUT/ --png scene.png` puts
   every module in one view, in three rows: the part scale at true size (the TPMS part cut at
   the layer being printed, with that layer's scan path and the melt pool on it, the lattice

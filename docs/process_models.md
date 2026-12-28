@@ -1634,10 +1634,74 @@ What each change does, at 5 % strain with n = 1:
   * The hardening estimate assumes that the FCC phase hardens alike in both alloys.
   * The lattice parameter a of the two phases was read from a search excerpt of *Low Temp. Phys.*
     48 (2022) 845, not from the paper itself; the −1.7 % case shows it matters little.
-  * Stress-free start, small strains, no variant selection in single grains.
-* **Next.**
-  * The as-built residual stress as the starting point, as in §7.5.
-  * Level 2: crystal plasticity in one hinge, with HCP variants grain by grain.
+  * Stress-free start (the as-built start: §7.9), small strains, no variant selection in single
+    grains.
 
     python benchmarks/literature/femncocr_gyroid_hcp_1b.py run n1     # oneway, n1, n2, n1_dv1.7, n1_fine
     python benchmarks/literature/femncocr_gyroid_hcp_1b.py figure
+
+### 7.9 HCP from the as-built state (Level 1b with residual stress)
+
+**Question.** §7.8 compresses a stress-free gyroid. A real one comes out of the machine with
+residual stresses near yield. Do they change where, when and how much HCP forms?
+
+**Method** (`benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py`).
+* **Build.** The thermo-mechanical build of §7.2 (0.4 mm lumps, cooling to 20 °C, release from the
+  machine), with the strength of LPBF Fe50Mn30Co10Cr10. No strength above room temperature was
+  found for this alloy, so yield and stiffness soften with temperature as those of CoCrFeMnNi do,
+  scaled to 487.6 MPa and 200 GPa. Expansion and thermal data are those of CoCrFeMnNi.
+* **Hand-over.** The residual stress starts a fresh room-temperature model on the same mesh
+  (`SolidModel.set_initial_stress`). The plastic strain of the build is left out: the measured
+  flow curve and the 0.94 % HCP belong to as-built material and already contain it. HCP comes
+  from the compression only.
+* **Compression.** Coupled as in §7.8, to 5 % nominal strain, with the residual stress × 1, × 0.5
+  (partial stress relief, or a build model that is too strong) and × 0.
+* **Checks.** The transferred stress changes by 16 MPa (95th percentile) as the model finds
+  equilibrium at the measured yield, with 0.01 % plastic strain. Halving the load steps leaves the HCP at 1 %
+  strain unchanged and moves the nominal stress by 0.2 %. The stress-free case repeats §7.8 (5.24 against 5.26 % HCP at 5 %).
+
+**Residual stress before loading:** von Mises median 382 MPa, 95th percentile 491 MPa, that is
+78 % and 101 % of the yield stress.
+
+**Results** (n = 1; as-built / half / stress-free):
+
+| nominal compressive strain | 0.4 % | 1 % | 2 % | 5 % |
+|---|---:|---:|---:|---:|
+| nominal stress [MPa] | 37 / 43 / 46 | 54 / 56 / 57 | 62 / 62 / 63 | 72 / 72 / 72 |
+| lattice volume that has yielded | 51 / 27 / 22 % | 73 / 57 / 54 % | 85 / 75 / 72 % | 94 / 90 / 88 % |
+| **new HCP, lattice mean (points)** | **0.19 / 0.11 / 0.08** | **0.70 / 0.63 / 0.61** | **1.68 / 1.61 / 1.60** | **4.35 / 4.31 / 4.30** |
+| HCP, lattice mean | 1.13 / 1.05 / 1.02 % | 1.64 / 1.57 / 1.55 % | 2.62 / 2.55 / 2.54 % | 5.29 / 5.25 / 5.24 % |
+| HCP, 95th percentile | 2.0 / 1.7 / 1.5 % | 4.2 / 4.1 / 4.0 % | 7.9 / 7.8 / 7.8 % | 15.9 / 16.0 / 16.0 % |
+
+![From the as-built state](img/femncocr_gyroid_hcp_asbuilt.png)
+
+(c)–(f) are ParaView renders on the gyroid's exact surface, with the fields averaged to the nodes.
+
+**Reading the results.**
+* **The residual stress brings HCP forward but adds almost none.** It makes 2.2 times the new HCP
+  at 0.4 % strain, 1.15 times at 1 %, and 1.01 times at 5 %. The n = 2 kinetics give 2.3 and 1.14
+  times at 0.4 and 1 %, and 3.72 against 3.70 % HCP at 5 %.
+* **The lattice looks softer at first.** The nominal stress is 19 % lower at 0.4 % strain, 5 % at
+  1 % and 0.3 % at 5 %. A compression test sees the residual stress in the early curve, not in the
+  plateau.
+* **Why it fades.** Plastic strain relaxes the residual stress, and HCP follows the accumulated
+  strain, which the bending of the walls sets. At 5 % the HCP maps with and without residual
+  stress are nearly the same (correlation 0.995 over the elements; 0.92 at 1 %).
+* **Half the stress gives about a fifth of the early gain** (0.4 % strain), because fewer walls start
+  near yield. A partial stress relief would remove most of the effect, as long as it leaves the
+  microstructure alone.
+* **For a test:** measure HCP below 1 % strain to see the residual stress. At 3–5 % the stress-free
+  calculation of §7.8 is good enough.
+* **Limits.**
+  * The high-temperature strength is assumed. The half-stress case shows that from 1 % strain on
+    this matters little.
+  * The kinetics below 10 % strain are bracketed, not measured, and the early strains are where
+    the residual stress counts. The ratios are safer than the HCP values.
+  * Stress differences between grains and between solidification cells are not included.
+* **Next.** Level 2: crystal plasticity in one hinge, with HCP variants grain by grain.
+
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py build                # ~2 h, resumable
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py run 1.0 1            # stress factor, n
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py vtk asbuilt.vti      # fields for ParaView
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py render asbuilt.vti   # ParaView images
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py figure

@@ -205,9 +205,14 @@ The full studies use the graded gyroid column of the CoCrFeMnNi study (4 × 4 ×
   strain.
 * In the metastable alloy little HCP forms on average (4–5 % at 5 % strain), but 15–16 % in the
   hinges.
+* Starting that alloy from its as-built residual stress gives 2.2× the new HCP at 0.4 % strain, but
+  only 1.01× at 5 %.
 
-Details: [process_models.md](../process_models.md) §7.5–§7.8; scripts
-`benchmarks/literature/cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp_1b.py`.
+![HCP from the as-built state, rendered in ParaView](../img/femncocr_gyroid_hcp_asbuilt.png)
+
+Details: [process_models.md](../process_models.md) §7.5–§7.9; scripts
+`benchmarks/literature/cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp_1b.py`,
+`femncocr_gyroid_hcp_asbuilt.py`.
 
 ## Limits
 * Each grain takes its element's stress (Sachs-type); grain-to-grain stresses need crystal

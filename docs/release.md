@@ -71,6 +71,9 @@ bit-identical fields on small test cases.
   gives the old law; use `femncocr_lpbf_two_point`.
 * **New: `tpmsfem.fem.transformation`.** Volume change, stress-state-dependent kinetics and
   hardening of a strain-induced transformation, coupled to the stresses.
+* **New: `SolidModel.set_initial_stress`** starts a model from a given residual stress; used for
+  HCP in the as-built gyroid (process_models.md §7.9).
+* **New: `tools/paraview/lattice_field_view.py`** renders fields on the exact lattice surface.
 
 * **Installs.** `[gpu]` now brings numba (the keyhole ray tracer needs it), and there are new
   `[process]` and `[all]` extras. Missing optional packages are named in the error message, and the

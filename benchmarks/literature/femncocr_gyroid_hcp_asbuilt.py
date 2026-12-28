@@ -15,13 +15,16 @@ how much HCP forms when the Fe50Mn30Co10Cr10 gyroid column is compressed?
 4. Cases. Residual stress x 1, x 0.5 (a partial stress relief, or a build model that is too
    strong) and x 0 (stress-free reference on the same mesh and supports).
 
-    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py build         # ~1 h, resumable
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py build         # ~2 h, resumable
     python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py run 1.0 1     # stress factor, n
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py vtk asbuilt.vti      # fields for ParaView
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py render asbuilt.vti   # ParaView images (pvbatch)
     python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py figure
 """
 import json
 import os
 import pickle
+import subprocess
 import sys
 import tempfile
 import time
@@ -109,6 +112,13 @@ def build():
     print("as-built state saved", out, flush=True)
 
 
+PV_DIR = os.path.join(RES, "femncocr_gyroid_hcp_asbuilt_paraview")
+PANELS = (("vonMises_residual_MPa", "(c) residual stress\nbefore loading", "viridis", 500, "von Mises [MPa]", "residual.png"),
+          ("HCP_1pct_asbuilt", "(d) HCP at 1 %,\nas-built", "magma", 8, "HCP fraction [%]", "hcp_1pct_asbuilt.png"),
+          ("HCP_1pct_stressfree", "(e) HCP at 1 %,\nstress-free", "magma", 8, "HCP fraction [%]", "hcp_1pct_stressfree.png"),
+          ("HCP_5pct_asbuilt", "(f) HCP at 5 %,\nas-built", "magma", 25, "HCP fraction [%]", "hcp_5pct_asbuilt.png"))
+
+
 def store(scale, n):
     return os.path.join(RES, f"femncocr_gyroid_hcp_asbuilt_s{scale:g}_n{n:g}.json")
 
@@ -169,6 +179,43 @@ def run(scale, n, last_strain=1.0, fine=1):
     return out
 
 
+def vtk(path, refine=2):
+    """The residual stress, and the HCP fields of the n = 1 cases that are finished, for ParaView: node averages
+    on a grid finer than the mesh, next to the gyroid's own implicit function (``value``)."""
+    from immi_snapshots import node_average
+    from scipy import ndimage
+
+    from tpmsfem.io import paraview as PV
+
+    mesh = CR.build_mesh()
+    lat = np.asarray(mesh.cell_data["material"]) == 1
+    ijk = mesh.cell_data["ijk"][lat].astype(int)
+    ijk = ijk - np.array([int(round(CR.MARGIN / CR.VOX))] * 2 + [int(round(CR.PLATE / CR.VOX))])
+    n = np.array([int(round(CG.L_CELL / CR.VOX))] * 2 + [int(round(CR.HEIGHT / CR.VOX))])
+    occ = np.zeros(n, bool)
+    occ[tuple(ijk.T)] = True
+    x = [np.arange(refine * k + 1) * CR.VOX / refine for k in n]
+    data = dict(value=np.asarray(CG.gyroid()(*np.meshgrid(*x, indexing="ij"))).astype(np.float32))
+
+    def add(name, v):
+        grid = np.zeros(n)
+        grid[tuple(ijk.T)] = v
+        at = np.meshgrid(*[q / CR.VOX for q in x], indexing="ij")
+        data[name] = ndimage.map_coordinates(node_average(occ, grid), at, order=1).astype(np.float32)
+
+    add("vonMises_residual_MPa", _vm(np.load(STATE)["stress"].mean(axis=1)[lat]))
+    for s, tag in ((1.0, "asbuilt"), (0.5, "half"), (0.0, "stressfree")):
+        f = store(s, 1)[:-5] + ".npz"
+        if os.path.exists(f):
+            d = np.load(f)
+            assert np.array_equal(d["ijk"], mesh.cell_data["ijk"][lat])
+            for k in ("hcp_1", "hcp_5"):
+                if k in d.files:
+                    add(f"HCP_{k[4:]}pct_{tag}", 100 * d[k])
+    PV.write_image(path, data, spacing=CR.VOX / refine, field_data=PV.tags("geometry", "mm", level=0.0))
+    print("wrote", path, sorted(data))
+
+
 def figure():
     import matplotlib
     matplotlib.use("Agg")
@@ -177,10 +224,8 @@ def figure():
     MUTED, GRID, BLUE, ORANGE, INK = "#52514e", "#e4e3df", "#2a78d6", "#eb6834", "#0b0b0b"
     cases = ((1.0, "as-built", ORANGE), (0.5, "half the residual stress", MUTED), (0.0, "stress-free", BLUE))
     r = {k: json.load(open(store(k, 1)))["steps"] for k, _, _ in cases}
-    d = {k: np.load(store(k, 1)[:-5] + ".npz") for k in (1.0, 0.0)}
-    fig = plt.figure(figsize=(15, 4.6))
-    gs = fig.add_gridspec(1, 5, width_ratios=[1, 1, 0.6, 0.6, 0.6], wspace=0.42, left=0.045, right=0.965, top=0.86,
-                          bottom=0.13)
+    fig = plt.figure(figsize=(16, 4.6))
+    gs = fig.add_gridspec(1, 2, wspace=0.24, left=0.04, right=0.47, top=0.86, bottom=0.13)
     e = [100 * v["strain"] for v in r[1.0]]
     for k, (ylab, title) in enumerate((("nominal compressive stress [MPa]", "(a) response"),
                                        ("HCP fraction [%]", "(b) HCP (solid: 95th percentile, dashed: mean)"))):
@@ -199,25 +244,17 @@ def figure():
         ax.set(xlabel="nominal compressive strain [%]", ylabel=ylab, xlim=(0, 5.1), ylim=(0, None))
         ax.set_title(title, fontsize=9.5, loc="left", color=INK)
         ax.legend(fontsize=8, frameon=False, loc="lower right" if k == 0 else "upper left")
-    ijk = d[1.0]["ijk"].astype(int)
-    ijk = ijk - ijk.min(axis=0)
-    sel = ijk[:, 1] == (ijk[:, 1].max() + 1) // 2
-    panels = ((d[1.0]["vm_start"], "(c) residual stress\nbefore loading", "viridis", 500, "von Mises [MPa]"),
-              (100 * d[1.0]["hcp_1"], "(d) HCP at 1 %,\nas-built", "magma", 8, "HCP fraction [%]"),
-              (100 * d[0.0]["hcp_1"], "(e) HCP at 1 %,\nstress-free", "magma", 8, "HCP fraction [%]"))
-    for k, (v, title, cmap, vmax, unit) in enumerate(panels):
-        ax = fig.add_subplot(gs[2 + k])
-        img = np.full((ijk[:, 0].max() + 1, ijk[:, 2].max() + 1), np.nan)
-        img[ijk[sel, 0], ijk[sel, 2]] = v[sel]
-        im = ax.imshow(img.T, origin="lower", extent=[0, CG.L_CELL, 0, CR.HEIGHT], cmap=cmap, vmin=0, vmax=vmax,
-                       interpolation="nearest")
+    for k, (_, title, cmap, vmax, unit, png) in enumerate(PANELS):
+        ax = fig.add_axes([0.488 + 0.128 * k, 0.17, 0.12, 0.69])
+        ax.imshow(plt.imread(os.path.join(PV_DIR, png)))
+        ax.set_axis_off()
         ax.set_title(title, fontsize=9.5, loc="left", color=INK)
-        ax.set(xlabel="x [mm]", ylabel="z [mm]" if k == 0 else "")
-        ax.tick_params(colors=MUTED, labelsize=8)
-        cb = fig.colorbar(im, ax=ax, fraction=0.08, pad=0.04, extend="max")
+        cax = fig.add_axes([0.498 + 0.128 * k, 0.125, 0.1, 0.025])
+        cb = fig.colorbar(plt.cm.ScalarMappable(plt.Normalize(0, vmax), cmap), cax=cax, orientation="horizontal",
+                          extend="max")
         cb.set_label(unit, fontsize=8)
         cb.ax.tick_params(labelsize=7.5)
-    fig.savefig(FIG, dpi=140)
+    fig.savefig(FIG, dpi=200)
     print("wrote", FIG)
 
 
@@ -228,5 +265,12 @@ if __name__ == "__main__":
     elif cmd == "run":
         a = [float(v) for v in sys.argv[2:]]
         run(a[0], a[1], *(a[2:3] or [1.0]), fine=int(a[3]) if len(a) > 3 else 1)
+    elif cmd == "vtk":
+        vtk(sys.argv[2])
+    elif cmd == "render":                                    # needs ParaView (pvbatch) and, without a display, xvfb
+        os.makedirs(PV_DIR, exist_ok=True)
+        view = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "paraview", "lattice_field_view.py")
+        items = [f"{f}:0:{v}:{c.capitalize()}:{os.path.join(PV_DIR, png)}" for f, _, c, v, _, png in PANELS]
+        subprocess.run(["xvfb-run", "-a", "pvbatch", view, sys.argv[2], *items], check=True, timeout=600)
     else:
         figure()
