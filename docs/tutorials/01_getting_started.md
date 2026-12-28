@@ -14,7 +14,7 @@ first complete calculation: the stiffness of a gyroid cube. About 1 minute.
 pip install -e ".[dev]"        # CPU: meshers, multigrid, numba, matplotlib, pytest
 pip install -e ".[gpu]"        # optional: CuPy for an NVIDIA GPU
 tpmsfem info                   # which backend and device are found
-pytest -q                      # the test suite (~6 min)
+pytest -q                      # the test suite (~6 min); pytest -q -m "not slow" skips the longest
 ```
 
 ## Step 2: choose the backend

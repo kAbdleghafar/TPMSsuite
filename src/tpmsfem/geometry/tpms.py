@@ -149,6 +149,8 @@ class TPMS(Field):
             kind = "network_upper"
         elif side not in ("lower", "upper"):
             raise ValueError("side must be 'lower' or 'upper'")
+        if density is None and level is None:
+            raise ValueError("give a density or a level")
         self.surface = surface
         self.kind = kind
         L = np.broadcast_to(np.asarray(cell_size, float), (3,)).copy()
@@ -199,7 +201,7 @@ class TPMS(Field):
     def nominal_relative_density(self) -> float:
         if self.level is not None and not callable(self.level):
             return relative_density(self.surface, self.kind, self.level)
-        if callable(self.density):
+        if self.level is not None or callable(self.density):
             raise ValueError("graded lattice has no single nominal density")
         return float(self.density)
 

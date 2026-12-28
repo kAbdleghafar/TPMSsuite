@@ -170,8 +170,9 @@ def write_vti(path, point_data, origin, spacing, field_data=None, compress=False
         add(k, np.asarray(v).transpose(2, 1, 0).ravel())
     cells_xml = "".join(arrays_xml[cell_start:])
     ext = f"0 {nx - 1} 0 {ny - 1} 0 {nz - 1}"
+    comp = ' compressor="vtkZLibDataCompressor"' if compress else ''
     head = (f'<?xml version="1.0"?>\n<VTKFile type="ImageData" version="1.0" byte_order="LittleEndian" '
-            f'header_type="UInt64"{' compressor="vtkZLibDataCompressor"' if compress else ''}>\n<ImageData WholeExtent="{ext}" Origin="{origin[0]} {origin[1]} {origin[2]}" '
+            f'header_type="UInt64"{comp}>\n<ImageData WholeExtent="{ext}" Origin="{origin[0]} {origin[1]} {origin[2]}" '
             f'Spacing="{spacing} {spacing} {spacing}">\n{field_xml}\n<Piece Extent="{ext}">\n'
             f'<PointData Scalars="{next(iter(point_data))}">{cells_xml}</PointData>\n</Piece>\n</ImageData>\n'
             + ('' if base64 else '<AppendedData encoding="raw">\n_'))

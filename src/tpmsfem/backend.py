@@ -6,7 +6,8 @@ everything (TPMS field evaluation, element kernels, the Krylov solver) runs on
 the GPU; otherwise it falls back to NumPy on the CPU.
 
 Select the backend with ``tpmsfem.set_backend("cupy" | "numpy" | "auto")`` or
-the environment variable ``TPMSFEM_BACKEND``. Mesh objects always live on the
+the environment variable ``TPMSFEM_BACKEND`` (read when the backend is first needed, so
+importing tpmsfem does not start CUDA). Mesh objects always live on the
 host (NumPy); only the solver data is moved to the device.
 """
 from __future__ import annotations
@@ -15,7 +16,7 @@ import os
 
 import numpy as np
 
-_state = {"name": "numpy", "xp": np}
+_state = {"name": None, "xp": None}               # chosen on first use (_active)
 
 
 def _cupy_available() -> bool:
@@ -43,17 +44,23 @@ def set_backend(name: str = "auto") -> str:
     return name
 
 
+def _active() -> dict:
+    if _state["name"] is None:
+        set_backend(os.environ.get("TPMSFEM_BACKEND", "auto"))
+    return _state
+
+
 def get_xp():
     """The active array module (numpy or cupy)."""
-    return _state["xp"]
+    return _active()["xp"]
 
 
 def backend_name() -> str:
-    return _state["name"]
+    return _active()["name"]
 
 
 def on_gpu() -> bool:
-    return _state["name"] == "cupy"
+    return _active()["name"] == "cupy"
 
 
 def array_module(a):
@@ -121,5 +128,3 @@ def device_info() -> str:
 
     return f"numpy {np.__version__} on CPU ({platform.processor() or platform.machine()})"
 
-
-set_backend(os.environ.get("TPMSFEM_BACKEND", "auto"))

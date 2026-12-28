@@ -186,7 +186,8 @@ four independent groups and compares them:
 
 ```bash
 pip install -e ".[dev]"            # CPU: numpy/scipy + meshers, AMG, pytest
-pip install -e ".[gpu]"            # GPU (CUDA 12, cupy-cuda12x); then TPMSFEM_BACKEND=cupy
+pip install -e ".[all]"            # every optional CPU package (numba, scikit-image, meshers, AMG, plots)
+pip install -e ".[gpu]"            # GPU (CUDA 12, cupy-cuda12x, numba); then TPMSFEM_BACKEND=cupy
 sudo apt install calculix-ccx      # optional: open-source reference solver
 ```
 
@@ -239,11 +240,12 @@ am.remove_from_plate()   # spring-back, final residual stress
 | `examples/04_benchmark_vs_calculix.py` | the code-to-code benchmark above; writes Abaqus decks + our results for commercial comparison |
 | `examples/05_lpbf_meltpool_microstructure.py` | AM-Bench case-B laser track: melt pool, G–R map, CET, epitaxial grains, ExaCA export, 5-track hatch |
 | `examples/06_phasefield_cells.py` | 2-D phase-field cells in IN625 (Ni–4Nb) at a case-B melt-pool G and R: spacing and Nb segregation |
+| `examples/07_layer_animation.py` | one scanned layer animated: melt-pool temperature and phase-field cells |
 | `benchmarks/perf_scaling.py` | matrix-free throughput and solve time vs. size, per backend (CPU/GPU) |
 
 ## Documentation
 
-* [docs/tutorials/](docs/tutorials/README.md): **23 step-by-step tutorials**, one per calculation, with recorded outputs
+* [docs/tutorials/](docs/tutorials/README.md): **24 step-by-step tutorials**, one per calculation, with recorded outputs
 * [docs/manual.md](docs/manual.md): **user manual**, how to perform every calculation, with tested examples and the results so far
 * [docs/theory.md](docs/theory.md): formulation, elements, plasticity, inherent strain, element-birth semantics
 * [docs/process_models.md](docs/process_models.md): melt pool, solidification microstructure (grains, 3-D grain CA, phase-field cells with solute trapping, 3-D multicomponent cells and synthetic EDS maps, where twins or HCP could start under compression), surface roughness

@@ -51,6 +51,8 @@ class _Level:
 
 
 class VoxelMultigrid:
+    coarse_direct_max = 80_000         # free coarse DOFs up to which the coarse grid is factorised (splu)
+
     def __init__(self, model, coarse_dofs: int = 20_000, degree: int = 2, ratio: float = 8.0,
                  max_levels: int = 12, chunk: int = 20_000, verbose: bool = False):
         if not model.shared:
@@ -239,16 +241,23 @@ class VoxelMultigrid:
         A = ssp.coo_matrix((K.ravel(), (r, c)), shape=(n, n)).tocsr()
         free = np.flatnonzero(asnumpy(L.free) > 0)
         A = A[free][:, free].tocsc()
-        if len(free) <= 80_000:
+        if len(free) <= self.coarse_direct_max:
             from scipy.sparse.linalg import splu
 
             lu = splu(A)
             solve = lu.solve
         else:
-            import pyamg
+            try:
+                import pyamg
 
-            ml = pyamg.smoothed_aggregation_solver(A.tocsr(), symmetry="symmetric")
-            solve = lambda b: ml.solve(b, tol=1e-6, maxiter=50)
+                ml = pyamg.smoothed_aggregation_solver(A.tocsr(), symmetry="symmetric")
+                solve = lambda b: ml.solve(b, tol=1e-6, maxiter=50)
+            except ImportError:                    # slower: Jacobi-preconditioned CG
+                from scipy.sparse.linalg import cg
+
+                A, d = A.tocsr(), A.diagonal()
+                Mj = ssp.diags(1.0 / np.where(d > 0, d, 1.0))
+                solve = lambda b: cg(A, b, rtol=1e-6, atol=0.0, maxiter=5000, M=Mj)[0]
         xp = self.xp
         free_d = xp.asarray(free)
 

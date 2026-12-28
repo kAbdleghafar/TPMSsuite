@@ -328,7 +328,7 @@ class RayTracer:
     def __init__(self, A0=None, n=None, k=None, k_over_n=1.0, spacing=0.25, cutoff=2.0, max_bounces=40,
                  min_power=1e-3, step=0.25, box=4.0):
         if not HAVE_NUMBA:                         # pragma: no cover
-            raise RuntimeError("RayTracer needs numba")
+            raise ImportError("RayTracer needs numba, on the GPU too: pip install numba")
         if n is None or k is None:
             if A0 is None:
                 raise ValueError("give A0 (flat-melt absorptivity) or the optical constants n, k")
@@ -415,7 +415,7 @@ class VapourJets:
 
     def __init__(self, factor=1.0, p_min=1e3, box=2.5, min_travel=1.5, step=0.5):
         if not HAVE_NUMBA:                         # pragma: no cover
-            raise RuntimeError("VapourJets needs numba")
+            raise ImportError("VapourJets needs numba, on the GPU too: pip install numba")
         self.factor, self.p_min, self.box = float(factor), float(p_min), float(box)
         self.min_travel, self.step = float(min_travel), float(step)
 
@@ -658,7 +658,7 @@ def melt_diagnostics(md):
       volume [um^3] (fill-weighted) and fastest cell ``u_max_drops`` [m/s]. Detached bodies that
       are all below the solidus (powder particles, frozen spatter) are not counted.
     * ``u_max_all`` [m/s] and ``u_max_all_at_um`` [x, y, z, um]: fastest metal cell anywhere."""
-    from .freesurface import C, INTERFACE, LIQUID
+    from .freesurface import INTERFACE, LIQUID
     xp = get_xp()
     ndi = _ndimage(xp)
     flag, T, fill = md.lbm.flag, md.T, md.lbm.fill

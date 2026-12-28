@@ -64,7 +64,7 @@ Contents:
 
 ```bash
 pip install -e ".[dev]"          # everything for the CPU: meshers, AMG, numba, matplotlib, pytest
-pip install -e ".[gpu]"          # adds CuPy (CUDA 12) for the GPU backend
+pip install -e ".[gpu]"          # adds CuPy (CUDA 12) and numba for the GPU backend
 tpmsfem info                     # backend and device
 pytest -q                        # test suite
 ```

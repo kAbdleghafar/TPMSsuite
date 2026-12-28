@@ -56,35 +56,34 @@ def gmsh_tetmesh(verts, faces, size: Optional[float] = None, order: int = 1,
     """
     import gmsh
 
-    tmp = tempfile.mkdtemp(prefix="tpmsfem_gmsh_")
-    stl = os.path.join(tmp, "surf.stl")
-    msh = os.path.join(tmp, "vol.msh")
-    write_stl(stl, verts, faces)
-    gmsh.initialize(interruptible=False)
-    try:
-        gmsh.option.setNumber("General.Terminal", 1 if verbose else 0)
-        gmsh.merge(stl)
-        if remesh_surface:
-            gmsh.model.mesh.classifySurfaces(np.deg2rad(angle_deg), True, True, np.pi)
-            gmsh.model.mesh.createGeometry()
-        surfs = [s[1] for s in gmsh.model.getEntities(2)]
-        loop = gmsh.model.geo.addSurfaceLoop(surfs)
-        gmsh.model.geo.addVolume([loop])
-        gmsh.model.geo.synchronize()
-        if size is not None:
-            gmsh.option.setNumber("Mesh.MeshSizeMax", float(size))
-        gmsh.option.setNumber("Mesh.Algorithm3D", 1)          # Delaunay
-        gmsh.option.setNumber("Mesh.Optimize", 1 if optimize else 0)
-        gmsh.model.mesh.generate(3)
-        if order == 2:
-            gmsh.model.mesh.setOrder(2)
-        gmsh.model.addPhysicalGroup(3, [v[1] for v in gmsh.model.getEntities(3)], 1)
-        gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)     # Gmsh 5 writes 4.2, which meshio cannot read
-        gmsh.write(msh)
-    finally:
-        gmsh.finalize()
-    m = read_mesh(msh, "tet10" if order == 2 else "tet4")
-    shutil.rmtree(tmp, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix="tpmsfem_gmsh_") as tmp:
+        stl = os.path.join(tmp, "surf.stl")
+        msh = os.path.join(tmp, "vol.msh")
+        write_stl(stl, verts, faces)
+        gmsh.initialize(interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal", 1 if verbose else 0)
+            gmsh.merge(stl)
+            if remesh_surface:
+                gmsh.model.mesh.classifySurfaces(np.deg2rad(angle_deg), True, True, np.pi)
+                gmsh.model.mesh.createGeometry()
+            surfs = [s[1] for s in gmsh.model.getEntities(2)]
+            loop = gmsh.model.geo.addSurfaceLoop(surfs)
+            gmsh.model.geo.addVolume([loop])
+            gmsh.model.geo.synchronize()
+            if size is not None:
+                gmsh.option.setNumber("Mesh.MeshSizeMax", float(size))
+            gmsh.option.setNumber("Mesh.Algorithm3D", 1)          # Delaunay
+            gmsh.option.setNumber("Mesh.Optimize", 1 if optimize else 0)
+            gmsh.model.mesh.generate(3)
+            if order == 2:
+                gmsh.model.mesh.setOrder(2)
+            gmsh.model.addPhysicalGroup(3, [v[1] for v in gmsh.model.getEntities(3)], 1)
+            gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)     # Gmsh 5 writes 4.2, which meshio cannot read
+            gmsh.write(msh)
+        finally:
+            gmsh.finalize()
+        m = read_mesh(msh, "tet10" if order == 2 else "tet4")
     m.meta["mesher"] = "gmsh"
     return m
 
@@ -93,23 +92,22 @@ def gmsh_from_file(path: str, size: Optional[float] = None, order: int = 1) -> M
     """Mesh a CAD/geometry file Gmsh can read (.step/.stp/.brep/.geo/.stl)."""
     import gmsh
 
-    tmp = tempfile.mkdtemp(prefix="tpmsfem_gmsh_")
-    msh = os.path.join(tmp, "vol.msh")
-    gmsh.initialize(interruptible=False)
-    try:
-        gmsh.option.setNumber("General.Terminal", 0)
-        gmsh.open(path)
-        if size is not None:
-            gmsh.option.setNumber("Mesh.MeshSizeMax", float(size))
-        gmsh.model.mesh.generate(3)
-        if order == 2:
-            gmsh.model.mesh.setOrder(2)
-        gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)     # Gmsh 5 writes 4.2, which meshio cannot read
-        gmsh.write(msh)
-    finally:
-        gmsh.finalize()
-    m = read_mesh(msh, "tet10" if order == 2 else "tet4")
-    shutil.rmtree(tmp, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix="tpmsfem_gmsh_") as tmp:
+        msh = os.path.join(tmp, "vol.msh")
+        gmsh.initialize(interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            gmsh.open(path)
+            if size is not None:
+                gmsh.option.setNumber("Mesh.MeshSizeMax", float(size))
+            gmsh.model.mesh.generate(3)
+            if order == 2:
+                gmsh.model.mesh.setOrder(2)
+            gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)     # Gmsh 5 writes 4.2, which meshio cannot read
+            gmsh.write(msh)
+        finally:
+            gmsh.finalize()
+        m = read_mesh(msh, "tet10" if order == 2 else "tet4")
     return m
 
 
@@ -144,16 +142,15 @@ def ftetwild_tetmesh(verts, faces, edge_length_rel: float = 0.05, eps_rel: float
     if exe is None:
         raise FileNotFoundError("FloatTetwild_bin not found; build it from "
                                 "https://github.com/wildmeshing/fTetWild")
-    tmp = tempfile.mkdtemp(prefix="tpmsfem_ftw_")
-    stl = os.path.join(tmp, "surf.stl")
-    out = os.path.join(tmp, "vol.msh")
-    write_stl(stl, verts, faces)
-    cmd = [exe, "-i", stl, "-o", out, "-l", str(edge_length_rel), "-e", str(eps_rel),
-           "--no-color", *extra_args]
-    subprocess.run(cmd, check=True, capture_output=True)
-    m = read_mesh(out, "tet4")
-    m = _fix_orientation(m)
-    shutil.rmtree(tmp, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix="tpmsfem_ftw_") as tmp:
+        stl = os.path.join(tmp, "surf.stl")
+        out = os.path.join(tmp, "vol.msh")
+        write_stl(stl, verts, faces)
+        cmd = [exe, "-i", stl, "-o", out, "-l", str(edge_length_rel), "-e", str(eps_rel),
+               "--no-color", *extra_args]
+        subprocess.run(cmd, check=True, capture_output=True)
+        m = read_mesh(out, "tet4")
+        m = _fix_orientation(m)
     m.meta["mesher"] = "ftetwild"
     return _quadratic_from_linear(m) if order == 2 else m
 

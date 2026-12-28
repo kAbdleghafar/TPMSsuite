@@ -424,7 +424,10 @@ _KERNEL = {}
 def _kernel():
     if "k" in _KERNEL:
         return _KERNEL["k"]
-    import numba
+    try:
+        import numba
+    except ImportError as e:
+        raise ImportError("GrainCA needs numba: pip install numba") from e
 
     S3, S2 = np.sqrt(3.0), np.sqrt(2.0)
     L_CAP = 8.0                     # [dx]: > 3 (farthest neighbour) + the largest decentring offset

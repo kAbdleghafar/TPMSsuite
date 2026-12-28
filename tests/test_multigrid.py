@@ -20,6 +20,7 @@ def _compress(mesh, solver, mat=TI, strain=1e-3, n_inc=1):
     return md, info
 
 
+@pytest.mark.slow
 def test_gmg_matches_direct_on_lattice():
     mesh = voxelize(lattice_cube(TPMS("gyroid", 2.0, "sheet", 0.35), 4.0, plate=0.4), (0, 0, 0), (4, 4, 4), 0.125)
     a, _ = _compress(mesh, "direct")
@@ -38,6 +39,7 @@ def test_gmg_iterations_do_not_grow_with_refinement():
     assert its[1] <= its[0] + 5
 
 
+@pytest.mark.slow
 def test_gmg_periodic_homogenization():
     mesh = voxelize(TPMS("gyroid", 1.0, "sheet", 0.3), (0, 0, 0), (1, 1, 1), 1 / 32, periodic=(True,) * 3)
     ra = homogenize(tf.SolidModel(mesh, TI), components=(0, 1, 2, 3), solver="direct")
@@ -45,6 +47,7 @@ def test_gmg_periodic_homogenization():
     assert np.allclose(rb.C, ra.C, rtol=1e-6)
 
 
+@pytest.mark.slow
 def test_gmg_layer_by_layer_with_elastic_plate():
     part = box((0, 0, 0), (6, 2, 3))
     plate = box((-1, -1, -2), (7, 3, 0))

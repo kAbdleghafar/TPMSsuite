@@ -32,8 +32,8 @@ from __future__ import annotations
 
 import time
 import warnings
-from dataclasses import dataclass, field
-from typing import List, Optional, Sequence
+from dataclasses import dataclass
+from typing import Optional, Sequence
 
 import numpy as np
 
@@ -89,6 +89,10 @@ class AlloyEvaporation:
     components: tuple = ()
     beta_r: float = 0.18
     p0: float = 101325.0            # Pa
+
+    def __post_init__(self):
+        if not self.components:
+            raise ValueError("AlloyEvaporation needs at least one Vapour in components")
 
     def p_partial(self, Tk, xp=np):
         """[(name, partial pressure [Pa])] at Tk [K]."""

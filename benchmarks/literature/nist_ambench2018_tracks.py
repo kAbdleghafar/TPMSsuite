@@ -25,7 +25,6 @@ reach the measured depth; the trials are kept in the result store.)
 import argparse
 import os
 import sys
-import time
 
 import numpy as np
 

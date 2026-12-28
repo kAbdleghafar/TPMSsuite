@@ -6,7 +6,7 @@ from typing import Optional
 import numpy as np
 
 from ..fem import constitutive as C
-from ..fem.elements import extrapolation_matrix, reference
+from ..fem.elements import extrapolation_matrix
 
 
 def element_average(model, qp_values: np.ndarray) -> np.ndarray:

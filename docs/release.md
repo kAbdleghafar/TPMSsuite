@@ -61,6 +61,19 @@ tagged `v1.1.1` on the merge commit (`8f97278`). Against 1.1.0:
 * **New code-to-code check** (not a validation) of heat build-up between tracks against Holla et
   al. 2026: `holla_2026_tracks.py`, [process_models.md](process_models.md).
 
+On `main` since 1.1.1 (not released): fixes from an external audit. No result changes; the heat,
+melt-pool and flow solvers give bit-identical fields on small test cases.
+
+* **Installs.** `[gpu]` now brings numba (the keyhole ray tracer needs it), and there are new
+  `[process]` and `[all]` extras. Missing optional packages are named in the error message, and the
+  multigrid solver works without pyamg. Python 3.10 works everywhere, tools included.
+* **Command line.** `tpmsfem compare` accepts its options and `--help`; `tpmsfem --version` is new.
+* **Clear errors** instead of crashes: an empty alloy vapour, a lattice with neither density nor
+  level, a 3-2-1 support on nodes in one line, an empty image export.
+* **Files.** No temporary folders left behind by the meshers; benchmark caches and downloads are
+  written in one step; reading a flow-solver checkpoint can no longer run code.
+* **Import** no longer starts CUDA; the backend is chosen when first used.
+
 The 1.0.0 release was first published before Zenodo had picked up the renamed repository and was
 not archived; it was deleted and published again from the same tag (same commit, `59eb1dd`).
 

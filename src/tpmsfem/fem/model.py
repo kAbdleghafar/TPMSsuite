@@ -31,7 +31,7 @@ from ..mesh.mesh import Mesh
 from . import constitutive as C
 from .elements import element_geometry, face_integrals, reference, voxel_geometry
 from .materials import Material
-from .solvers import AssembledSolver, KrylovInfo, pcg, rigid_body_modes
+from .solvers import AssembledSolver, pcg, rigid_body_modes
 
 
 @dataclass
