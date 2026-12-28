@@ -3,7 +3,7 @@
 **Goal.** For a compressed FCC lattice (CoCrFeMnNi), map where the local stress can extend
 stacking faults, the precursor of deformation twins and of the FCC → HCP transformation
 (Level 0). Then, for a metastable alloy that does transform (Fe50Mn30Co10Cr10), estimate how
-much HCP forms (Level 1a). About 1 minute.
+much HCP forms (Level 1b). About 2 minutes.
 
 **You will learn**
 * the leading-partial criterion and its threshold;
@@ -119,31 +119,49 @@ n = 4: effective fault energy  13.0 mJ/m^2
 n = 8: effective fault energy  11.0 mJ/m^2
 ```
 
-## Step 5: how much HCP (Level 1a)
+## Step 5: how much HCP (Level 1b)
 
-`hcp_kinetics` turns the plastic strain into an HCP fraction with an Olson–Cohen law fitted to
-LPBF Fe50Mn30Co10Cr10 (0.94 % HCP as built, 28.1 % at 20 % strain). With one measured point,
-two shapes bound the small-strain part.
+`hcp_kinetics` turns plastic strain into an HCP fraction with an Olson–Cohen law. It is fitted to
+LPBF Fe50Mn30Co10Cr10: 0.94 % HCP as built, 20.6 % at 10 % strain and 28.1 % at 20 %. Below 10 %
+nothing was measured, so two shapes (n = 1 and 2) give a band. `TransformingSolid` couples the
+transformation to the stresses:
+* HCP is denser than FCC, so the metal contracts where it transforms;
+* the rate depends on the stress state (11 % slower in compression than in tension);
+* the HCP hardens the metal.
 
 ```python
+from tpmsfem.fem.materials import FlowTable
+from tpmsfem.fem.transformation import TransformingSolid
 from tpmsfem.post import hcp_kinetics as HK
 
-peeq = md.plastic_strain()[1].mean(axis=1)                 # the lattice at 3 % strain
-for shape in ("exponential", "sigmoidal"):
-    law = HK.femncocr_lpbf(shape)
-    f = law.fraction(peeq)
-    print(f"{shape:11s}: HCP mean {100 * f.mean():.2f} %, 95th percentile {100 * np.percentile(f, 95):.2f} %, "
-          f"f(20 % strain) = {100 * law.fraction(np.array([0.2 - 744.9 / 200e3]))[0]:.1f} %")
+flow = FlowTable(HK.FEMNCOCR_FLOW["eps_p"], HK.FEMNCOCR_FLOW["sigma"], tail_slope=1300.0)   # measured curve
+femncocr = Material("Fe50Mn30Co10Cr10_LPBF", E=200e3, nu=0.28, flow=flow)
+dV = HK.volume_change(**HK.FEMNCOCR_LATTICE)
+print(f"volume change {100 * dV:.2f} %")
+for n in (2, 1):
+    mt = tf.SolidModel(mesh, femncocr)
+    mt.fix(np.flatnonzero(z < 1e-9))
+    mt.fix(top, (0, 1), 0.0)
+    ts = TransformingSolid(mt, HK.femncocr_lpbf_two_point(n), dV=dV, stress_factor=HK.StressStateFactor(dV),
+                           hardening=500.0)                # MPa per unit HCP fraction
+    mt.fix(top, (2,), -0.03 * 4.0)                         # 3 % compression
+    ts.solve(n_inc=12)
+    f = ts.fraction().mean(axis=1)                         # HCP fraction of each element
+    print(f"n = {n}: HCP mean {100 * f.mean():.2f} %, 95th percentile {100 * np.percentile(f, 95):.2f} %")
 ```
 
 Output (from the test run):
 
 ```text
-exponential: HCP mean 2.36 %, 95th percentile 8.69 %, f(20 % strain) = 28.1 %
-sigmoidal  : HCP mean 1.53 %, 95th percentile 4.82 %, f(20 % strain) = 28.1 %
+volume change -0.87 %
+n = 2: HCP mean 2.55 %, 95th percentile 10.85 %
+n = 1: HCP mean 3.50 %, 95th percentile 13.14 %
 ```
 
-`StrainInducedHCP.fit(eps_p, f, f0, shape=...)` fits your own measurements.
+The solver's state is updated after each load increment, so use enough of them: steps of 0.25 %
+nominal strain are fine here. `StrainInducedHCP.fit_points` fits your own two measurements,
+`StrainInducedHCP.fit` a single one. Without the coupling, `law.fraction(peeq)` on the plastic
+strain of any run is much faster and, for lattices like this, within about 4 %.
 
 ## View it in ParaView
 
@@ -179,17 +197,17 @@ The full studies use the graded gyroid column of the CoCrFeMnNi study (4 × 4 ×
 | faults can extend, τ_c 360 MPa, stress-free start | 6.2 % | 10.4 % | 13.1 % |
 | faults can extend, τ_c 240 MPa | 27.8 % | 43.6 % | 51.7 % |
 | from the as-built residual stress, τ_c 360 MPa | 9.4 % | 13.6 % | 16.2 % |
-| FeMnCoCr gyroid: HCP lattice mean (exp. / sigm.) | 1.3 / 1.0 % | 1.8 / 1.2 % | 2.4 / 1.4 % |
+| FeMnCoCr gyroid: HCP lattice mean (n = 1 / n = 2) | 1.6 / 1.1 % | 2.6 / 1.6 % | 3.5 / 2.2 % |
 
 * Faults can extend as soon as the walls yield, because the as-built yield (757 MPa) exceeds
   the twinning stress (720 MPa); they sit in the bending hinges of the inclined walls.
 * The as-built residual stresses bring the onset forward: 6.5× the fault-prone volume at 0.4 %
   strain.
-* In the metastable alloy little HCP forms at test strains (2–3.5 % at 5 %), but 8–12 % in the
+* In the metastable alloy little HCP forms on average (4–5 % at 5 % strain), but 15–16 % in the
   hinges.
 
-Details: [process_models.md](../process_models.md) §7.5–§7.6; scripts
-`benchmarks/literature/cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp.py`.
+Details: [process_models.md](../process_models.md) §7.5–§7.8; scripts
+`benchmarks/literature/cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp_1b.py`.
 
 ## Limits
 * Each grain takes its element's stress (Sachs-type); grain-to-grain stresses need crystal

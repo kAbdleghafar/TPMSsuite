@@ -1417,6 +1417,9 @@ only yielded material, with the CA textures:
 
 ### 7.6 How much HCP: a gyroid of a metastable FeMnCoCr alloy (Level 1a)
 
+> **Superseded by §7.8.** The kinetics here miss a measured point and the hardening is too low: the
+> HCP fractions below are too small by a factor of about 1.5 at 5 % strain.
+
 **Question.** If the gyroid were printed from an alloy that does transform, how much HCP would
 compression produce, and where? The equiatomic CoCrFeMnNi of §7.5 twins rather than
 transforming at room temperature, so its HCP fraction stays at zero. This section therefore uses
@@ -1480,9 +1483,7 @@ holds 0.94 % HCP.
   * Small-strain J2 with estimated hardening and assumed elastic constants. The few voxels with
     plastic strains above about 20 % are outside its range, so maxima are not reported.
 * **Next.**
-  * Level 1b: transformation strain and stress-state-dependent kinetics in the constitutive
-    update.
-  * Calibration on HCP fractions measured at several strains.
+  * Level 1b, with the transformation coupled to the stresses and corrected inputs: §7.8.
 
 ### 7.7 Mesh convergence of Levels 0 and 1a (GPU)
 
@@ -1553,3 +1554,90 @@ spots reach the free-partials bound when the hinges are resolved?
 
     python benchmarks/literature/fcc_hcp_resolution.py run 0 0.05     # level, voxel [mm]
     python benchmarks/literature/fcc_hcp_resolution.py gci
+
+### 7.8 HCP coupled to the stresses, with corrected inputs (Level 1b)
+
+**Question.** Does the transformation change the stresses in the gyroid enough to matter, does
+compression give less HCP than tension, and do the §7.6 numbers hold?
+
+**Two corrections to §7.6.** Going back to the source study (Li et al., *Micromachines* 15 (2024)
+123) showed that Level 1a used its data wrongly:
+* **A second HCP measurement was missed.** Fig. 16b prints 20.6 % HCP at 10 % strain; the text
+  gives only 0.94 % (as built) and 28.1 % (20 %). The two Level 1a laws predict 16 % and 12 % at
+  10 %: the alloy transforms fast at first and then levels off.
+* **The tensile strength (744.9 MPa) is an engineering stress.** Level 1a took it as a true
+  stress, which gave a hardening of 1300 MPa. The measured rate is 3200 MPa at 2 % strain and
+  1900 MPa at 10 %.
+
+**Method** (`benchmarks/literature/femncocr_gyroid_hcp_1b.py`, `tpmsfem.fem.transformation`).
+* **Lattice and loading.** As in §7.6: 0.1 mm voxels, 5 % nominal compression.
+* **Flow curve.** The measured true stress-strain curve, digitised from Fig. 13c. The curve and
+  the separately plotted hardening rate agree within 2 %.
+* **Kinetics.** f = f0 + (1 − f0)[1 − exp(−β (1 − exp(−α z))^n)], with α and β from the two
+  measured points. n = 1 and n = 2 bracket the shape below 10 % strain.
+* **Stress state.** z grows with the plastic strain times a factor s. This is the work of the
+  transformation per unit of von Mises stress, relative to tension: shear on the best of the 12
+  leading-partial systems (§7.5), averaged over random grains, plus the volume change times the
+  mean stress. It gives s = 1 in tension, 1.00 in shear and 0.89 in compression.
+* **Volume change.** −0.9 %, from the lattice parameters of the alloy (c/a = 1.616): HCP is denser
+  than FCC, the opposite of α′ martensite in steels. −1.7 % was run as a bound.
+* **Hardening.** 500 MPa per unit HCP fraction, from the extra stress rise of Fe50Mn30Co10Cr10 over
+  the stable Fe30Mn50Co10Cr10 of the same study (400–590 MPa, depending on n and on strain). Only
+  the difference from tension is added, because the measured curve already contains the rest.
+* **Checks** (tests/test_transformation.py): a tensile cube returns the measured curve and the
+  volume change; the compression/tension difference matches a hand calculation; in a clamped cube
+  the contraction gives the expected tensile stress. In the gyroid, halving the load steps
+  changes the HCP fractions by under 0.01 points and the nominal stress by 0.2 % (at 2 % strain).
+
+**Results** (n = 1 / n = 2):
+
+| nominal compressive strain | 1 % | 2 % | 3 % | 5 % |
+|---|---:|---:|---:|---:|
+| nominal stress [MPa] | 57 / 57 | 63 / 63 | 66 / 66 | 72 / 72 |
+| **HCP, lattice mean** | **1.6 / 1.1 %** | **2.6 / 1.6 %** | **3.5 / 2.2 %** | **5.3 / 3.7 %** |
+| HCP, 95th percentile | 4.1 / 1.8 % | 7.9 / 4.6 % | 11.0 / 8.1 % | 16.0 / 14.6 % |
+| lattice volume with ≥ 10 % HCP | 0.1 / 0 % | 2.2 / 0.8 % | 6.6 / 3.4 % | 16 / 10 % |
+| *Level 1a (§7.6): mean* | *1.3 / 1.0 %* | *1.8 / 1.2 %* | *2.4 / 1.4 %* | *3.5 / 2.2 %* |
+
+![Level 1b](img/femncocr_gyroid_hcp_1b.png)
+
+What each change does, at 5 % strain with n = 1:
+
+| | nominal stress | HCP mean | HCP 95th percentile |
+|---|---:|---:|---:|
+| Level 1a, exponential | 61.5 MPa | 3.54 % | 11.6 % |
+| + measured flow curve | 72.3 MPa | 3.53 % | 10.9 % |
+| + kinetics through both points | 72.3 MPa | 5.43 % | 16.6 % |
+| + coupling to the stresses (Level 1b) | 71.9 MPa | 5.26 % | 16.0 % |
+| same, volume change −1.7 % | 71.8 MPa | 5.35 % | 16.4 % |
+
+**Reading the results.**
+* **§7.6 was too low by a factor of about 1.5.** At 5 % strain the lattice holds 3.7–5.3 % HCP
+  instead of 2.2–3.5 %, and the hinges 15–16 % instead of 8–12 %. The picture is the same: HCP
+  forms in the bending hinges.
+* **The coupling hardly matters here.** Stress-state dependence, volume change and extra hardening
+  together lower the HCP by 3–4 % (relative) and the nominal stress by 0.6 %. The one-way
+  calculation is good enough for such lattices, given the right kinetics.
+* **Why so little.** About three quarters of the yielded volume is in compression, but the driving
+  force there is only 11 % lower than in tension: part of the crystal effect is made up by the
+  contraction, which favours HCP under pressure. At 15 % HCP the contraction itself is only
+  0.04 % linear strain.
+* **The hinges are now better known than the average.** At 5 % strain the two shapes differ by
+  10 % in the hinges, where the plastic strain comes close to the measured range, but by a factor
+  of 1.4 on the lattice mean. A measured fraction at 2–5 % strain would settle the rest.
+* **Limits.**
+  * The two fractions come from single EBSD maps about 0.17 mm wide; their scatter is not reported.
+  * That the rate scales with the transformation work is an assumption. No HCP fractions measured
+    in compression were found for this alloy.
+  * The kinetics belong to the LPBF state. A cold-rolled and annealed Fe50Mn30Co10Cr10 behaves
+    differently: 18.4 % at 15 % strain but 60.4 % at 30 % (Sun et al., *Materials* 17 (2024) 5893).
+  * The hardening estimate assumes that the FCC phase hardens alike in both alloys.
+  * The lattice parameter a of the two phases was read from a search excerpt of *Low Temp. Phys.*
+    48 (2022) 845, not from the paper itself; the −1.7 % case shows it matters little.
+  * Stress-free start, small strains, no variant selection in single grains.
+* **Next.**
+  * The as-built residual stress as the starting point, as in §7.5.
+  * Level 2: crystal plasticity in one hinge, with HCP variants grain by grain.
+
+    python benchmarks/literature/femncocr_gyroid_hcp_1b.py run n1     # oneway, n1, n2, n1_dv1.7, n1_fine
+    python benchmarks/literature/femncocr_gyroid_hcp_1b.py figure

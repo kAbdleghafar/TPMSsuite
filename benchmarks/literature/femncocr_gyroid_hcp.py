@@ -1,6 +1,9 @@
 """Level 1a of the FCC -> HCP question: how much HCP forms in a compressed gyroid printed from a
 metastable FeMnCoCr high-entropy alloy (the equiatomic CoCrFeMnNi twins instead, Level 0).
 
+Superseded by femncocr_gyroid_hcp_1b.py (docs/process_models.md 7.8): the kinetics below miss a
+measured point and the hardening was taken from an engineering stress. Kept to reproduce 7.6.
+
 1. Lattice and loading. The graded gyroid column of cantor_gyroid_faults.py (4 x 4 x 8 mm, walls
    0.2 -> 0.6 mm, 0.1 mm voxels), compressed along the build direction between bonded platens to
    5 % nominal strain (small-strain J2; geometric nonlinearity not included).

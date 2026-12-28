@@ -136,6 +136,7 @@ class SolidModel:
             self.nrm = z(self.ne, self.nq, 6)
             self._theta_el = xp.ones((self.ne, self.nq), dtype=dtype)    # elastic predictor
             self._theta_bar_el = z(self.ne, self.nq)
+        self.yield_shift = None                                 # (ne, nq), see set_yield_shift
         self.active_host = np.ones(self.ne, bool)
         self.active = xp.ones(self.ne, dtype=dtype)
 
@@ -394,13 +395,17 @@ class SolidModel:
             lam = self.lam[sl][:, None]
             mu = self.mu[sl][:, None]
             if self.plastic:
+                shift = None if self.yield_shift is None else self.yield_shift[sl]
                 if self.tabular:
                     Eg, S, Ht = self._flow_curves(sl)
+                    if shift is not None:
+                        S = S + shift[..., None]
                     sig, ep, al, th, thb, nrm, _ = C.j2_return_table(
                         eps - self.eps_p[sl], lam, mu, Eg, S, Ht, self.alpha[sl], self.eps_p[sl])
                 else:
+                    sy0 = self.sy0[sl][:, None]
                     sig, ep, al, th, thb, nrm, _ = C.j2_return(
-                        eps - self.eps_p[sl], lam, mu, self.sy0[sl][:, None], self.H[sl][:, None],
+                        eps - self.eps_p[sl], lam, mu, sy0 if shift is None else sy0 + shift, self.H[sl][:, None],
                         self.alpha[sl], self.eps_p[sl])
                 self.eps_p_t[sl], self.alpha_t[sl] = ep, al
                 self.theta[sl], self.theta_bar[sl], self.nrm[sl] = th, thb, nrm
@@ -554,7 +559,7 @@ class SolidModel:
     _STATE = ("u", "sig", "eps_ref", "eig_dir", "eig_target", "eig_applied", "eig_cur", "active",
               "active_host", "fixed_host", "u_bc_target", "f_ext_target", "f_ext_applied", "f_int",
               "eps_p", "alpha", "eps_p_t", "alpha_t", "theta", "theta_bar", "nrm",
-              "lam", "mu", "T_applied", "T_target", "T_cur", "eth", "eth0")
+              "yield_shift", "lam", "mu", "T_applied", "T_target", "T_cur", "eth", "eth0")
 
     def save_state(self) -> dict:
         """Copy of the full mechanical state (displacements, stresses, plastic
@@ -590,6 +595,7 @@ class SolidModel:
         self.eig_applied = self.xp.zeros_like(self.eig_target)
         self.eig_cur = self.eig_applied
         self.eps_ref = None
+        self.yield_shift = None
         if self.plastic:
             for a in (self.eps_p, self.alpha, self.eps_p_t, self.alpha_t, self.theta_bar, self.nrm):
                 a[:] = 0.0
@@ -624,6 +630,14 @@ class SolidModel:
         for s in range(0, self.ne, self.chunk):
             self.eig_target[s:s + self.chunk] = th[cells[s:s + self.chunk]] @ Nq.T
         self._has_eig = True
+
+    def set_yield_shift(self, shift):
+        """Add ``shift`` [MPa], (ne, nq) or None, to the yield stress of every integration point:
+        hardening from a second state variable (e.g. a phase fraction, fem.transformation)."""
+        if not self.plastic:
+            raise ValueError("a yield shift needs a plastic material")
+        self.yield_shift = None if shift is None else self.xp.broadcast_to(
+            self.xp.asarray(shift, dtype=self.dtype), (self.ne, self.nq)).copy()
 
     def deactivate(self, cells):
         cells = np.atleast_1d(np.asarray(cells))

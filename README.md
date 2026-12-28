@@ -164,9 +164,9 @@ four independent groups and compares them:
   measured twinning stress (720 MPa). That is 6 % of the lattice at 1 % strain and 13 % at 3 %, in the bending
   hinges of the inclined walls; with a third lower fault energy (low-SFE variants, cryogenic loading) it is
   28 % and 52 %. Texture and wall thickness change little. Starting from the simulated as-built state, the residual
-  stresses bring the onset forward: 6.5 times the fault-prone volume at 0.4 % strain, 1.25 times at 3 %. How much HCP forms (§7.6, Level 1a): in a gyroid of the
-  metastable Fe50Mn30Co10Cr10, an Olson–Cohen law fitted to LPBF EBSD data gives 2–3.5 % HCP on average at 5 %
-  compression (0.94 % as built), but 8–12 % in the bending hinges.
+  stresses bring the onset forward: 6.5 times the fault-prone volume at 0.4 % strain, 1.25 times at 3 %. How much HCP forms (§7.8, Level 1b): in a gyroid of the
+  metastable Fe50Mn30Co10Cr10, an Olson–Cohen law fitted to LPBF EBSD data and coupled to the stresses gives 4–5 %
+  HCP on average at 5 % compression (0.94 % as built), but 15–16 % in the bending hinges.
 * **Gan et al. 2021** (Nat. Commun., keyhole scaling laws; operando X-ray data): from power, speed and spot
   alone, the keyhole depths of 71 Ti-6Al-4V tracks (15–445 µm) are predicted with RMSE 17 µm (R² 0.98).
   The law fitted to Al6061 and SS316 only predicts Ti-6Al-4V just as well. Applied to IN625, the Ke 16 pore

@@ -384,8 +384,10 @@ print("leading-partial Schmid factor, [001] compression / tension:",
 
 **How much HCP forms.** `tpmsfem.post.hcp_kinetics` turns the plastic strain into an HCP volume
 fraction with an Olson–Cohen-type law. It is fitted to measured fractions: the preset is LPBF
-Fe50Mn30Co10Cr10 (0.94 % as built, 28.1 % at 20 % strain).
-* **Coupling.** One-way: the measured flow curve already contains the TRIP hardening.
+Fe50Mn30Co10Cr10 (0.94 % as built, 20.6 % at 10 % and 28.1 % at 20 % strain).
+* **One-way.** Evaluate the law on the plastic strain of any J2 run, as below. The measured flow
+  curve already contains the hardening by HCP. For lattices this is within about 4 % of the
+  coupled result.
 * **Equiatomic CoCrFeMnNi** twins instead of transforming at room temperature, so its fraction
   stays at zero.
 
@@ -393,14 +395,19 @@ Fe50Mn30Co10Cr10 (0.94 % as built, 28.1 % at 20 % strain).
 from tpmsfem.post import hcp_kinetics as HK
 
 peeq = mc.plastic_strain()[1].mean(axis=1)                 # the compressed lattice above
-for shape in ("exponential", "sigmoidal"):                 # one data point: report the band
-    f = HK.femncocr_lpbf(shape).fraction(peeq)
-    print(f"{shape:11s}: HCP mean {100 * f.mean():.2f} %, max {100 * f.max():.2f} %")
+for n in (1, 2):                                           # shape below 10 % strain: report the band
+    f = HK.femncocr_lpbf_two_point(n).fraction(peeq)
+    print(f"n = {n}: HCP mean {100 * f.mean():.2f} %, max {100 * f.max():.2f} %")
 ```
 
-* **Your own data.** `StrainInducedHCP.fit(eps_p, f, f0, shape=...)` fits the law to a measured
-  point.
-* **Study.** The FeMnCoCr gyroid is in [process_models.md](process_models.md) §7.6.
+* **Coupled.** `tpmsfem.fem.transformation.TransformingSolid` feeds the transformation back into
+  the stresses: volume change (`HK.volume_change`), a rate that depends on the stress state
+  (`HK.StressStateFactor`: 11 % slower in compression) and hardening by the HCP. Example:
+  [Tutorial 7](tutorials/07_stacking_faults_hcp.md), step 5.
+* **Your own data.** `StrainInducedHCP.fit_points((e1, e2), (f1, f2), f0, n)` goes through two
+  measured points, `StrainInducedHCP.fit(eps_p, f, f0, shape=...)` through one.
+* **Study.** The FeMnCoCr gyroid is in [process_models.md](process_models.md) §7.8, which corrects
+  §7.6.
 
 **Results so far** (graded gyroid column of the CoCrFeMnNi study, 4 × 4 × 8 mm, walls
 0.2 → 0.6 mm, 0.1 mm voxels, grain-CA textures; compression along the build direction):
@@ -410,7 +417,7 @@ for shape in ("exponential", "sigmoidal"):                 # one data point: rep
 | Level 0: faults can extend, τ_c 360 MPa (stress-free start) | 6.2 % | 10.4 % | 13.1 % |
 | Level 0: τ_c 240 MPa (fault energy × 0.67) | 27.8 % | 43.6 % | 51.7 % |
 | Level 0 from the as-built residual stress, τ_c 360 MPa | 9.4 % | 13.6 % | 16.2 % |
-| Level 1a, FeMnCoCr gyroid: HCP lattice mean (exponential / sigmoidal) | 1.3 / 1.0 % | 1.8 / 1.2 % | 2.4 / 1.4 % |
+| Level 1b, FeMnCoCr gyroid: HCP lattice mean (n = 1 / n = 2) | 1.6 / 1.1 % | 2.6 / 1.6 % | 3.5 / 2.2 % |
 
 * **Faults extend as soon as the walls yield**, because the as-built yield (757 MPa) exceeds
   the measured twinning stress (720 MPa); they sit in the bending hinges of the inclined walls.
@@ -1278,7 +1285,7 @@ compare predicted grains with this map.
 | keyhole dynamics, Ti-6Al-4V X-ray cases (GPU) | `tools/lbm/keyhole_ti64.py`, `run_keyhole_gpu.sh` | keyhole.md |
 | closed keyholes: turn-off, ramps, turn points, slabs over powder (GPU) | `keyhole_ti64.py --scenario`, `keyhole_overhang.py`, `run_closed_keyhole_gpu.sh` | keyhole.md |
 | keyhole break-through map of the gyroid | `benchmarks/literature/keyhole_penetration.py` | keyhole.md |
-| stacking faults and HCP in compressed gyroids | `cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp.py` | process_models.md §7.5–§7.6 |
+| stacking faults and HCP in compressed gyroids | `cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp*.py` | process_models.md §7.5–§7.8 |
 | free-surface melt flow | `tools/lbm/*.py` | freesurface_lbm.md |
 
 Long studies store their results in `benchmarks/literature/results/` and can be resumed.
