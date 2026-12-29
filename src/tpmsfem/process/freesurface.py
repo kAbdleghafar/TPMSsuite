@@ -1095,6 +1095,7 @@ class FreeSurfaceMeltPool:
         # solidification G-R history recording: when True, run() tracks liquidus crossings and
         # populates res.solidification (compatible with tpmsfem.process.solidification)
         self.record_solidification = bool(record_solidification)
+        self.solidification_every = 1      # steps between liquidus-crossing checks (1: every step)
         self._delta_cache = None           # (lbm step, surface area per interface cell) outside the box
         # heat-capacity floor of nearly empty interface cells: low enough to hold their heat,
         # high enough for the explicit conduction step to stay stable (6 alpha dt / dx^2 / cap < 1)
@@ -1457,6 +1458,16 @@ class FreeSurfaceMeltPool:
             active = active | (xp.abs(q) > 1.0)
         if loss is not None:
             active = active | (xp.abs(loss) > 1.0)
+        if self.lbm.kernel == "cuda":
+            # In C-order (nx, ny, nz), slicing axis 0 alone is a zero-copy contiguous view on GPU
+            # and needs only a single reduction instead of 3 syncs + 7 sub-array copies.
+            idx = np.flatnonzero(asnumpy(active.any(axis=(1, 2))))
+            if idx.size == 0:
+                return None
+            i0, i1 = max(int(idx[0]) - 2, 0), min(int(idx[-1]) + 3, nx)
+            if (i1 - i0) / float(nx) >= self.heat_window_full:
+                return (slice(0, nx), slice(0, ny), slice(0, nz))
+            return (slice(i0, i1), slice(0, ny), slice(0, nz))
         sl = []
         for a, axes in enumerate(((1, 2), (0, 2), (0, 1))):
             idx = np.flatnonzero(asnumpy(active.any(axis=axes)))
@@ -1722,8 +1733,10 @@ class FreeSurfaceMeltPool:
             dm_raw = xp.where(flag == INTERFACE, mdot * delta * dt / (self.rho0 * dx), 0.0)
             dm_evap = xp.minimum(dm_raw, 0.5 * xp.maximum(self.lbm.mass, 0.0)).astype(self.dtype, copy=False)
             self.lbm.mass = self.lbm.mass - dm_evap
-            self.evap_mass_lost += float(xp.sum(dm_evap))
-            self.evap_energy_lost += float(xp.sum(dm_evap * (self.H - self.H_ref))) * dx ** 3
+            dm_pair = asnumpy(xp.stack([xp.sum(dm_evap, dtype=np.float64),
+                                        xp.sum(dm_evap * (self.H - self.H_ref), dtype=np.float64)]))
+            self.evap_mass_lost += float(dm_pair[0])
+            self.evap_energy_lost += float(dm_pair[1]) * dx ** 3
         # the lattice carries density jumps of a few percent; beyond that the step is too long
         cap = self.recoil_cap if self.recoil_cap else np.inf
         gp = None
@@ -1978,6 +1991,7 @@ class FreeSurfaceMeltPool:
         self._acc = dict(m0=m0, E0=E0, absorbed=absorbed, n=n)
         self._T_peak = T_peak
         rec_sol = bool(self.record_solidification)
+        sol_every = max(1, int(getattr(self, "solidification_every", 1)))
         if rec_sol:
             n_melt = xp.zeros(self.shape, dtype=np.int32)
             t_melt = xp.full(self.shape, np.nan, dtype=np.float64)
@@ -1985,14 +1999,14 @@ class FreeSurfaceMeltPool:
             cr = xp.full(self.shape, np.nan, dtype=np.float64)
             G_arr = xp.full(self.shape, np.nan, dtype=np.float64)
             gdir = xp.full(self.shape + (3,), np.nan, dtype=np.float64)
+            T_prev = self.T.copy()
+            m_prev = self.metal()
+            t_prev_sol = self.t
         t_start = time.perf_counter()
         n0 = n
         snaps = []
         q_rays, P_rays, iseg = None, None, 0
         while self.t < t_end - 1e-15:
-            if rec_sol:
-                T_prev = self.T.copy()
-                m_prev = self.metal()
             tm = self.t + 0.5 * dt
             q = None
             xl = yl = None
@@ -2050,27 +2064,31 @@ class FreeSurfaceMeltPool:
             absorbed += e_in
             self.lost += e_out
             m_now = self.metal()
-            if rec_sol:
+            T_peak = xp.maximum(T_peak, xp.where(m_now, self.T, -1e9))
+            self.t += dt
+            n += 1
+            if rec_sol and (n % sol_every == 0 or self.t >= t_end - 1e-15):
                 T_now = self.T
+                dt_sol = max(self.t - t_prev_sol, dt)
                 up = m_now & (T_now >= self.Tl) & (~m_prev | (T_prev < self.Tl))
                 if bool(up.any()):
                     frac = xp.where(m_prev[up],
                                     (self.Tl - T_prev[up]) / xp.maximum(T_now[up] - T_prev[up], 1e-12),
                                     0.5)
-                    t_melt[up] = self.t + frac * dt
+                    t_melt[up] = t_prev_sol + frac * dt_sol
                     n_melt[up] += 1
                 down = m_now & m_prev & (T_prev >= self.Tl) & (T_now < self.Tl)
                 if bool(down.any()):
                     frac = (T_prev[down] - self.Tl) / xp.maximum(T_prev[down] - T_now[down], 1e-12)
-                    t_sol[down] = self.t + frac * dt
-                    cr[down] = (T_prev[down] - T_now[down]) / dt
+                    t_sol[down] = t_prev_sol + frac * dt_sol
+                    cr[down] = (T_prev[down] - T_now[down]) / dt_sol
                     gv = self._metal_grad_T(T_now, m_now, down)
                     g_mag = xp.sqrt(gv[0] ** 2 + gv[1] ** 2 + gv[2] ** 2)
                     G_arr[down] = g_mag
                     gdir[down] = xp.stack(gv, axis=-1) / xp.maximum(g_mag, 1e-30)[:, None]
-            T_peak = xp.maximum(T_peak, xp.where(m_now, self.T, -1e9))
-            self.t += dt
-            n += 1
+                T_prev = T_now.copy()
+                m_prev = m_now
+                t_prev_sol = self.t
             self._acc["absorbed"], self._acc["n"], self._T_peak = absorbed, n, T_peak
             if callback is not None and callback_every and n % callback_every == 0:
                 callback(self, self.t, xl, yl)

@@ -243,6 +243,8 @@ def build(args):
     md.surface_T = args.surface_T
     md.sigma_T = args.sigma_T
     md.lbm.h_order = args.h_order
+    if getattr(args, "record_solidification", False):
+        md.solidification_every = 5
     powder_info = {}
     if bed is not None and args.powder_k > 0:    # point-like particle contacts (see FreeSurfaceMeltPool.set_powder)
         c, k, k1 = md.set_powder(bed_label, target=args.powder_k)
