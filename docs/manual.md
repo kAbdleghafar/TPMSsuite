@@ -435,8 +435,9 @@ for n in (1, 2):                                           # shape below 10 % st
   crystal orientation per grain: slip and HCP variants compete on the {111} planes. In one hinge it gives
   40–50 % less HCP than Level 1b, and 2–36 % HCP per grain, following the leading-partial Schmid factor. It needs
   a voxel mesh, the NumPy backend and numba. `HK.TabulatedStressState` hands a polycrystal's stress-state
-  factor to `TransformingSolid`. No HCP fractions in compression were found for this alloy; process_models.md §7.11
-  plans a bar test that can confirm or refute the difference.
+  factor to `TransformingSolid`. Published compression bars of a dual-phase version of the alloy
+  suggest that Level 2 overstates the asymmetry; process_models.md §7.11 has the comparison and a plan for a decisive bar test.
+  Above about 50 % HCP set `CrystalLaw(sat=6)`, which stops the transformation at 100 %.
 
 Tutorial: [07_stacking_faults_hcp.md](tutorials/07_stacking_faults_hcp.md).
 

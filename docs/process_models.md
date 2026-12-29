@@ -1627,9 +1627,9 @@ What each change does, at 5 % strain with n = 1:
   of 1.4 on the lattice mean. A measured fraction at 2–5 % strain would settle the rest.
 * **Limits.**
   * The two fractions come from single EBSD maps about 0.17 mm wide; their scatter is not reported.
-  * That the rate scales with the transformation work is an assumption. No HCP fractions measured
-    in compression were found for this alloy. The grain model of §7.10 expects about half the tensile rate in
-    compression and shear, which would lower the lattice values here by about a third.
+  * That the rate scales with the transformation work is an assumption. The grain model of §7.10 expects about half the tensile rate in
+    compression and shear, which would lower the lattice values here by about a third; published bars suggest
+    a smaller effect (§7.11).
   * The kinetics belong to the LPBF state. A cold-rolled and annealed Fe50Mn30Co10Cr10 behaves
     differently: 18.4 % at 15 % strain but 60.4 % at 30 % (Sun et al., *Materials* 17 (2024) 5893).
   * The hardening estimate assumes that the FCC phase hardens alike in both alloys.
@@ -1788,7 +1788,7 @@ Level 2 (`run n1_grains`, `run n2_grains`):
 
 At 5 % strain that is about a third less HCP with n = 1 and over 40 % less with n = 2. The picture stays the same: HCP
 sits in the hinges. The n = 2 value is a lower bound, because the grain model itself follows n = 1 in tension
-(4.4 and 7.3 % HCP at 1 and 2 % strain, against 4.2 and 7.0 %). Until HCP is measured in compression (§7.11), take
+(4.4 and 7.3 % HCP at 1 and 2 % strain, against 4.2 and 7.0 %). Until both senses are measured on one build (§7.11), take
 2.1–5.3 % as the range at 5 % strain.
 
 **Checks.**
@@ -1803,8 +1803,8 @@ sits in the hinges. The n = 2 value is a lower bound, because the grain model it
   0.01 or 0.05 instead of 0.02, compression still gives 54–61 % of the HCP in tension at 5 % strain.
 
 **Limits.**
-* **The asymmetry is a prediction for this alloy.** No HCP fractions in compression were found for it. Measurements on
-  related alloys support the mechanism, but not all of them agree (§7.11). **HCP measured at 5 and 10 % strain in a
+* **The asymmetry is probably overstated.** Published bars of a dual-phase version of the alloy fall between Level 2 and no
+  asymmetry, and measurements on related alloys disagree (§7.11). **HCP measured at 5 and 10 % strain in a
   compressed and a pulled bar would settle it.**
 * The grains are 5–10 times wider than reported. The model has no grain-size effect. The 7 %
   more HCP with 50 µm grains is probably numerical: they are only three elements wide, and coarser meshes
@@ -1839,8 +1839,30 @@ With random grains, Level 2 gives 8.4 and 14.1 % HCP in compression at 5 and 10 
 
 ![Bar test](img/femncocr_bar_test.png)
 
-**What has been measured already.** A literature search (December 2026) found no HCP fractions of Fe50Mn30Co10Cr10 in both
-senses. Related measurements:
+**First check against published bars** (`benchmarks/literature/femncocr_dual_phase_check.py`). No study was found that
+measures both senses on one material, but two EBSD studies of quenched, dual-phase Fe50Mn30Co10Cr10 can be combined:
+* tension: 28 / 48 / 73 % HCP at 0 / 10 / 30 % local strain (Li et al. 2016, maps reproduced in a review);
+* compression at 0.001 s⁻¹: 45 / 75 / about 80 % at 0 / 20 / 37 % strain (Jain et al. 2023).
+
+This material transforms faster than the LPBF alloy of §7.10. So `st0` and `h_trans` are refitted to the tension data
+alone, and compression is then predicted from its own starting HCP (two grain sets, two values of `s0`):
+
+| HCP from 45 % at the start | 20 % strain | 37 % strain |
+|---|---:|---:|
+| Level 2, compression | 67–68 % | 75–76 % |
+| **measured, compression** | **75 %** | **about 80 %** |
+| same model pulled instead (no asymmetry) | 83–84 % | 89–90 % |
+
+* The measured values lie between Level 2 and no asymmetry. **Level 2 has the right sign here but overstates the
+  effect**, by about a factor of two at 20 % strain.
+* Without any crystal model the two curves show no slowdown at all: continuing the tension curve from its 45 % point
+  gives 71 % after another 20 % strain. That assumes HCP from quenching and HCP from straining act alike.
+* This is not decisive. The bars come from different heats with different starting HCP; with errors of 4 points per map, the
+  model-free ratio of compression to tension is 1.14 (0.92–1.40, one standard deviation). Texture and grain counts are
+  not given for the compression bars, and "local strain" is taken as plastic strain.
+* The strains are far above those of the lattice. Nothing was found below 10 %.
+
+**Other alloys.** Related measurements:
 
 | study | material | result | fits Level 2? |
 |---|---|---|---|
@@ -1852,6 +1874,7 @@ senses. Related measurements:
 
 So the direction of the effect in single grains is confirmed: [001] grains transform in compression and not in tension.
 The average over a polycrystal, which is what the gyroid needs, is supported by one steel and contradicted by one alloy.
+Together with the check above, the truth for the gyroid probably lies between Levels 1b and 2: keep both as the range.
 
 **Strength of a printed gyroid.** Cheng et al. 2025 compressed LPBF gyroids of the same alloy (8 mm cubes, 2 mm cells). They yield at
 66, 33 and 17 MPa at 60, 70 and 80 % porosity, or 0.22, 0.11 and 0.06 of the bulk yield (302 MPa). The gyroid of §7.8
@@ -1884,7 +1907,8 @@ The flow curves alone will not decide: Level 2 puts the stress in compression on
   correction.
 * Everything else as in §7.10.
 
-**Sources.** Hou et al., *J. Mater. Sci. Technol.* (2026), doi:10.1016/j.jmst.2025.11.061 (arXiv:2612.10666). Saleh et al., *Appl. Phys.
+**Sources.** Li et al., *Nature* 534 (2016) 227, from Figs. 2.12 and 3.15 of the review by W. Li et al.,
+par.nsf.gov/servlets/purl/10265822. Jain et al., *Int. J. Plast.* 166 (2023) 103633. Hou et al., *J. Mater. Sci. Technol.* (2026), doi:10.1016/j.jmst.2025.11.061 (arXiv:2612.10666). Saleh et al., *Appl. Phys.
 Lett.* 106 (2015) 171911, doi:10.1063/1.4919455. Bönisch et al., *Int. J. Plast.* (2023), accepted manuscript at
 elib.dlr.de/198539. An et al., *Sci. China Mater.* 63 (2020) 1797, doi:10.1007/s40843-020-1319-3. Weiss et al., *Mater. Sci. Eng. A* (2023),
 doi:10.1016/j.msea.2023.145754. Cheng et al., *Materials* 18 (2025) 185, doi:10.3390/ma18010185.

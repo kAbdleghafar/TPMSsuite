@@ -170,6 +170,7 @@ four independent groups and compares them:
   Starting from the simulated residual stress more than doubles the new HCP at 0.4 % strain but adds 1 % (relative) at 5 % (§7.9).
   Crystal plasticity in one hinge (§7.10, Level 2) gives 14–15 % HCP there instead of 25 %, because HCP forms about half as fast in
   compression and shear as in tension; a grain's orientation decides how much it gets (2–36 %). On the whole lattice that means 3.4 % HCP at 5 %.
+  Published compression bars of a dual-phase version of the alloy fall between the two (§7.11).
 * **Gan et al. 2021** (Nat. Commun., keyhole scaling laws; operando X-ray data): from power, speed and spot
   alone, the keyhole depths of 71 Ti-6Al-4V tracks (15–445 µm) are predicted with RMSE 17 µm (R² 0.98).
   The law fitted to Al6061 and SS316 only predicts Ti-6Al-4V just as well. Applied to IN625, the Ke 16 pore

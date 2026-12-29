@@ -72,6 +72,15 @@ def test_transformation_asymmetry_and_strain():
     assert np.allclose(p, p[0], rtol=1e-6)
 
 
+def test_transformation_stops_at_full_hcp():
+    # soft transformation in [001] compression: without ``sat`` the fraction runs past 1
+    soft = LAW.with_(s0=400.0, h_trans=50.0, h_slip=300.0, f0=0.5)
+    free, capped = (bar(I3, -0.6, soft.with_(sat=k), n=150).hcp_fraction().max() for k in (0.0, 6.0))
+    assert free > 1.02 and 0.8 < capped < 1.0
+    a, b = (bar(I3, -0.03, LAW.with_(sat=k), n=20).hcp_fraction().mean() for k in (0.0, 6.0))
+    assert b == pytest.approx(a, rel=1e-3)                    # no effect at small fractions
+
+
 def test_leading_systems_match_the_fault_criterion():
     rot = FF.random_rotations(50, seed=3)
     law = LAW.with_(e_n=0.0, e_t=0.0)

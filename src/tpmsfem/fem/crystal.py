@@ -26,6 +26,7 @@ HCP plates block glide that crosses them, which is what makes the alloy harden. 
 is harder to form, on its own plane too: without that, single grains transform completely and the
 fraction accelerates with strain, while the measured one levels off. This is the usual
 pseudo-slip description of twinning (Kalidindi, J. Mech. Phys. Solids 46 (1998) 267) applied to HCP.
+The factor 1 - f barely limits f, because the rate sensitivity is low: use ``sat`` above about 50 % HCP.
 The transformed volume keeps deforming with the FCC systems, the lattice does not rotate.
 
 Integration. Backward Euler in the stress at fixed resistances: the minimum of a convex potential,
@@ -71,6 +72,7 @@ class CrystalLaw:
     e_t: float = 0.0
     m: float = 0.05
     f0: float = 0.0                     # HCP present at the start, spread evenly over the four planes
+    sat: float = 0.0                    # > 0: h_trans f becomes h_trans f / (1 - f^sat), which stops at f = 1
 
     def with_(self, **kw) -> "CrystalLaw":
         return replace(self, **kw)
@@ -381,7 +383,10 @@ class CrystalSolid(SolidModel):
         other = tot[..., None] - fp
         res = np.empty(G.shape + (24,))
         res[..., :12] = np.repeat(l.s0 + S[..., None] + l.h_slip * other, 3, axis=-1)
-        res[..., 12:] = (l.st0 + S + l.h_trans * tot)[..., None]
+        block = l.h_trans * tot
+        if l.sat:
+            block = block / np.maximum(1.0 - np.clip(tot, 0.0, 1.0) ** l.sat, 0.01)
+        res[..., 12:] = (l.st0 + S + block)[..., None]
         return res, np.clip(1.0 - tot, 1e-3, 1.0)
 
     # ---------------------------------------------------------------- SolidModel hooks
