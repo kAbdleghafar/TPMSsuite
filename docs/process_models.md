@@ -1803,12 +1803,9 @@ sits in the hinges. The n = 2 value is a lower bound, because the grain model it
   0.01 or 0.05 instead of 0.02, compression still gives 54–61 % of the HCP in tension at 5 % strain.
 
 **Limits.**
-* **The asymmetry is a prediction.** No HCP fractions in compression were found for this alloy. In a 17Mn
-  TRIP/TWIP steel, neutron diffraction found martensite forming faster in tension than in compression
-  (Brown et al., *Appl. Phys. Lett.* 106 (2015), doi:10.1063/1.4919455; abstract only, and it
-  does not separate ε from α′). A search excerpt on another high-entropy alloy (Fe40Co20Cr20Mn10Ni10) says
-  the opposite; the paper could not be opened. **HCP measured at 5 and 10 % strain
-  in a compressed and a pulled bar would settle it** (§7.11).
+* **The asymmetry is a prediction for this alloy.** No HCP fractions in compression were found for it. Measurements on
+  related alloys support the mechanism, but not all of them agree (§7.11). **HCP measured at 5 and 10 % strain in a
+  compressed and a pulled bar would settle it.**
 * The grains are 5–10 times wider than reported. The model has no grain-size effect. The 7 %
   more HCP with 50 µm grains is probably numerical: they are only three elements wide, and coarser meshes
   give more HCP in the other checks too.
@@ -1842,6 +1839,26 @@ With random grains, Level 2 gives 8.4 and 14.1 % HCP in compression at 5 and 10 
 
 ![Bar test](img/femncocr_bar_test.png)
 
+**What has been measured already.** A literature search (December 2026) found no HCP fractions of Fe50Mn30Co10Cr10 in both
+senses. Related measurements:
+
+| study | material | result | fits Level 2? |
+|---|---|---|---|
+| Hou et al. 2026 | Co34Cr23Fe25Ni18, single crystal along [001], EBSD | 298 K, 30 % strain: no HCP in tension, 40–50 % in compression (text and table differ). 77 K, 10 / 30 % strain: 5 / 17 % in tension, 11 / 90 % in compression | yes: Schmid factors 0.24 and 0.47, the same as the model's |
+| Saleh et al. 2015 | 17Mn-3Al-2Si-1Ni-0.06C steel, polycrystal, neutrons, ±3 % cycles | martensite (HCP and α′ together) forms more slowly when compression is included; mean Schmid factor 0.42 in tension, 0.36 in compression | yes: the model has 0.42 and 0.38 |
+| Bönisch et al. 2023 | metastable austenitic stainless steel, polycrystal, X-rays, 24 °C | about 5 % HCP in tension, slightly less in compression; HCP turns into α′, which this alloy does not form | weakly |
+| An et al. 2020 (abstract, in search results only) | Fe40Co20Cr20Mn10Ni10, polycrystal | much more HCP in compression than in tension, at higher stresses | **no** |
+| Weiss et al. 2023 | Fe38.5Mn20Co20Cr15Si5Cu1.5, compression only, EBSD | 30–63 % HCP at 10 % strain; grain sizes of 8–90 µm transform at similar rates | not a test of the asymmetry; supports leaving out a grain-size effect |
+
+So the direction of the effect in single grains is confirmed: [001] grains transform in compression and not in tension.
+The average over a polycrystal, which is what the gyroid needs, is supported by one steel and contradicted by one alloy.
+
+**Strength of a printed gyroid.** Cheng et al. 2025 compressed LPBF gyroids of the same alloy (8 mm cubes, 2 mm cells). They yield at
+66, 33 and 17 MPa at 60, 70 and 80 % porosity, or 0.22, 0.11 and 0.06 of the bulk yield (302 MPa). The gyroid of §7.8
+has 71 % porosity and yields at 50 MPa (0.2 % offset), 0.10 of its bulk yield (488 MPa, tension). The ratios
+agree; the absolute stresses do not, because their bulk metal is weaker. They do not define yield, say whether the
+gyroid is a sheet or a network, or report HCP fractions.
+
 **Test plan.**
 1. **Same build, both senses.** Tensile and compression bars from one LPBF build, loaded in the same direction
    relative to it.
@@ -1866,6 +1883,11 @@ The flow curves alone will not decide: Level 2 puts the stress in compression on
   step of an EBSD map are missed; X-ray or neutron diffraction averages over more grains but needs a texture
   correction.
 * Everything else as in §7.10.
+
+**Sources.** Hou et al., *J. Mater. Sci. Technol.* (2026), doi:10.1016/j.jmst.2025.11.061 (arXiv:2612.10666). Saleh et al., *Appl. Phys.
+Lett.* 106 (2015) 171911, doi:10.1063/1.4919455. Bönisch et al., *Int. J. Plast.* (2023), accepted manuscript at
+elib.dlr.de/198539. An et al., *Sci. China Mater.* 63 (2020) 1797, doi:10.1007/s40843-020-1319-3. Weiss et al., *Mater. Sci. Eng. A* (2023),
+doi:10.1016/j.msea.2023.145754. Cheng et al., *Materials* 18 (2025) 185, doi:10.3390/ma18010185.
 
     python benchmarks/literature/femncocr_bar_test.py run        # ~5 min on 3 cores
     python benchmarks/literature/femncocr_bar_test.py figure
