@@ -207,17 +207,32 @@ def build(args):
         metal = np.maximum(metal, bed_fill)
     d = TM.property_set(args.props)
     dt = args.dt or dx / 250.0
+    ev = TM.evaporation(d, args.vapour, args.gamma_al)
+    from tpmsfem.process.freesurface import ArrheniusViscosity
+    visc_model = ArrheniusViscosity() if getattr(args, "mu_T", False) else None
     md = FreeSurfaceMeltPool(TM.material(d), dx, metal, dt=dt, viscosity=d["viscosity_Pa_s"], sigma=d["sigma_N_m"],
-                             mushy_C=1e9, T0=25.0, T_max=9000.0, dsigma_dT=d["dsigma_dT"], evaporation=TM.evaporation(d, args.vapour, args.gamma_al),
+                             mushy_C=1e9, T0=25.0, T_max=9000.0, dsigma_dT=d["dsigma_dT"], evaporation=ev,
                              recoil_factor=0.54, emissivity=d["emissivity"], energy_transport="lbm",
-                             dtype=np.dtype(args.dtype).type)
-    md.rays = RayTracer(A0=args.A0 or d["eta_min"], k_over_n=args.k_over_n)
+                             dtype=np.dtype(args.dtype).type,
+                             thermal_expansion=getattr(args, "buoyancy", 0.0),
+                             viscosity_model=visc_model,
+                             evap_mass_loss=getattr(args, "evap_mass_loss", False))
+    tilt_rad = tuple(np.deg2rad(float(v)) for v in getattr(args, "beam_tilt", "0,0").split(","))
+    md.rays = RayTracer(A0=args.A0 or d["eta_min"], k_over_n=args.k_over_n,
+                        profile=getattr(args, "beam_profile", "gaussian"),
+                        ring_fraction=getattr(args, "ring_fraction", 0.0),
+                        defocus=getattr(args, "defocus", 0.0),
+                        rayleigh=getattr(args, "rayleigh", 0.0),
+                        tilt=tilt_rad,
+                        plume_k=getattr(args, "plume_k", 0.0))
     md.ray_every = args.ray_every
     if args.jets > 0.0:                          # the vapour of one wall pushing the walls it reaches
         md.jets = VapourJets(factor=args.jets)
         md.jet_every = args.jet_every
     if not args.no_bubbles:
-        md.bubbles = BubbleModel(gamma=1.0, open_sides=bed is not None)   # powder: its gas is open at the sides
+        inert = getattr(args, "bubble_inert", 1.0)
+        md.bubbles = BubbleModel(gamma=1.0, open_sides=bed is not None,
+                                 evaporation=ev if inert < 1.0 else None, inert_fraction=inert)
         md.bubble_every = args.bubble_every
     if args.recoil_cap is not None:
         md.recoil_cap = args.recoil_cap
@@ -267,6 +282,7 @@ def build(args):
     else:
         raise ValueError(scen)
     z_surf = (npl + 1) * dx
+    md.z_surface = z_surf
     info = dict(case=args.case, scenario=scen, P=P, v=v, r0=r0, dx=dx, dt=dt, shape=list(n), plate=plate,
                 z_surface=z_surf, y=y, measured_depth=meas["e_m"] if meas else None,
                 measured_eta=meas["eta"] if meas else None, Ke=ke_steady(P, v, r0)[0] if v > 0 else None,
@@ -348,6 +364,26 @@ def main():
                          "by Raoult's law; ~3x the recoil at 3500 K; benchmarks/literature/ti64/)")
     ap.add_argument("--gamma-al", type=float, default=1.0, metavar="G",
                     help="Al activity coefficient in the melt with --vapour alloy (1: ideal)")
+    ap.add_argument("--beam-profile", default="gaussian", choices=["gaussian", "tophat", "ring"],
+                    help="laser beam profile for the ray tracer (default: gaussian)")
+    ap.add_argument("--ring-fraction", type=float, default=0.0, metavar="F",
+                    help="ring power fraction (0..1) for hybrid core+ring Gaussian beam")
+    ap.add_argument("--defocus", type=float, default=0.0, metavar="M",
+                    help="focal-plane offset above the plate surface [m] (requires --rayleigh > 0)")
+    ap.add_argument("--rayleigh", type=float, default=0.0, metavar="M",
+                    help="laser Rayleigh length z_R [m] for beam divergence/defocus (0: collimated)")
+    ap.add_argument("--beam-tilt", default="0,0", metavar="DX,DY",
+                    help="galvo incidence tilt angles (deg_x,deg_y) from vertical -z")
+    ap.add_argument("--plume-k", type=float, default=0.0, metavar="INV_M",
+                    help="Beer-Lambert vapour-plume attenuation coefficient [1/m] below plate surface (0: off)")
+    ap.add_argument("--evap-mass-loss", action="store_true",
+                    help="remove Hertz-Knudsen-Langmuir evaporated mass from interface cells")
+    ap.add_argument("--bubble-inert", type=float, default=1.0, metavar="FRAC",
+                    help="non-condensable shielding-gas fraction in pinched-off hot bubbles (<1 enables vapour condensation)")
+    ap.add_argument("--buoyancy", type=float, default=0.0, metavar="BETA",
+                    help="Boussinesq thermal expansion coefficient [1/K] for liquid buoyancy (e.g. 1.1e-4; 0: off)")
+    ap.add_argument("--mu-T", action="store_true",
+                    help="temperature-dependent Arrhenius liquid viscosity mu(T)")
     ap.add_argument("--jet-every", type=int, default=10, help="steps between vapour-jet updates")
     ap.add_argument("--checkpoint", type=float, default=20.0, help="minutes between checkpoints")
     ap.add_argument("--redo", action="store_true", help="rerun a case that has already finished")
@@ -396,6 +432,30 @@ def main():
     if args.k_over_n != 1.0:
         tag += f"_kn{args.k_over_n:g}"
         info["k_over_n"] = args.k_over_n
+    if args.beam_profile != "gaussian" or args.ring_fraction > 0.0:
+        tag += f"_{args.beam_profile}" + (f"R{args.ring_fraction:g}" if args.ring_fraction > 0.0 else "")
+        info.update(beam_profile=args.beam_profile, ring_fraction=args.ring_fraction)
+    if args.rayleigh > 0.0:
+        tag += f"_df{args.defocus * 1e6:g}um"
+        info.update(defocus=args.defocus, rayleigh=args.rayleigh)
+    if args.beam_tilt != "0,0":
+        tag += f"_tilt{args.beam_tilt.replace(',', '_')}"
+        info["beam_tilt_deg"] = args.beam_tilt
+    if args.plume_k > 0.0:
+        tag += f"_plume{args.plume_k:g}"
+        info["plume_k"] = args.plume_k
+    if args.evap_mass_loss:
+        tag += "_evapM"
+        info["evap_mass_loss"] = True
+    if args.bubble_inert < 1.0:
+        tag += f"_bInert{args.bubble_inert:g}"
+        info["bubble_inert"] = args.bubble_inert
+    if args.buoyancy != 0.0:
+        tag += "_buoy"
+        info["buoyancy"] = args.buoyancy
+    if args.mu_T:
+        tag += "_muT"
+        info["mu_T"] = True
     if args.label:
         tag += f"_{args.label}"
     if args.perturb:

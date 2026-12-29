@@ -47,7 +47,7 @@ if HAVE_NUMBA:
     @nb.njit(parallel=True, cache=True, fastmath=False)
     def stream_collide(f, flag, mass, eps, rho_g, u_prev, h, solid, Fext, K, g, wp, wm, u_limit, carry,
                        C, W, OPP, f_out, rho_out, u_out, mass_out, E_in, M_in, M_out, itype, tau0, magic, cs,
-                       order, E_out, H_lo, H_hi):
+                       order, E_out, H_lo, H_hi, tau_arr, has_tau):
         nx, ny, nz = flag.shape
         Q = C.shape[0]
         limited = 0
@@ -195,6 +195,7 @@ if HAVE_NUMBA:
                         cu = C[q, 0] * ux + C[q, 1] * uy + C[q, 2] * uz
                         feq[q] = W[q] * rho * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * usq)
                     wpc, wmc = wp, wm
+                    tloc = tau_arr[i, j, k] if has_tau else tau0
                     if cs > 0.0:
                         # Smagorinsky: relaxation time from the non-equilibrium momentum flux
                         pxx = 0.0
@@ -212,9 +213,12 @@ if HAVE_NUMBA:
                             pxz += C[q, 0] * C[q, 2] * nq
                             pyz += C[q, 1] * C[q, 2] * nq
                         pn = np.sqrt(pxx * pxx + pyy * pyy + pzz * pzz + 2.0 * (pxy * pxy + pxz * pxz + pyz * pyz))
-                        te = 0.5 * (tau0 + np.sqrt(tau0 * tau0 + 18.0 * np.sqrt(2.0) * cs * cs * pn / rho))
+                        te = 0.5 * (tloc + np.sqrt(tloc * tloc + 18.0 * np.sqrt(2.0) * cs * cs * pn / rho))
                         wpc = 1.0 / te
                         wmc = 1.0 / (magic / (te - 0.5) + 0.5)
+                    elif has_tau:
+                        wpc = 1.0 / tloc
+                        wmc = 1.0 / (magic / (tloc - 0.5) + 0.5)
                     for q in range(Q):
                         o = OPP[q]
                         fp = 0.5 * (fs[q] + fs[o])

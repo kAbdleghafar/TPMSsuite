@@ -50,7 +50,8 @@ __global__ void fs_stream_collide(
     REAL* __restrict__ f_out, REAL* __restrict__ rho_out, REAL* __restrict__ u_out,
     REAL* __restrict__ mass_out, REAL* __restrict__ E_in, REAL* __restrict__ M_in, REAL* __restrict__ M_out,
     unsigned long long* limited, const int nx, const int ny, const int nz,
-    const int order, REAL* __restrict__ E_out, REAL* __restrict__ H_lo, REAL* __restrict__ H_hi)
+    const int order, REAL* __restrict__ E_out, REAL* __restrict__ H_lo, REAL* __restrict__ H_hi,
+    const REAL* __restrict__ tau_arr, const int has_tau)
 {
     const long long N = (long long)nx * ny * nz;
     const long long c = (long long)blockDim.x * blockIdx.x + threadIdx.x;
@@ -184,6 +185,7 @@ __global__ void fs_stream_collide(
             feq[q] = (REAL)WD[q] * rho * ((REAL)1.0 + (REAL)3.0 * cu + (REAL)4.5 * cu * cu - (REAL)1.5 * usq);
     }
     REAL wpc = wp, wmc = wm;
+    const REAL tloc = has_tau ? tau_arr[c] : tau0;
     if (cs > (REAL)0.0) {
         REAL pxx = 0.0, pyy = 0.0, pzz = 0.0, pxy = 0.0, pxz = 0.0, pyz = 0.0;
         for (int q = 0; q < 19; ++q) {
@@ -196,9 +198,12 @@ __global__ void fs_stream_collide(
             pyz += CY[q] * CZ[q] * nq;
         }
         const REAL pn = sqrt(pxx * pxx + pyy * pyy + pzz * pzz + (REAL)2.0 * (pxy * pxy + pxz * pxz + pyz * pyz));
-        const REAL te = (REAL)0.5 * (tau0 + sqrt(tau0 * tau0 + (REAL)(18.0 * 1.4142135623730951) * cs * cs * pn / rho));
+        const REAL te = (REAL)0.5 * (tloc + sqrt(tloc * tloc + (REAL)(18.0 * 1.4142135623730951) * cs * cs * pn / rho));
         wpc = (REAL)1.0 / te;
         wmc = (REAL)1.0 / (magic / (te - (REAL)0.5) + (REAL)0.5);
+    } else if (has_tau) {
+        wpc = (REAL)1.0 / tloc;
+        wmc = (REAL)1.0 / (magic / (tloc - (REAL)0.5) + (REAL)0.5);
     }
     for (int q = 0; q < 19; ++q) {
         const int o = OPP[q];
@@ -419,6 +424,180 @@ extern "C" __global__ void fs_nb_any(const unsigned char* __restrict__ m, unsign
     }
     out[c] = r;
 }
+
+// ====================================================================== GPU ray tracer
+template<typename REAL>
+__device__ __forceinline__ double ray_sample(const REAL* __restrict__ f, double x, double y, double z,
+                                             int nx, int ny, int nz)
+{
+    const double qx = x - 0.5, qy = y - 0.5, qz = z - 0.5;
+    int i = (int)floor(qx); if (i < 0) i = 0; if (i > nx - 2) i = nx - 2;
+    int j = (int)floor(qy); if (j < 0) j = 0; if (j > ny - 2) j = ny - 2;
+    int k = (int)floor(qz); if (k < 0) k = 0; if (k > nz - 2) k = nz - 2;
+    double tx = qx - i; if (tx < 0.0) tx = 0.0; if (tx > 1.0) tx = 1.0;
+    double ty = qy - j; if (ty < 0.0) ty = 0.0; if (ty > 1.0) ty = 1.0;
+    double tz = qz - k; if (tz < 0.0) tz = 0.0; if (tz > 1.0) tz = 1.0;
+    const long long nyz = (long long)ny * nz;
+    const long long b00 = (long long)i * nyz + (long long)j * nz + k;
+    const long long b10 = b00 + nyz;
+    const long long b01 = b00 + nz;
+    const long long b11 = b10 + nz;
+    const double c00 = (double)f[b00] * (1.0 - tx) + (double)f[b10] * tx;
+    const double c10 = (double)f[b01] * (1.0 - tx) + (double)f[b11] * tx;
+    const double c01 = (double)f[b00 + 1] * (1.0 - tx) + (double)f[b10 + 1] * tx;
+    const double c11 = (double)f[b01 + 1] * (1.0 - tx) + (double)f[b11 + 1] * tx;
+    const double c0 = c00 * (1.0 - ty) + c10 * ty;
+    const double c1 = c01 * (1.0 - ty) + c11 * ty;
+    return c0 * (1.0 - tz) + c1 * tz;
+}
+
+template<typename REAL>
+__device__ __forceinline__ long long ray_deposit_cell(const REAL* __restrict__ f, const unsigned char* __restrict__ metal,
+                                                      double x, double y, double z, double nix, double niy, double niz,
+                                                      int nx, int ny, int nz)
+{
+    const double ss[2] = {0.5, 0.0};
+    for (int t = 0; t < 2; ++t) {
+        const int i = (int)floor(x + ss[t] * nix);
+        const int j = (int)floor(y + ss[t] * niy);
+        const int k = (int)floor(z + ss[t] * niz);
+        if (i >= 0 && i < nx && j >= 0 && j < ny && k >= 0 && k < nz) {
+            const long long idx = ((long long)i * ny + j) * nz + k;
+            if (metal[idx]) return idx;
+        }
+    }
+    const int i0 = (int)floor(x), j0 = (int)floor(y), k0 = (int)floor(z);
+    double best = -1.0;
+    long long bi = -1;
+    for (int di = -1; di <= 1; ++di) {
+        for (int dj = -1; dj <= 1; ++dj) {
+            for (int dk = -1; dk <= 1; ++dk) {
+                const int i = i0 + di, j = j0 + dj, k = k0 + dk;
+                if (i >= 0 && i < nx && j >= 0 && j < ny && k >= 0 && k < nz) {
+                    const long long idx = ((long long)i * ny + j) * nz + k;
+                    if (metal[idx] && (double)f[idx] > best) {
+                        best = (double)f[idx];
+                        bi = idx;
+                    }
+                }
+            }
+        }
+    }
+    return bi;
+}
+
+template<typename REAL>
+__global__ void fs_ray_trace(
+    const REAL* __restrict__ f, const unsigned char* __restrict__ metal,
+    const double* __restrict__ xs, const double* __restrict__ ys,
+    const double* __restrict__ ux, const double* __restrict__ uy, const double* __restrict__ uz,
+    const double* __restrict__ ps, const int nr, const double z0,
+    const double n_re, const double n_im, const double step, const int max_b, const double min_frac,
+    const double plume_k, const double z_plume,
+    const int nx, const int ny, const int nz,
+    long long* __restrict__ hit_cell, double* __restrict__ hit_e, double* __restrict__ hit_cos,
+    long long* __restrict__ fate, double* __restrict__ left, double* __restrict__ plume_lost)
+{
+    const int r = (int)(blockDim.x * blockIdx.x + threadIdx.x);
+    if (r >= nr) return;
+    const double N2r = n_re * n_re - n_im * n_im;
+    const double N2i = 2.0 * n_re * n_im;
+    const int max_steps = (int)(4.0 * (nx + ny + nz) / step) + 10;
+    const double att = plume_k > 0.0 ? exp(-plume_k * step) : 1.0;
+
+    double x = xs[r], y = ys[r], z = z0;
+    double dx = ux[r], dy = uy[r], dz = uz[r];
+    double P = ps[r];
+    const double P0 = P;
+    int nb_ = 0;
+    double ploss = 0.0;
+    fate[r] = 2;
+    const long long base = (long long)r * max_b;
+
+    while (true) {
+        bool hit = false;
+        double px = x, py = y, pz = z;
+        int out = -1;
+        for (int st = 0; st < max_steps; ++st) {
+            x += dx * step;
+            y += dy * step;
+            z += dz * step;
+            if (z > z0) { out = 0; break; }
+            if (x < 1.0 || x >= nx - 1.0 || y < 1.0 || y >= ny - 1.0) { out = 1; break; }
+            if (z < 1.0) { out = 3; break; }
+            if (plume_k > 0.0 && z < z_plume) {
+                const double Pn = P * att;
+                ploss += P - Pn;
+                P = Pn;
+            }
+            if (ray_sample(f, x, y, z, nx, ny, nz) >= 0.5) { hit = true; break; }
+            px = x; py = y; pz = z;
+        }
+        if (!hit) {
+            fate[r] = out >= 0 ? out : 1;
+            left[r] = P;
+            plume_lost[r] = ploss;
+            break;
+        }
+        double ax = px, ay = py, az = pz;
+        double bx = x, by = y, bz = z;
+        for (int it = 0; it < 8; ++it) {
+            const double mx = 0.5 * (ax + bx), my = 0.5 * (ay + by), mz = 0.5 * (az + bz);
+            if (ray_sample(f, mx, my, mz, nx, ny, nz) >= 0.5) {
+                bx = mx; by = my; bz = mz;
+            } else {
+                ax = mx; ay = my; az = mz;
+            }
+        }
+        const double hx = 0.5 * (ax + bx), hy = 0.5 * (ay + by), hz = 0.5 * (az + bz);
+        const double h = 0.5;
+        double gx = ray_sample(f, hx + h, hy, hz, nx, ny, nz) - ray_sample(f, hx - h, hy, hz, nx, ny, nz);
+        double gy = ray_sample(f, hx, hy + h, hz, nx, ny, nz) - ray_sample(f, hx, hy - h, hz, nx, ny, nz);
+        double gz = ray_sample(f, hx, hy, hz + h, nx, ny, nz) - ray_sample(f, hx, hy, hz - h, nx, ny, nz);
+        double gn = sqrt(gx * gx + gy * gy + gz * gz);
+        if (gn < 1e-12) { gx = dx; gy = dy; gz = dz; gn = 1.0; }
+        const double nix = gx / gn, niy = gy / gn, niz = gz / gn;
+        double c = dx * nix + dy * niy + dz * niz;
+        if (c < 1e-3) c = 1e-3;
+        if (c > 1.0) c = 1.0;
+        // w = sqrt(N2 - (1 - c^2))
+        const double ar = N2r - (1.0 - c * c);
+        const double ai = N2i;
+        const double rad = hypot(ar, ai);
+        const double wr = sqrt(fmax(0.5 * (rad + ar), 0.0));
+        double wi = sqrt(fmax(0.5 * (rad - ar), 0.0));
+        if (ai < 0.0) wi = -wi;
+        // rs = (c - w) / (c + w)
+        const double rs_nr = c - wr, rs_ni = -wi;
+        const double rs_dr = c + wr, rs_di = wi;
+        const double Rs = (rs_nr * rs_nr + rs_ni * rs_ni) / (rs_dr * rs_dr + rs_di * rs_di);
+        // rp = (N2*c - w) / (N2*c + w)
+        const double nc_r = N2r * c, nc_i = N2i * c;
+        const double rp_nr = nc_r - wr, rp_ni = nc_i - wi;
+        const double rp_dr = nc_r + wr, rp_di = nc_i + wi;
+        const double Rp = (rp_nr * rp_nr + rp_ni * rp_ni) / (rp_dr * rp_dr + rp_di * rp_di);
+        const double A = 1.0 - 0.5 * (Rs + Rp);
+        const double E = P * A;
+        hit_cell[base + nb_] = ray_deposit_cell(f, metal, hx, hy, hz, nix, niy, niz, nx, ny, nz);
+        hit_e[base + nb_] = E;
+        hit_cos[base + nb_] = c;
+        P -= E;
+        nb_ += 1;
+        if (P < min_frac * P0 || nb_ >= max_b) {
+            left[r] = P;
+            plume_lost[r] = ploss;
+            fate[r] = 2;
+            break;
+        }
+        const double dn = dx * nix + dy * niy + dz * niz;
+        dx = dx - 2.0 * dn * nix;
+        dy = dy - 2.0 * dn * niy;
+        dz = dz - 2.0 * dn * niz;
+        const double dl = sqrt(dx * dx + dy * dy + dz * dz);
+        dx /= dl; dy /= dl; dz /= dl;
+        x = ax - 0.05 * nix; y = ay - 0.05 * niy; z = az - 0.05 * niz;
+    }
+}
 """
 
 _MODULES = {}
@@ -433,7 +612,7 @@ def _module(dtype):
     if dtype not in _MODULES:
         T = "double" if dtype == np.float64 else "float"
         names = tuple(f"{b}<{T}>" for b in ("fs_stream_collide", "fs_nb_sum", "fs_smooth_axis", "fs_normal",
-                                             "fs_curvature", "fs_conductivity", "fs_heat"))
+                                             "fs_curvature", "fs_conductivity", "fs_heat", "fs_ray_trace"))
         mod = cp.RawModule(code=_SRC, options=("-std=c++14",), name_expressions=names)
         fns = {n.split("<")[0]: mod.get_function(n) for n in names}
         fns["fs_nb_any"] = mod.get_function("fs_nb_any")
@@ -478,6 +657,9 @@ def stream_collide(lbm, flag, itype, rho_g, eps):
     has_K = damp is not None and not np.isscalar(damp)
     Karr = cp.ascontiguousarray(damp, dtype=dt) if has_K else cp.empty(1, dt)
     Kc = 0.0 if (damp is None or has_K) else float(damp)
+    tau_f = getattr(lbm, "tau_field", None)
+    has_tau = tau_f is not None
+    tau_arr = cp.ascontiguousarray(tau_f, dtype=dt) if has_tau else cp.empty(1, dt)
     lim = cp.zeros(1, cp.uint64)
     g = lbm.g
     args = (cp.ascontiguousarray(lbm.f, dtype=dt), cp.ascontiguousarray(flag, dtype=cp.int8),
@@ -487,12 +669,51 @@ def stream_collide(lbm, flag, itype, rho_g, eps):
             np.int32(carry), np.int32(has_solid), np.int32(has_force), np.int32(has_K),
             cp.ascontiguousarray(itype, dtype=cp.int8), R(lbm.tau), R(lbm.magic), R(float(lbm.smagorinsky)),
             np.int32(bool(getattr(lbm, "shifted", False))), f_out, rho, u, mass, E_in, M_in, M_out, lim, np.int32(sh[0]), np.int32(sh[1]), np.int32(sh[2]),
-            np.int32(order), E_out, H_lo, H_hi)
+            np.int32(order), E_out, H_lo, H_hi, tau_arr, np.int32(has_tau))
     k(*_grid(N), args)
     if not carry:
         E_in = M_in = M_out = None
     order2 = (E_out, H_lo, H_hi) if order == 2 else None
     return f_out, rho, u, mass, E_in, M_in, M_out, int(lim.get()[0]), order2
+
+
+def ray_trace(fill, metal, xs, ys, ux, uy, uz, ps, z0, n_re, n_im, step, max_b, min_frac, plume_k, z_plume):
+    """GPU-native Fresnel multi-reflection ray tracing on CuPy arrays ``fill`` and ``metal``.
+    Returns (dep [W, shape=fill.shape], hit_cell, hit_e, hit_cos, fate, left, plume_lost)."""
+    import cupy as cp
+    dt = np.dtype(fill.dtype)
+    if dt not in (np.float32, np.float64):
+        fill = fill.astype(cp.float32)
+        dt = np.dtype(np.float32)
+    fill_c = cp.ascontiguousarray(fill, dtype=dt)
+    metal_c = cp.ascontiguousarray(metal, dtype=cp.uint8)
+    xs_d = cp.ascontiguousarray(cp.asarray(xs, dtype=cp.float64))
+    ys_d = cp.ascontiguousarray(cp.asarray(ys, dtype=cp.float64))
+    ux_d = cp.ascontiguousarray(cp.asarray(ux, dtype=cp.float64))
+    uy_d = cp.ascontiguousarray(cp.asarray(uy, dtype=cp.float64))
+    uz_d = cp.ascontiguousarray(cp.asarray(uz, dtype=cp.float64))
+    ps_d = cp.ascontiguousarray(cp.asarray(ps, dtype=cp.float64))
+    nr = int(xs_d.size)
+    mb = int(max_b)
+    hit_cell = cp.full((nr, mb), -1, dtype=cp.int64)
+    hit_e = cp.zeros((nr, mb), dtype=cp.float64)
+    hit_cos = cp.zeros((nr, mb), dtype=cp.float64)
+    fate = cp.zeros(nr, dtype=cp.int64)
+    left = cp.zeros(nr, dtype=cp.float64)
+    plume_lost = cp.zeros(nr, dtype=cp.float64)
+    nx, ny, nz = fill_c.shape
+    if nr > 0:
+        _module(dt)["fs_ray_trace"](*_grid(nr), (
+            fill_c, metal_c, xs_d, ys_d, ux_d, uy_d, uz_d, ps_d,
+            np.int32(nr), np.float64(z0), np.float64(n_re), np.float64(n_im),
+            np.float64(step), np.int32(mb), np.float64(min_frac),
+            np.float64(plume_k), np.float64(z_plume),
+            np.int32(nx), np.int32(ny), np.int32(nz),
+            hit_cell, hit_e, hit_cos, fate, left, plume_lost,
+        ))
+    ok = hit_cell >= 0
+    dep = cp.bincount(hit_cell[ok], weights=hit_e[ok], minlength=int(fill_c.size)).reshape(fill_c.shape)
+    return dep, hit_cell, hit_e, hit_cos, fate, left, plume_lost
 
 
 def nb_sums(arrays, dtype):

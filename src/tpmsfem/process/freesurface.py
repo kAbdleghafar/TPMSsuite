@@ -108,6 +108,9 @@ class FreeSurfaceLBM:
         self.mass = xp.asarray(fill, dtype=dtype)
         self.f = self._feq(self.rho, self.u)
         self.set_tau(tau, magic)
+        # per-cell relaxation time tau(x, y, z) for temperature-dependent viscosity mu(T), set
+        # by a coupler (FreeSurfaceMeltPool.viscosity_model); None uses the scalar ``self.tau``
+        self.tau_field = None
         self.sigma = float(sigma)
         # per-cell surface tension (lattice units) for the Laplace pressure, set by a coupler
         # (FreeSurfaceMeltPool.sigma_T): where given it replaces ``sigma``; None: ``sigma`` everywhere
@@ -481,6 +484,7 @@ class FreeSurfaceLBM:
         # TRT collision with Guo forcing
         feq = self._feq(rho, u, drho)
         wp, wm = self.w_plus, self.w_minus
+        t0 = self.tau if self.tau_field is None else self.tau_field
         if self.smagorinsky > 0.0:
             # non-equilibrium momentum flux, its norm, and the cell's relaxation rates
             neq = fs - feq
@@ -489,10 +493,12 @@ class FreeSurfaceLBM:
                 for b in range(a, 3):
                     P[a, b] = sum(float(C[i, a] * C[i, b]) * neq[i] for i in range(Q) if C[i, a] * C[i, b] != 0)
             Pn = xp.sqrt(P[0, 0] ** 2 + P[1, 1] ** 2 + P[2, 2] ** 2 + 2.0 * (P[0, 1] ** 2 + P[0, 2] ** 2 + P[1, 2] ** 2))
-            t0 = self.tau
             te = 0.5 * (t0 + xp.sqrt(t0 * t0 + float(18.0 * np.sqrt(2.0)) * self.smagorinsky ** 2 * Pn / rho))
             wp = 1.0 / te
             wm = 1.0 / (self.magic / (te - 0.5) + 0.5)
+        elif self.tau_field is not None:
+            wp = 1.0 / t0
+            wm = 1.0 / (self.magic / (t0 - 0.5) + 0.5)
         uF = u[0] * F[0] + u[1] * F[1] + u[2] * F[2]
         out = xp.empty_like(fs)
         for i in range(Q):
@@ -541,12 +547,15 @@ class FreeSurfaceLBM:
         h = self.h if carry else np.zeros((1, 1, 1))
         order = 2 if (carry and self.h_order == 2) else 1
         E_out, H_lo, H_hi = (np.empty(sh), np.empty(sh), np.empty(sh)) if order == 2 else (np.empty((1, 1, 1)),) * 3
+        has_tau = self.tau_field is not None
+        tau_arr = np.ascontiguousarray(self.tau_field, dtype=np.float64) if has_tau else np.empty((1, 1, 1))
         n_lim = stream_collide(self.f, np.ascontiguousarray(flag), self.mass, np.ascontiguousarray(self.fill),
                                np.ascontiguousarray(rho_g), self.u, h, np.ascontiguousarray(solid),
                                np.ascontiguousarray(force), np.ascontiguousarray(damp), self.g.astype(np.float64),
                                self.w_plus, self.w_minus, float(self.u_limit or 0.0), carry, C, W, OPP,
                                f_out, rho, u, mass, E_in, M_in, M_out, np.ascontiguousarray(self._itype(flag, itf)),
-                               self.tau, self.magic, float(self.smagorinsky), order, E_out, H_lo, H_hi)
+                               self.tau, self.magic, float(self.smagorinsky), order, E_out, H_lo, H_hi,
+                               tau_arr, has_tau)
         self.limited = max(self.limited, int(n_lim))
         self.f, self.rho, self.u, self.mass = f_out, rho, u, mass
         if carry and order == 2:
@@ -808,6 +817,23 @@ class SahooSurfaceTension:
 
 
 @dataclass
+class ArrheniusViscosity:
+    """Temperature-dependent dynamic viscosity mu(T) = mu0 * exp(E_a / (R * T_K)) [Pa s],
+    clamped to [mu_min, mu_max]. Defaults: Ti-6Al-4V liquid viscosity fit (~2.7 mPa s near
+    liquidus 1933 K, ~1.2 mPa s at 3500 K)."""
+    mu0: float = 4.6e-4       # Pa s
+    E_a: float = 28500.0      # J/mol
+    mu_min: float = 5e-4      # Pa s
+    mu_max: float = 2e-2      # Pa s
+
+    def mu(self, T, xp=np):
+        """Dynamic viscosity [Pa s] at temperature T [degC]."""
+        Tk = xp.maximum(T + 273.15, 300.0)
+        expo = xp.minimum(self.E_a / (8.314462618 * Tk), 40.0)
+        return xp.clip(self.mu0 * xp.exp(expo), self.mu_min, self.mu_max)
+
+
+@dataclass
 class LBMResult:
     dx: float
     dt: float
@@ -841,7 +867,8 @@ class FreeSurfaceMeltPool:
                  sigma: float = 1.8, mushy_C: float = 1e9, T0: float = 25.0, T_max: float = 6000.0,
                  dtype=np.float64, magic: float = 3.0 / 16.0, smooth_surface_tension: bool = True,
                  dsigma_dT: float = 0.0, evaporation=None, recoil_factor: float = 0.54, emissivity: float = 0.0,
-                 T_ambient: float = 25.0, gravity=(0.0, 0.0, -9.81), energy_transport: str = "fv"):
+                 T_ambient: float = 25.0, gravity=(0.0, 0.0, -9.81), energy_transport: str = "fv",
+                 thermal_expansion: float = 0.0, viscosity_model=None, evap_mass_loss: bool = False):
         th = material.thermal
         self.xp = xp = get_xp()
         self.dtype = dtype
@@ -911,6 +938,14 @@ class FreeSurfaceMeltPool:
         self.emissivity = float(emissivity)
         self.T_amb = float(T_ambient)
         self.lost = 0.0                       # J, through the surface
+        self.thermal_expansion = float(thermal_expansion)
+        self.buoyancy_T_ref = self.Tl         # [degC] reference temperature for Boussinesq buoyancy
+        self.viscosity_model = viscosity_model
+        self.tau_bounds = (0.5001, 2.0)       # safe lattice tau clamp when viscosity_model is set
+        self.evap_mass_loss = bool(evap_mass_loss)
+        self.evap_mass_lost = 0.0             # booked evaporated lattice mass
+        self.evap_energy_lost = 0.0           # J, sensible+latent enthalpy carried out by vapour
+        self.z_surface = None                 # optional nominal surface z [m] for ray-tracer defocus/plume
         # "fv": enthalpy advected by finite volumes with the cell velocity; "lbm": enthalpy
         # carried with the lattice mass flux itself (conserved through filling and emptying)
         self.energy_transport = energy_transport
@@ -1131,6 +1166,8 @@ class FreeSurfaceMeltPool:
         for k in ("lost_mass", "h_residual", "limited", "fragments_removed", "steps"):
             setattr(self.lbm, k, getattr(L, k))
         self.recoil_clipped = W.recoil_clipped
+        self.evap_mass_lost = W.evap_mass_lost
+        self.evap_energy_lost = W.evap_energy_lost
         loss = self._outside_loss()
         if loss_w is not None:
             loss[fsl] = loss_w[isl]
@@ -1360,6 +1397,7 @@ class FreeSurfaceMeltPool:
             if self.evaporation is not None:
                 q += self.evaporation.flux(Ts, xp) * 1e3                                 # mW/mm^2 -> W/m^2
             loss = xp.where(m, q * delta / dx, 0.0)
+        F_lat = None
         if hasattr(self.dsigma_dT, "dsigma_dT") or self.dsigma_dT != 0.0:
             gT = []
             for ax in range(3):
@@ -1374,7 +1412,25 @@ class FreeSurfaceMeltPool:
             Fm = [ds * (gT[a] - n[a] * nT) * delta / dx for a in range(3)]                # N/m^3
             scale = dt * dt / (self.rho0 * dx)
             hot = m & (T > self.Ts)
-            self.lbm.force = xp.stack([xp.where(hot, Fm[a] * scale, 0.0) for a in range(3)])
+            F_lat = xp.stack([xp.where(hot, Fm[a] * scale, 0.0) for a in range(3)])
+        if self.thermal_expansion != 0.0 and any(g != 0.0 for g in self.lbm.g):
+            # Boussinesq thermal buoyancy: F_b = -rho0 * g * beta * (T - T_ref) on molten metal
+            # In lattice force units: -g_lat * beta * (T - T_ref)
+            hot = m & (T > self.Ts)
+            b_fac = xp.where(hot, -self.thermal_expansion * (T - self.buoyancy_T_ref), 0.0)
+            Fb = xp.stack([(float(self.lbm.g[a]) * b_fac).astype(self.dtype, copy=False) for a in range(3)])
+            F_lat = Fb if F_lat is None else F_lat + Fb
+        if F_lat is not None:
+            self.lbm.force = F_lat
+        if self.evap_mass_loss and self.evaporation is not None and hasattr(self.evaporation, "mass_flux"):
+            # Hertz-Knudsen-Langmuir evaporative mass removal from interface cells (capped safely
+            # at half the cell's metal mass per step and booked for exact conservation accounting)
+            mdot = self.evaporation.mass_flux(Ts, xp)                                     # kg/(m^2 s)
+            dm_raw = xp.where(flag == INTERFACE, mdot * delta * dt / (self.rho0 * dx), 0.0)
+            dm_evap = xp.minimum(dm_raw, 0.5 * xp.maximum(self.lbm.mass, 0.0)).astype(self.dtype, copy=False)
+            self.lbm.mass = self.lbm.mass - dm_evap
+            self.evap_mass_lost += float(xp.sum(dm_evap))
+            self.evap_energy_lost += float(xp.sum(dm_evap * (self.H - self.H_ref))) * dx ** 3
         # the lattice carries density jumps of a few percent; beyond that the step is too long
         cap = self.recoil_cap if self.recoil_cap else np.inf
         gp = None
@@ -1449,7 +1505,8 @@ class FreeSurfaceMeltPool:
 
     def _ray_source(self, x_l, y_l, power, radius):
         """Absorbed power density [W/m^3] from the ray tracer, traced in a box of
-        ``rays.box`` radii around the beam over the smoothed fill levels (on the host)."""
+        ``rays.box`` radii around the beam over the smoothed fill levels (on GPU when on CuPy,
+        else on the host via Numba)."""
         xp, dx = self.xp, self.dx
         nx, ny, nz = self.shape
         rc = radius / dx
@@ -1459,7 +1516,12 @@ class FreeSurfaceMeltPool:
         j0, j1 = max(jc - half, 0), min(jc + half + 1, ny)
         e = self.lbm.smoothed_fill(1)[i0:i1, j0:j1, :]
         m = self.metal()[i0:i1, j0:j1, :]
-        dep, st = self.rays.trace(asnumpy(e), asnumpy(m), x_l / dx - i0, y_l / dx - j0, power, rc)
+        if xp is not np:
+            dep, st = self.rays.trace_gpu(e, m, x_l / dx - i0, y_l / dx - j0, power, rc,
+                                          dx=dx, z_surface=self.z_surface)
+        else:
+            dep, st = self.rays.trace(asnumpy(e), asnumpy(m), x_l / dx - i0, y_l / dx - j0, power, rc,
+                                      dx=dx, z_surface=self.z_surface)
         self.ray_stats = st
         q = xp.zeros(self.shape, dtype=self.dtype)
         q[i0:i1, j0:j1, :] = xp.asarray(dep / dx ** 3, dtype=self.dtype)
@@ -1467,11 +1529,20 @@ class FreeSurfaceMeltPool:
 
     def _couple(self):
         """Darcy damping from the liquid fraction (lattice units); cells below the solidus are
-        solid for the free surface (no mass exchange, no filling or emptying)."""
+        solid for the free surface (no mass exchange, no filling or emptying). When
+        ``viscosity_model`` is set, updates per-cell ``lbm.tau_field`` from mu(T)."""
         xp = self.xp
         fl = xp.clip((self.T - self.Ts) / max(self.Tl - self.Ts, 1e-9), 0.0, 1.0)
         self.lbm.damping = self.mushy_C * self.dt * (1.0 - fl) ** 2 / (fl ** 3 + 1e-3)
         self.lbm.solid = self.T < self.Ts
+        if self.viscosity_model is not None:
+            Tq = xp.maximum(self.T, self.Ts)
+            mu_T = self.viscosity_model.mu(Tq, xp)
+            tau_T = 0.5 + 3.0 * (mu_T / self.rho0) * self.dt / (self.dx ** 2)
+            lo, hi = self.tau_bounds
+            self.lbm.tau_field = xp.clip(tau_T, lo, hi).astype(self.dtype, copy=False)
+        else:
+            self.lbm.tau_field = None
 
     def _new_metal_cells(self, before):
         """Gas cells that became interface: give them the mean enthalpy of their metal
@@ -1504,7 +1575,8 @@ class FreeSurfaceMeltPool:
         if self.powder_label is not None:                 # melted particles have left the powder
             arr.update(powder_label=asnumpy(self.powder_label))
         meta = dict(t=self.t, lost=self.lost, lbm_steps=self.lbm.steps, lbm_lost_mass=self.lbm.lost_mass,
-                    recoil_clipped=self.recoil_clipped, limited=self.lbm.limited, f_shifted=self.lbm.shifted)
+                    recoil_clipped=self.recoil_clipped, limited=self.lbm.limited, f_shifted=self.lbm.shifted,
+                    evap_mass_lost=self.evap_mass_lost, evap_energy_lost=self.evap_energy_lost)
         if getattr(self, "_acc", None) is not None:      # saved during run(): its running balances
             meta["run_acc"] = dict(self._acc, h_residual=self.lbm.h_residual)
             arr.update(run_T_peak=asnumpy(self._T_peak))
@@ -1540,6 +1612,8 @@ class FreeSurfaceMeltPool:
         self.lbm.shifted = bool(m["meta"].get("f_shifted", False))
         self.lbm.set_shift(want)
         self.t, self.lost = m["meta"]["t"], m["meta"]["lost"]
+        self.evap_mass_lost = float(m["meta"].get("evap_mass_lost", 0.0))
+        self.evap_energy_lost = float(m["meta"].get("evap_energy_lost", 0.0))
         self.lbm.steps, self.lbm.lost_mass = m["meta"]["lbm_steps"], m["meta"]["lbm_lost_mass"]
         self.recoil_clipped, self.lbm.limited = m["meta"]["recoil_clipped"], m["meta"]["limited"]
         acc = m["meta"].get("run_acc")       # the next run() continues these balances
@@ -1573,6 +1647,8 @@ class FreeSurfaceMeltPool:
         if acc is None:
             m0 = self.lbm.total_mass()
             self.lost = 0.0
+            self.evap_mass_lost = 0.0
+            self.evap_energy_lost = 0.0
             self.lbm.h_residual = 0.0
             E0 = self.energy()
             absorbed, n = 0.0, 0
@@ -1655,14 +1731,14 @@ class FreeSurfaceMeltPool:
             if verbose and n % 500 == 0:
                 um = float(xp.sqrt((self.lbm.u ** 2).sum(axis=0)).max()) * dx / dt
                 print(f"  t = {self.t * 1e6:7.1f} us  T_max {float(self.T.max()):6.0f} C  u_max {um:5.2f} m/s  "
-                      f"mass err {(self.lbm.total_mass() - m0) / m0:.1e}  ({time.perf_counter() - t_start:.0f} s)",
+                      f"mass err {(self.lbm.total_mass() + self.evap_mass_lost - m0) / m0:.1e}  ({time.perf_counter() - t_start:.0f} s)",
                       flush=True)
         secs = time.perf_counter() - t_start
         E1 = self.energy()
         um = float(xp.sqrt((self.lbm.u ** 2).sum(axis=0)).max()) * dx / dt
         res = LBMResult(dx, dt, asnumpy(self.T), asnumpy(T_peak), asnumpy(self.lbm.flag), asnumpy(self.lbm.fill),
-                        asnumpy(self.surface_height()), um, (self.lbm.total_mass() - m0) / m0,
-                        ((E1 - E0) - absorbed + self.lost) / max(absorbed, 1e-30), absorbed, n, secs,
+                        asnumpy(self.surface_height()), um, (self.lbm.total_mass() + self.evap_mass_lost - m0) / m0,
+                        ((E1 - E0) + self.evap_energy_lost - absorbed + self.lost) / max(absorbed, 1e-30), absorbed, n, secs,
                         (n - n0) * np.prod(self.shape) / secs / 1e6,
                         self.lbm.h_residual * dx ** 3 / max(absorbed, 1e-30))
         res.snapshots = snaps
