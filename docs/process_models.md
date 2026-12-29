@@ -1777,16 +1777,19 @@ slip, which makes no HCP. The hinge is a mix of shear and compression.
   6 % of the material is in grains with more than 90 % on one plane (14 % at 1 % strain).
 
 **What it means for the lattice.** Level 1b was run again on the whole gyroid with the factor s of
-Level 2 (`run n1_grains`):
+Level 2 (`run n1_grains`, `run n2_grains`):
 
 | nominal compressive strain | 1 % | 2 % | 3 % | 5 % |
 |---|---:|---:|---:|---:|
-| HCP, lattice mean: §7.8 / with Level 2's factor | 1.6 / 1.3 % | 2.6 / 1.8 % | 3.5 / 2.4 % | 5.3 / 3.4 % |
-| HCP, 95th percentile | 4.1 / 2.6 % | 7.9 / 4.7 % | 11.0 / 6.7 % | 16.0 / 10.0 % |
-| nominal stress [MPa] | 57 / 57 | 63 / 62 | 66 / 65 | 72 / 70 |
+| HCP, lattice mean, n = 1: §7.8 / with Level 2's factor | 1.6 / 1.3 % | 2.6 / 1.8 % | 3.5 / 2.4 % | 5.3 / 3.4 % |
+| HCP, 95th percentile, n = 1 | 4.1 / 2.6 % | 7.9 / 4.7 % | 11.0 / 6.7 % | 16.0 / 10.0 % |
+| HCP, lattice mean, n = 2: §7.8 / with Level 2's factor | 1.1 / 1.0 % | 1.6 / 1.2 % | 2.2 / 1.4 % | 3.7 / 2.1 % |
+| nominal stress, n = 1 [MPa] | 57 / 57 | 63 / 62 | 66 / 65 | 72 / 70 |
 
-At 5 % strain that is about a third less HCP. The picture stays the same: HCP sits in the hinges. Until HCP is
-measured in compression, take the two values as a range. The n = 2 kinetics were not repeated with this factor.
+At 5 % strain that is about a third less HCP with n = 1 and over 40 % less with n = 2. The picture stays the same: HCP
+sits in the hinges. The n = 2 value is a lower bound, because the grain model itself follows n = 1 in tension
+(4.4 and 7.3 % HCP at 1 and 2 % strain, against 4.2 and 7.0 %). Until HCP is measured in compression (§7.11), take
+2.1–5.3 % as the range at 5 % strain.
 
 **Checks.**
 * `tests/test_crystal.py`: elastic constants, Schmid yield, rate, contraction, the Level 0 criterion, the tangent,
@@ -1804,8 +1807,8 @@ measured in compression, take the two values as a range. The n = 2 kinetics were
   TRIP/TWIP steel, neutron diffraction found martensite forming faster in tension than in compression
   (Brown et al., *Appl. Phys. Lett.* 106 (2015), doi:10.1063/1.4919455; abstract only, and it
   does not separate ε from α′). A search excerpt on another high-entropy alloy (Fe40Co20Cr20Mn10Ni10) says
-  the opposite; the paper could not be opened. **A compression test with HCP measured at 5 and 10 % strain
-  would settle it.** Level 2 expects about 8 and 13 %, against 14 and 21 % in tension.
+  the opposite; the paper could not be opened. **HCP measured at 5 and 10 % strain
+  in a compressed and a pulled bar would settle it** (§7.11).
 * The grains are 5–10 times wider than reported. The model has no grain-size effect. The 7 %
   more HCP with 50 µm grains is probably numerical: they are only three elements wide, and coarser meshes
   give more HCP in the other checks too.
@@ -1819,3 +1822,50 @@ measured in compression, take the two values as a range. The n = 2 kinetics were
     python benchmarks/literature/femncocr_gyroid_hcp_1b.py run n1_grains
     python benchmarks/literature/femncocr_hinge_crystal.py summary
     python benchmarks/literature/femncocr_hinge_crystal.py vtk hinge.vti  # then: render hinge.vti, figure
+
+### 7.11 A test that can decide: HCP in a compressed and a pulled bar
+
+**Why.** Levels 1b and 2 agree in tension, where both were fitted, and part in compression. That
+decides whether the hinge at 5 % lattice strain holds 25 or 14–15 % HCP. A solid bar is enough to find out.
+
+**Predictions** (`benchmarks/literature/femncocr_bar_test.py`): the polycrystal of §7.10 in uniaxial tension and
+compression, 100 grains, three sets. Grains are random, or have ⟨110⟩ within 15° of the build direction.
+
+| HCP in compression / tension at plastic strain | 2 % | 5 % | 10 % |
+|---|---:|---:|---:|
+| Level 1b (n = 1 / n = 2) | 0.92 / 0.87 | 0.92 / 0.88 | 0.94 / 0.93 |
+| Level 2, random grains | 0.55 | 0.60 (0.57–0.64) | 0.67 (0.63–0.72) |
+| Level 2, ⟨110⟩ fibre, loaded along the build direction | 0.39 | 0.44 (0.42–0.46) | 0.53 (0.50–0.54) |
+| Level 2, ⟨110⟩ fibre, loaded across it | 0.50 | 0.53 (0.46–0.60) | 0.57 (0.49–0.66) |
+
+With random grains, Level 2 gives 8.4 and 14.1 % HCP in compression at 5 and 10 % strain, 14.1 and 21.1 % in tension.
+
+![Bar test](img/femncocr_bar_test.png)
+
+**Test plan.**
+1. **Same build, both senses.** Tensile and compression bars from one LPBF build, loaded in the same direction
+   relative to it.
+2. **Stop at 5 and 10 % plastic strain,** unload, and measure HCP. Add an undeformed piece.
+3. **Do not rely on compression alone.** At 5 % strain Level 1b gives 10–13 % HCP in compression, depending on
+   n, and Level 2 gives 8–9 %. That is too close. The ratio to tension removes the unknown n.
+4. **Map enough grains.** For a standard error of 1 point at 10 % strain a map needs about 120 grains in
+   tension and 160 in compression, more if the grain sizes vary widely. Use several maps on different
+   sections, so that their scatter is known.
+5. **Measure the texture.** It moves the expected ratio at 5 % strain between 0.44 and 0.60.
+6. **Section the compression bar at mid-height,** away from the end faces, and lubricate them: friction makes the
+   strain uneven.
+
+**Reading the result.** A ratio below about 0.75 at both strains supports Level 2; use the grain-derived
+factor (`HK.TabulatedStressState`). A ratio above 0.85 supports Level 1b. In between, refit both.
+The flow curves alone will not decide: Level 2 puts the stress in compression only 3–5 % below that in tension at 10 % strain.
+
+**Limits.**
+* The constants were fitted with random grains, and the tensile direction of the source study is not known. So
+  for the textured bars only the ratio is meant to be used.
+* The grain count assumes grains of similar size and a map that resolves the HCP plates. Plates thinner than the
+  step of an EBSD map are missed; X-ray or neutron diffraction averages over more grains but needs a texture
+  correction.
+* Everything else as in §7.10.
+
+    python benchmarks/literature/femncocr_bar_test.py run        # ~5 min on 3 cores
+    python benchmarks/literature/femncocr_bar_test.py figure

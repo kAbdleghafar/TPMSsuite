@@ -46,6 +46,7 @@ CASES = {
     "n1_dv1.7": (1.0, -0.0168, True, H_HCP, 1),
     "n1_fine": (1.0, DV, True, H_HCP, 2),      # step check, to 2 % strain
     "n1_grains": (1.0, DV, "grains", H_HCP, 1),  # stress-state factor from the grain model (Level 2)
+    "n2_grains": (2.0, DV, "grains", H_HCP, 1),
 }
 
 

@@ -435,7 +435,8 @@ for n in (1, 2):                                           # shape below 10 % st
   crystal orientation per grain: slip and HCP variants compete on the {111} planes. In one hinge it gives
   40–50 % less HCP than Level 1b, and 2–36 % HCP per grain, following the leading-partial Schmid factor. It needs
   a voxel mesh, the NumPy backend and numba. `HK.TabulatedStressState` hands a polycrystal's stress-state
-  factor to `TransformingSolid`.
+  factor to `TransformingSolid`. No HCP fractions in compression were found for this alloy; process_models.md §7.11
+  plans a bar test that can confirm or refute the difference.
 
 Tutorial: [07_stacking_faults_hcp.md](tutorials/07_stacking_faults_hcp.md).
 
@@ -1294,7 +1295,7 @@ compare predicted grains with this map.
 | keyhole dynamics, Ti-6Al-4V X-ray cases (GPU) | `tools/lbm/keyhole_ti64.py`, `run_keyhole_gpu.sh` | keyhole.md |
 | closed keyholes: turn-off, ramps, turn points, slabs over powder (GPU) | `keyhole_ti64.py --scenario`, `keyhole_overhang.py`, `run_closed_keyhole_gpu.sh` | keyhole.md |
 | keyhole break-through map of the gyroid | `benchmarks/literature/keyhole_penetration.py` | keyhole.md |
-| stacking faults and HCP in compressed gyroids | `cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp*.py`, `femncocr_crystal_calibration.py`, `femncocr_hinge_crystal.py` | process_models.md §7.5–§7.10 |
+| stacking faults and HCP in compressed gyroids | `cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp*.py`, `femncocr_crystal_calibration.py`, `femncocr_hinge_crystal.py`, `femncocr_bar_test.py` | process_models.md §7.5–§7.11 |
 | free-surface melt flow | `tools/lbm/*.py` | freesurface_lbm.md |
 
 Long studies store their results in `benchmarks/literature/results/` and can be resumed.
