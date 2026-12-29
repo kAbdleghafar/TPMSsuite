@@ -1803,6 +1803,8 @@ sits in the hinges. The n = 2 value is a lower bound, because the grain model it
   0.01 or 0.05 instead of 0.02, compression still gives 54–61 % of the HCP in tension at 5 % strain.
 
 **Limits.**
+* The results above were run without the limit at 100 % HCP (`sat`, added later). With it, the bar's HCP changes by at most
+  0.04 points up to 10 % strain and 0.4 points at 20 %. In the hinge no point passes 100 %.
 * **The asymmetry is probably overstated.** Published bars of a dual-phase version of the alloy fall between Level 2 and no
   asymmetry, and measurements on related alloys disagree (§7.11). **HCP measured at 5 and 10 % strain in a
   compressed and a pulled bar would settle it.**
