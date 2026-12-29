@@ -5,7 +5,7 @@ negative) and one or more scalar fields, all on the same points, as written by
 ``benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py vtk``. The solid is cut out of the grid at
 value = 0, so the voxels of the analysis mesh do not show.
 
-    pvbatch tools/paraview/lattice_field_view.py FILE.vti FIELD:MIN:MAX:PRESET:OUT.png [...] [--size W,H]
+    pvbatch tools/paraview/lattice_field_view.py FILE.vti FIELD:MIN:MAX:PRESET:OUT.png [...] [--size W,H] [--scale 0.6] [--from X,Y,Z]
     xvfb-run -a pvbatch ...                                   # on a machine without a display
 
 PRESET is a ParaView colour map without its " (matplotlib)" suffix, e.g. Viridis or Magma, or ``rgb`` for
@@ -21,11 +21,13 @@ SIZE = [900, 1500]
 
 
 def main(argv):
-    size = list(SIZE)
-    if "--size" in argv:
-        k = argv.index("--size")
-        size = [int(v) for v in argv[k + 1].split(",")]
-        argv = argv[:k] + argv[k + 2:]
+    opt = {"--size": list(SIZE), "--scale": [0.6], "--from": [-16.0, -24.0, 12.0]}
+    for name in opt:
+        if name in argv:
+            k = argv.index(name)
+            opt[name] = [float(v) for v in argv[k + 1].split(",")]
+            argv = argv[:k] + argv[k + 2:]
+    size = [int(v) for v in opt["--size"]]
     src = OpenDataFile(argv[0])
     solid = Clip(Input=src, ClipType="Scalar", Scalars=["POINTS", "value"], Value=0.0, Invert=1)
     part = Connectivity(Input=solid, ExtractionMode="Extract Largest Region")      # no loose corner pieces
@@ -40,9 +42,9 @@ def main(argv):
     disp.Interpolation = "Gouraud"
     disp.Specular = 0.0
     disp.Ambient, disp.Diffuse = 0.4, 0.7                  # light shading: the colours stay readable
-    view.CameraPosition, view.CameraFocalPoint, view.CameraViewUp = [-16.0, -24.0, 12.0], [0.0, 0.0, 0.0], [0, 0, 1]
+    view.CameraPosition, view.CameraFocalPoint, view.CameraViewUp = opt["--from"], [0.0, 0.0, 0.0], [0, 0, 1]
     ResetCamera(view)                                 # keeps the direction, fits the part
-    view.CameraParallelScale *= 0.6                       # the default leaves a wide margin
+    view.CameraParallelScale *= opt["--scale"][0]         # 1: the bounding sphere fits, 0.6 suits a column
     for item in argv[1:]:
         name, lo, hi, preset, png = item.split(":", 4)
         ColorBy(disp, ("POINTS", name))

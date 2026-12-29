@@ -73,6 +73,10 @@ bit-identical fields on small test cases.
   hardening of a strain-induced transformation, coupled to the stresses.
 * **New: `SolidModel.set_initial_stress`** starts a model from a given residual stress; used for
   HCP in the as-built gyroid (process_models.md §7.9).
+* **New: `tpmsfem.fem.crystal`** (Level 2): crystal plasticity with slip and HCP variants per grain, calibrated on
+  LPBF Fe50Mn30Co10Cr10 and used in one hinge of the gyroid (process_models.md §7.10). It suggests that Level 1b
+  overestimates HCP in the hinges by a factor of 1.6–1.9.
+* **Multigrid:** a coarse matrix that is exactly singular (cut-outs with every cut face driven) no longer stops the solver.
 * **New: `tools/paraview/lattice_field_view.py`** renders fields on the exact lattice surface.
 
 * **Installs.** `[gpu]` now brings numba (the keyhole ray tracer needs it), and there are new

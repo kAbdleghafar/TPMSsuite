@@ -418,6 +418,7 @@ for n in (1, 2):                                           # shape below 10 % st
 | Level 0: τ_c 240 MPa (fault energy × 0.67) | 27.8 % | 43.6 % | 51.7 % |
 | Level 0 from the as-built residual stress, τ_c 360 MPa | 9.4 % | 13.6 % | 16.2 % |
 | Level 1b, FeMnCoCr gyroid: HCP lattice mean (n = 1 / n = 2) | 1.6 / 1.1 % | 2.6 / 1.6 % | 3.5 / 2.2 % |
+| same, n = 1, with the stress-state factor of Level 2 | 1.3 % | 1.8 % | 2.4 % |
 
 * **Faults extend as soon as the walls yield**, because the as-built yield (757 MPa) exceeds
   the measured twinning stress (720 MPa); they sit in the bending hinges of the inclined walls.
@@ -430,6 +431,11 @@ for n in (1, 2):                                           # shape below 10 % st
 * **Residual stress brings HCP forward but adds almost none**: 2.2 times the new HCP at 0.4 %
   strain, 1.01 times at 5 % (process_models.md §7.9). To start any model from a residual stress,
   call `md.set_initial_stress(stress)` on the fresh model before the first solve.
+* **Grains (Level 2, process_models.md §7.10).** `tpmsfem.fem.crystal.CrystalSolid` is a `SolidModel` with a
+  crystal orientation per grain: slip and HCP variants compete on the {111} planes. In one hinge it gives
+  40–50 % less HCP than Level 1b, and 2–36 % HCP per grain, following the leading-partial Schmid factor. It needs
+  a voxel mesh, the NumPy backend and numba. `HK.TabulatedStressState` hands a polycrystal's stress-state
+  factor to `TransformingSolid`.
 
 Tutorial: [07_stacking_faults_hcp.md](tutorials/07_stacking_faults_hcp.md).
 
@@ -1288,7 +1294,7 @@ compare predicted grains with this map.
 | keyhole dynamics, Ti-6Al-4V X-ray cases (GPU) | `tools/lbm/keyhole_ti64.py`, `run_keyhole_gpu.sh` | keyhole.md |
 | closed keyholes: turn-off, ramps, turn points, slabs over powder (GPU) | `keyhole_ti64.py --scenario`, `keyhole_overhang.py`, `run_closed_keyhole_gpu.sh` | keyhole.md |
 | keyhole break-through map of the gyroid | `benchmarks/literature/keyhole_penetration.py` | keyhole.md |
-| stacking faults and HCP in compressed gyroids | `cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp*.py` | process_models.md §7.5–§7.9 |
+| stacking faults and HCP in compressed gyroids | `cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp*.py`, `femncocr_crystal_calibration.py`, `femncocr_hinge_crystal.py` | process_models.md §7.5–§7.10 |
 | free-surface melt flow | `tools/lbm/*.py` | freesurface_lbm.md |
 
 Long studies store their results in `benchmarks/literature/results/` and can be resumed.

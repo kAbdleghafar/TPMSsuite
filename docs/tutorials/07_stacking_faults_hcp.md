@@ -207,12 +207,17 @@ The full studies use the graded gyroid column of the CoCrFeMnNi study (4 × 4 ×
   hinges.
 * Starting that alloy from its as-built residual stress gives 2.2× the new HCP at 0.4 % strain, but
   only 1.01× at 5 %.
+* With grains (Level 2, crystal plasticity in one hinge) the hinge gets 14–15 % HCP instead of 25 %, because HCP
+  forms about half as fast in compression and shear as in tension. The orientation of a grain decides how
+  much it gets: 2–36 %.
 
 ![HCP from the as-built state, rendered in ParaView](../img/femncocr_gyroid_hcp_asbuilt.png)
 
-Details: [process_models.md](../process_models.md) §7.5–§7.9; scripts
+![HCP grain by grain in one hinge](../img/femncocr_hinge_crystal.png)
+
+Details: [process_models.md](../process_models.md) §7.5–§7.10; scripts
 `benchmarks/literature/cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp_1b.py`,
-`femncocr_gyroid_hcp_asbuilt.py`.
+`femncocr_gyroid_hcp_asbuilt.py`, `femncocr_crystal_calibration.py`, `femncocr_hinge_crystal.py`.
 
 ## Limits
 * Each grain takes its element's stress (Sachs-type); grain-to-grain stresses need crystal

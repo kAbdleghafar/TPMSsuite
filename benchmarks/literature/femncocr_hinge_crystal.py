@@ -52,7 +52,7 @@ RES = os.path.join(HERE, "results")
 GLOBAL = os.path.join(os.environ.get("HINGE_DIR", tempfile.gettempdir()), "femncocr_gyroid_1b_displacements.npz")
 CENTRE, SIZE, MARGIN = np.array([2.55, 2.05, 5.05]), 0.7, 0.1             # mm
 VOX, ASPECT = 1.0 / 60.0, 3.0
-SAVE = (0.01, 0.02, 0.03, 0.05)
+SAVE = (0.01, 0.05)                      # strains whose fields are kept (half precision)
 
 
 def store(case):
@@ -131,7 +131,9 @@ def boundary_motion(points):
 
 
 def grains(mesh, width_um, seed, fibre):
-    """Voronoi grains of the given width, ASPECT times as long in z: (grain of each cell, rotations)."""
+    """Voronoi grains of the given width, ASPECT times as long in z: (grain of each cell, rotations,
+    function that gives the grain at any points). Grains are numbered on the VOX mesh, so that a
+    coarser mesh gets the same polycrystal."""
     from scipy.spatial import cKDTree
 
     w = width_um * 1e-3
@@ -139,10 +141,14 @@ def grains(mesh, width_um, seed, fibre):
     lo, hi = CENTRE - SIZE / 2 - w * np.array([1, 1, ASPECT]), CENTRE + SIZE / 2 + w * np.array([1, 1, ASPECT])
     n = int(round(np.prod(hi - lo) / (np.pi / 6 * w ** 3 * ASPECT)))
     p = lo + rng.random((n, 3)) * (hi - lo)
-    c = mesh.points[mesh.cells].mean(axis=1)
     sc = np.array([1, 1, 1 / ASPECT])
-    g = cKDTree(p * sc).query(c * sc)[1]
-    used, g = np.unique(g, return_inverse=True)
+    tree = cKDTree(p * sc)
+    cell = lambda m: tree.query(m.points[m.cells].mean(axis=1) * sc)[1]
+    g = cell(mesh)
+    used = np.unique(g if abs(mesh.meta["voxel_size"] - VOX) < 1e-12 else cell(cut_out(VOX)[0]))
+    extra = np.setdiff1d(g, used)                              # slivers that only the coarse mesh catches
+    number = np.full(n, -1)
+    number[np.r_[used, extra]] = np.arange(len(used) + len(extra))
     if fibre:
         pool = FF.random_rotations(400 * len(used), seed=seed + 7)
         z = np.sort(np.abs(pool[:, :, 2]), axis=1)                                   # build direction in crystal axes
@@ -150,7 +156,9 @@ def grains(mesh, width_um, seed, fibre):
     else:
         rot = FF.random_rotations(len(used), seed=seed + 7)
     assert len(rot) == len(used)
-    return g, rot
+    if len(extra):
+        rot = np.concatenate([rot, FF.random_rotations(len(extra), seed=seed + 8)])
+    return number[g], rot, lambda x: number[tree.query(x * sc)[1]]
 
 
 def parse(case):
@@ -170,7 +178,7 @@ def run(case, last_strain=0.05):
                                stress_factor=CAL.stress_state_factor() if "s" in opt else HK.StressStateFactor(L1.DV), hardening=L1.H_HCP)
         g = rot = None
     else:
-        g, rot = grains(mesh, width, seed, "f" in opt)
+        g, rot, _ = grains(mesh, width, seed, "f" in opt)
         md = CrystalSolid(mesh, CAL.fitted_law(), rot, g)
     print(f"{case}: {mesh.n_cells} elements, {0 if g is None else len(rot)} grains, {len(cut)} driven nodes", flush=True)
     rows, maps, eps = [], {}, 0.0
@@ -199,9 +207,11 @@ def run(case, last_strain=0.05):
         rows.append(row)
         k = f"{100 * eps:g}"
         if any(abs(eps - e) < 1e-9 for e in SAVE):
-            maps.update({f"hcp_{k}": f.astype(np.float32), f"sig_{k}": sig.astype(np.float32), f"peeq_{k}": pe.astype(np.float32)})
-            if width is not None:
-                maps[f"planes_{k}"] = md.hcp_planes().mean(axis=1).astype(np.float32)
+            maps.update({f"hcp_{k}": f.astype(np.float16), f"peeq_{k}": pe.astype(np.float16)})
+            if width is None:
+                maps[f"sig_{k}"] = sig.astype(np.float16)
+            else:
+                maps[f"planes_{k}"] = md.hcp_planes().mean(axis=1).astype(np.float16)
         nk = sum(i.krylov_iterations for _, i in md.history)
         nn = sum(sum(i.newton_iterations) for _, i in md.history)
         print(f"{case} {100 * eps:4.1f} %: HCP mean {100 * row['hcp_mean']:.2f} p5 {100 * row['hcp_p5']:.2f} p95 {100 * row['hcp_p95']:.2f} %, "
@@ -216,7 +226,7 @@ def run(case, last_strain=0.05):
 def of_cut_out(case):
     """Stored result of a case on the cut-out."""
     d = np.load(store(case)[:-5] + ".npz")
-    return {k: d[k] for k in d.files}
+    return {k: d[k].astype(np.float32) if d[k].dtype == np.float16 else d[k] for k in d.files}
 
 
 def by_grain(case, k="5", min_cells=40):
@@ -279,11 +289,11 @@ FIG = L1.FIG.replace("gyroid_hcp_1b.png", "hinge_crystal.png")
 SHOWN = "w100_s0"
 PANELS = (("grains", "(c) grains, colour: crystal\ndirection along the build", "rgb", 1, "", "grains.png"),
           ("HCP_level1b", "(d) HCP at 5 %, Level 1b\n(no grains)", "magma", 50, "HCP fraction [%]", "hcp_level1b.png"),
-          ("HCP_crystal", "(e) HCP at 5 %, Level 2", "magma", 50, "HCP fraction [%]", "hcp_crystal.png"),
+          ("HCP_crystal", "(e) HCP at 5 %, Level 2\n(100 µm grains)", "magma", 50, "HCP fraction [%]", "hcp_crystal.png"),
           ("first_plane", "(f) share of the leading\n{111} plane in the HCP", "viridis", 100, "share [%]", "first_plane.png"))
 
 
-def vtk(path, refine=3):
+def vtk(path, refine=6):
     """The cut-out without its driven rim, for ParaView: node averages on a finer grid with the
     gyroid function (``value``), and the grains in inverse-pole-figure colours."""
     from immi_snapshots import node_average
@@ -312,11 +322,10 @@ def vtk(path, refine=3):
     add("HCP_level1b", 100 * j["hcp_5"])
     add("HCP_crystal", 100 * d["hcp_5"])
     add("first_plane", 100 * p.max(axis=1) / np.maximum(p.sum(axis=1), 1e-9))
-    g = np.full((n,) * 3, -1)
-    g[ijk] = d["grain"]
-    near = ndimage.distance_transform_edt(g < 0, return_distances=False, return_indices=True)
-    cell = tuple(np.minimum(np.floor(a).astype(int), n - 1) for a in at)
-    data["grains"] = np.round(255 * ipf_color(d["rot"].astype(float)))[g[tuple(near)][cell]].astype(np.uint8)
+    width, seed, opt = parse(SHOWN)
+    g, rot, grain_at = grains(cut_out(VOX)[0], width, seed, "f" in opt)
+    assert (g == d["grain"]).all()
+    data["grains"] = np.round(255 * ipf_color(rot))[grain_at(np.stack([lo[k] + at[k] * VOX for k in range(3)], -1))].astype(np.uint8)
     PV.write_image(path, data, origin=tuple(lo + m * VOX), spacing=VOX / refine, field_data=PV.tags("geometry", "mm", level=0.0))
     print("wrote", path, sorted(data))
 
@@ -326,7 +335,7 @@ def render(path):
     os.makedirs(PV_DIR, exist_ok=True)
     view = os.path.join(HERE, "..", "..", "tools", "paraview", "lattice_field_view.py")
     items = [f"{f}:0:{v}:{c if c == 'rgb' else c.capitalize()}:{os.path.join(PV_DIR, png)}" for f, _, c, v, _, png in PANELS]
-    subprocess.run(["xvfb-run", "-a", "pvbatch", view, path, *items, "--size", "1100,1100"], check=True, timeout=600)
+    subprocess.run(["xvfb-run", "-a", "pvbatch", view, path, *items, "--size", "1100,1100", "--scale", "0.9", "--from", "16,-24,12"], check=True, timeout=600)
 
 
 def figure():
@@ -357,7 +366,7 @@ def figure():
             ax.plot(x(r), y(r, "hcp_mean"), color=col, lw=1.4, label=lab if i == 0 else None)
     r = read("j2")
     ax.plot(x(r), y(r, "hcp_mean"), "--", color=INK, lw=1.8, label="Level 1b law (no grains)")
-    ax.set(xlabel="nominal compressive strain of the lattice [%]", ylabel="HCP in the hinge [%]", xlim=(0, 5.1), ylim=(0, None))
+    ax.set(xlabel="nominal compressive strain of the lattice [%]", ylabel="HCP in the hinge [%]", xlim=(0, 5.1), ylim=(0, 55))
     ax.set_title("(a) hinge average, three grain sets each", fontsize=9.5, loc="left", color=INK)
     ax.legend(fontsize=7.5, frameon=False, loc="upper left")
     ax = axs[1]
@@ -365,7 +374,7 @@ def figure():
     ax.scatter(g[:, 3], 100 * g[:, 1], s=g[:, 0] / g[:, 0].max() * 90, color=ORANGE, alpha=0.55, lw=0)
     ax.axhline(100 * np.average(g[:, 2], weights=g[:, 0]), color=INK, ls="--", lw=1.4)
     ax.set(xlabel="leading-partial Schmid factor of the grain", ylabel="HCP in the grain at 5 % [%]", ylim=(0, None))
-    ax.set_title("(b) one point per 100 µm grain; dashed: Level 1b", fontsize=9.5, loc="left", color=INK)
+    ax.set_title("(b) each 100 µm grain (dashed: Level 1b)", fontsize=9.5, loc="left", color=INK)
     for k, (_, title, cmap, vmax, unit, png) in enumerate(PANELS):
         ax = fig.add_axes([0.435 + 0.141 * k, 0.21, 0.135, 0.64])
         ax.imshow(plt.imread(os.path.join(PV_DIR, png)))
