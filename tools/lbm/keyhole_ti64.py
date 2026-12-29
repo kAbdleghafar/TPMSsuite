@@ -216,7 +216,10 @@ def build(args):
                              dtype=np.dtype(args.dtype).type,
                              thermal_expansion=getattr(args, "buoyancy", 0.0),
                              viscosity_model=visc_model,
-                             evap_mass_loss=getattr(args, "evap_mass_loss", False))
+                             evap_mass_loss=getattr(args, "evap_mass_loss", False),
+                             contact_angle=getattr(args, "contact_angle", None),
+                             heat_window=getattr(args, "heat_window", False),
+                             record_solidification=getattr(args, "record_solidification", False))
     tilt_rad = tuple(np.deg2rad(float(v)) for v in getattr(args, "beam_tilt", "0,0").split(","))
     md.rays = RayTracer(A0=args.A0 or d["eta_min"], k_over_n=args.k_over_n,
                         profile=getattr(args, "beam_profile", "gaussian"),
@@ -384,6 +387,12 @@ def main():
                     help="Boussinesq thermal expansion coefficient [1/K] for liquid buoyancy (e.g. 1.1e-4; 0: off)")
     ap.add_argument("--mu-T", action="store_true",
                     help="temperature-dependent Arrhenius liquid viscosity mu(T)")
+    ap.add_argument("--contact-angle", type=float, default=None, metavar="DEG",
+                    help="wetting contact angle [deg] at walls/obstacles (None: neutral 90 deg mirror)")
+    ap.add_argument("--heat-window", action="store_true",
+                    help="restrict heat conduction/enthalpy updates to thermally active bounding box")
+    ap.add_argument("--record-solidification", action="store_true",
+                    help="record G, R, cooling rate and growth direction at liquidus crossings")
     ap.add_argument("--jet-every", type=int, default=10, help="steps between vapour-jet updates")
     ap.add_argument("--checkpoint", type=float, default=20.0, help="minutes between checkpoints")
     ap.add_argument("--redo", action="store_true", help="rerun a case that has already finished")
@@ -456,6 +465,13 @@ def main():
     if args.mu_T:
         tag += "_muT"
         info["mu_T"] = True
+    if args.contact_angle is not None:
+        tag += f"_ca{args.contact_angle:g}"
+        info["contact_angle_deg"] = args.contact_angle
+    if args.heat_window:
+        info["heat_window"] = True
+    if args.record_solidification:
+        info["record_solidification"] = True
     if args.label:
         tag += f"_{args.label}"
     if args.perturb:
@@ -578,8 +594,15 @@ def main():
           f"dt {info['dt'] * 1e9:.0f} ns, tau {md.tau:.4f}", flush=True)
     res = md.run(laser, path, t_extra=args.cool, callback=cb, callback_every=every)
     info.update(log=log, finished=True, mass_error=res.mass_error, energy_balance=res.energy_balance,
-                energy_residual=res.energy_residual, absorbed_J=res.absorbed, steps=res.steps, seconds=res.seconds, window_stats=dict(md.window_stats),
+                energy_residual=res.energy_residual, absorbed_J=res.absorbed, steps=res.steps, seconds=res.seconds,
+                window_stats=dict(md.window_stats), heat_window_stats=dict(md.heat_window_stats),
+                evap_mass_lost=float(md.evap_mass_lost), evap_energy_lost=float(md.evap_energy_lost),
                 mlups=res.mlups)
+    if res.solidification is not None:
+        from tpmsfem.process.solidification import gr_fields, summary as sol_summary
+        ok_sol = gr_fields(res.solidification)[0]
+        if int(ok_sol.sum()) > 0:
+            info["solidification"] = sol_summary(res.solidification)
     final = dict(flag=res.flag.astype(np.int8), fill=res.fill.astype(np.float16), T_peak=res.T_peak.astype(np.float16))
     savez(os.path.join(args.out, f"{tag}_final.npz"), **final)
     save()

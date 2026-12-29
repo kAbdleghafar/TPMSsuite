@@ -47,7 +47,7 @@ if HAVE_NUMBA:
     @nb.njit(parallel=True, cache=True, fastmath=False)
     def stream_collide(f, flag, mass, eps, rho_g, u_prev, h, solid, Fext, K, g, wp, wm, u_limit, carry,
                        C, W, OPP, f_out, rho_out, u_out, mass_out, E_in, M_in, M_out, itype, tau0, magic, cs,
-                       order, E_out, H_lo, H_hi, tau_arr, has_tau):
+                       order, E_out, H_lo, H_hi, tau_arr, has_tau, wall_sdf, has_sdf):
         nx, ny, nz = flag.shape
         Q = C.shape[0]
         limited = 0
@@ -99,11 +99,32 @@ if HAVE_NUMBA:
                         jj = TY[1 - C[q, 1], j]
                         kk = TZ[1 - C[q, 2], k]
                         sf = flag[ii, jj, kk]
+                        fo = f[o, i, j, k]
                         if sf == WALL:
-                            fi = f[o, i, j, k]
+                            fi = fo
+                            if has_sdf:
+                                pc = wall_sdf[i, j, k]
+                                ps = wall_sdf[ii, jj, kk]
+                                if pc > 0.0 and ps < 0.0:
+                                    qw = pc / (pc - ps)
+                                    if qw < 1e-3:
+                                        qw = 1e-3
+                                    elif qw > 1.0:
+                                        qw = 1.0
+                                    if qw < 0.5:
+                                        ib = TX[1 + C[q, 0], i]
+                                        jb = TY[1 + C[q, 1], j]
+                                        kb = TZ[1 + C[q, 2], k]
+                                        bf = flag[ib, jb, kb]
+                                        if bf == LIQUID or bf == INTERFACE:
+                                            fi = 2.0 * qw * fo + (1.0 - 2.0 * qw) * f[o, ib, jb, kb]
+                                    else:
+                                        inv = 0.5 / qw
+                                        fi = inv * fo + (1.0 - inv) * f[q, i, j, k]
+                                    fs[0] -= (fi - fo)
                         else:
                             fi = f[q, ii, jj, kk]
-                        ex = fi - f[o, i, j, k]
+                        ex = fi - fo
                         J = 0.0
                         if itf:
                             if sf == GAS:

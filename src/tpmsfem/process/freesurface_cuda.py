@@ -51,7 +51,8 @@ __global__ void fs_stream_collide(
     REAL* __restrict__ mass_out, REAL* __restrict__ E_in, REAL* __restrict__ M_in, REAL* __restrict__ M_out,
     unsigned long long* limited, const int nx, const int ny, const int nz,
     const int order, REAL* __restrict__ E_out, REAL* __restrict__ H_lo, REAL* __restrict__ H_hi,
-    const REAL* __restrict__ tau_arr, const int has_tau)
+    const REAL* __restrict__ tau_arr, const int has_tau,
+    const REAL* __restrict__ wall_sdf, const int has_sdf)
 {
     const long long N = (long long)nx * ny * nz;
     const long long c = (long long)blockDim.x * blockIdx.x + threadIdx.x;
@@ -87,7 +88,31 @@ __global__ void fs_stream_collide(
         const long long s = ((long long)ii * ny + jj) * nz + kk;
         const signed char sf = flag[s];
         const REAL fo = f[o * N + c];
-        REAL fi = (sf == WALL) ? fo : f[q * N + s];
+        REAL fi;
+        if (sf == WALL) {
+            fi = fo;
+            if (has_sdf) {
+                const REAL pc = wall_sdf[c], ps = wall_sdf[s];
+                if (pc > (REAL)0.0 && ps < (REAL)0.0) {
+                    REAL qw = pc / (pc - ps);
+                    if (qw < (REAL)1e-3) qw = (REAL)1e-3;
+                    else if (qw > (REAL)1.0) qw = (REAL)1.0;
+                    if (qw < (REAL)0.5) {
+                        const int ib = wrap(i + CX[q], nx), jb = wrap(j + CY[q], ny), kb = wrap(k + CZ[q], nz);
+                        const long long b = ((long long)ib * ny + jb) * nz + kb;
+                        const signed char bf = flag[b];
+                        if (bf == LIQUID || bf == INTERFACE)
+                            fi = (REAL)2.0 * qw * fo + ((REAL)1.0 - (REAL)2.0 * qw) * f[o * N + b];
+                    } else {
+                        const REAL inv = (REAL)0.5 / qw;
+                        fi = inv * fo + ((REAL)1.0 - inv) * f[q * N + c];
+                    }
+                    fs[0] -= (fi - fo);
+                }
+            }
+        } else {
+            fi = f[q * N + s];
+        }
         REAL ex = fi - fo;
         REAL J = 0.0;
         if (itf) {
@@ -285,6 +310,58 @@ __global__ void fs_normal(const REAL* __restrict__ e, const signed char* __restr
         g[ax] = (REAL)0.5 * (mirror(e, flag, c, i, j, k, ax, 1, nx, ny, nz) - mirror(e, flag, c, i, j, k, ax, -1, nx, ny, nz));
     const REAL norm = sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]) + (REAL)1e-12;
     n[c] = g[0] / norm; n[N + c] = g[1] / norm; n[2 * N + c] = g[2] / norm;
+}
+
+// contact-angle normal correction at triple-line cells adjacent to WALL
+template<typename REAL>
+__global__ void fs_wetting_normal(const REAL* __restrict__ n_in, const signed char* __restrict__ flag,
+                                  const REAL* __restrict__ wall_sdf, const int has_sdf,
+                                  const REAL cos_th, const REAL sin_th, REAL* __restrict__ n_out,
+                                  const int nx, const int ny, const int nz)
+{
+    CELL_IJK
+    const REAL nx0 = n_in[c], ny0 = n_in[N + c], nz0 = n_in[2 * N + c];
+    n_out[c] = nx0; n_out[N + c] = ny0; n_out[2 * N + c] = nz0;
+    if (flag[c] == WALL) return;
+    const long long sxp = ((long long)wrap(i + 1, nx) * ny + j) * nz + k;
+    const long long sxm = ((long long)wrap(i - 1, nx) * ny + j) * nz + k;
+    const long long syp = ((long long)i * ny + wrap(j + 1, ny)) * nz + k;
+    const long long sym = ((long long)i * ny + wrap(j - 1, ny)) * nz + k;
+    const long long szp = ((long long)i * ny + j) * nz + wrap(k + 1, nz);
+    const long long szm = ((long long)i * ny + j) * nz + wrap(k - 1, nz);
+    const bool adj_wall = (flag[sxp] == WALL || flag[sxm] == WALL ||
+                           flag[syp] == WALL || flag[sym] == WALL ||
+                           flag[szp] == WALL || flag[szm] == WALL);
+    if (!adj_wall) return;
+    bool use_sdf = false;
+    if (has_sdf) {
+        use_sdf = (wall_sdf[sxp] < (REAL)0.0 || wall_sdf[sxm] < (REAL)0.0 ||
+                   wall_sdf[syp] < (REAL)0.0 || wall_sdf[sym] < (REAL)0.0 ||
+                   wall_sdf[szp] < (REAL)0.0 || wall_sdf[szm] < (REAL)0.0);
+    }
+    REAL wx, wy, wz;
+    if (use_sdf) {
+        wx = (REAL)0.5 * (wall_sdf[sxp] - wall_sdf[sxm]);
+        wy = (REAL)0.5 * (wall_sdf[syp] - wall_sdf[sym]);
+        wz = (REAL)0.5 * (wall_sdf[szp] - wall_sdf[szm]);
+    } else {
+        wx = (REAL)0.5 * ((flag[sxp] != WALL ? (REAL)1.0 : (REAL)0.0) - (flag[sxm] != WALL ? (REAL)1.0 : (REAL)0.0));
+        wy = (REAL)0.5 * ((flag[syp] != WALL ? (REAL)1.0 : (REAL)0.0) - (flag[sym] != WALL ? (REAL)1.0 : (REAL)0.0));
+        wz = (REAL)0.5 * ((flag[szp] != WALL ? (REAL)1.0 : (REAL)0.0) - (flag[szm] != WALL ? (REAL)1.0 : (REAL)0.0));
+    }
+    const REAL wn = sqrt(wx * wx + wy * wy + wz * wz);
+    if (wn < (REAL)1e-6) return;
+    wx /= wn; wy /= wn; wz /= wn;
+    const REAL n_mag = sqrt(nx0 * nx0 + ny0 * ny0 + nz0 * nz0);
+    if (n_mag < (REAL)1e-4) return;
+    const REAL ndw = nx0 * wx + ny0 * wy + nz0 * wz;
+    REAL tx = nx0 - ndw * wx, ty = ny0 - ndw * wy, tz = nz0 - ndw * wz;
+    const REAL tn = sqrt(tx * tx + ty * ty + tz * tz);
+    if (tn < (REAL)1e-4) return;
+    tx /= tn; ty /= tn; tz /= tn;
+    n_out[c]         = -cos_th * wx + sin_th * tx;
+    n_out[N + c]     = -cos_th * wy + sin_th * ty;
+    n_out[2 * N + c] = -cos_th * wz + sin_th * tz;
 }
 
 // curvature: minus the divergence of the normal
@@ -612,7 +689,8 @@ def _module(dtype):
     if dtype not in _MODULES:
         T = "double" if dtype == np.float64 else "float"
         names = tuple(f"{b}<{T}>" for b in ("fs_stream_collide", "fs_nb_sum", "fs_smooth_axis", "fs_normal",
-                                             "fs_curvature", "fs_conductivity", "fs_heat", "fs_ray_trace"))
+                                             "fs_wetting_normal", "fs_curvature", "fs_conductivity", "fs_heat",
+                                             "fs_ray_trace"))
         mod = cp.RawModule(code=_SRC, options=("-std=c++14",), name_expressions=names)
         fns = {n.split("<")[0]: mod.get_function(n) for n in names}
         fns["fs_nb_any"] = mod.get_function("fs_nb_any")
@@ -660,6 +738,9 @@ def stream_collide(lbm, flag, itype, rho_g, eps):
     tau_f = getattr(lbm, "tau_field", None)
     has_tau = tau_f is not None
     tau_arr = cp.ascontiguousarray(tau_f, dtype=dt) if has_tau else cp.empty(1, dt)
+    sdf = getattr(lbm, "wall_sdf", None)
+    has_sdf = sdf is not None
+    sdf_arr = cp.ascontiguousarray(sdf, dtype=dt) if has_sdf else cp.empty(1, dt)
     lim = cp.zeros(1, cp.uint64)
     g = lbm.g
     args = (cp.ascontiguousarray(lbm.f, dtype=dt), cp.ascontiguousarray(flag, dtype=cp.int8),
@@ -669,7 +750,7 @@ def stream_collide(lbm, flag, itype, rho_g, eps):
             np.int32(carry), np.int32(has_solid), np.int32(has_force), np.int32(has_K),
             cp.ascontiguousarray(itype, dtype=cp.int8), R(lbm.tau), R(lbm.magic), R(float(lbm.smagorinsky)),
             np.int32(bool(getattr(lbm, "shifted", False))), f_out, rho, u, mass, E_in, M_in, M_out, lim, np.int32(sh[0]), np.int32(sh[1]), np.int32(sh[2]),
-            np.int32(order), E_out, H_lo, H_hi, tau_arr, np.int32(has_tau))
+            np.int32(order), E_out, H_lo, H_hi, tau_arr, np.int32(has_tau), sdf_arr, np.int32(has_sdf))
     k(*_grid(N), args)
     if not carry:
         E_in = M_in = M_out = None
@@ -759,11 +840,13 @@ def smoothed_fill(flag, eps, smooth, dtype):
     return e
 
 
-def normal_curvature(flag, eps, smooth, dtype):
+def normal_curvature(flag, eps, smooth, dtype, contact_angle=None, wall_sdf=None):
     """Unit normal (3, ...) and mean curvature of the smoothed fill, as
-    ``FreeSurfaceLBM.normal_curvature``."""
+    ``FreeSurfaceLBM.normal_curvature``. When ``contact_angle`` [deg] is given, enforces the
+    wetting angle at triple-line cells adjacent to WALL."""
     import cupy as cp
     dt = np.dtype(dtype)
+    R = dt.type
     K = _module(dt)
     flag = cp.ascontiguousarray(flag, dtype=cp.int8)
     e = smoothed_fill(flag, eps, smooth, dt)
@@ -772,6 +855,13 @@ def normal_curvature(flag, eps, smooth, dtype):
     g = _grid(e.size)
     n = cp.empty((3,) + sh, dt)
     K["fs_normal"](*g, (e, flag, n) + dims)
+    if contact_angle is not None:
+        th = np.radians(float(contact_angle))
+        has_sdf = wall_sdf is not None
+        sdf_arr = cp.ascontiguousarray(wall_sdf, dtype=dt) if has_sdf else cp.empty(1, dt)
+        n_wet = cp.empty_like(n)
+        K["fs_wetting_normal"](*g, (n, flag, sdf_arr, np.int32(has_sdf), R(np.cos(th)), R(np.sin(th)), n_wet) + dims)
+        n = n_wet
     kap = cp.empty(sh, dt)
     K["fs_curvature"](*g, (n, flag, kap) + dims)
     return n, kap

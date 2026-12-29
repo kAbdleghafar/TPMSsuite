@@ -166,8 +166,34 @@ class FreeSurfaceLBM:
         # above ~10 (liquid Ti-6Al-4V at 20 m/s and 5 um: ~150), where the bare TRT blows up in
         # the bulk melt. 0: off (default).
         self.smagorinsky = 0.0
+        # optional curved-wall signed distance field (< 0 inside solid wall, >= 0 in fluid/gas)
+        # for Bouzidi linear interpolated bounce-back and smooth wall normals, plus optional
+        # wetting contact angle [deg] (0 < theta < 180; None: neutral 90-degree mirror)
+        self.wall_sdf = None
+        self.contact_angle = None
         self.steps = 0
         self._nk_cache = None          # (key, arrays kept alive, (normal, curvature))
+
+    def set_obstacle(self, sdf, contact_angle=None):
+        """Mark cells with ``sdf < 0`` as curved solid ``WALL`` obstacles and store ``wall_sdf``
+        for Bouzidi sub-cell bounce-back and smooth wetting normals. ``sdf`` has the lattice
+        shape with negative values inside the solid and positive values in fluid/gas.
+        Optionally sets ``contact_angle`` [deg]."""
+        xp = self.xp
+        phi = xp.asarray(sdf, dtype=self.dtype)
+        if phi.shape != self.shape:
+            raise ValueError(f"sdf shape {phi.shape} does not match lattice shape {self.shape}")
+        obs = phi < 0.0
+        self.wall_sdf = phi
+        if contact_angle is not None:
+            self.contact_angle = float(contact_angle)
+        if bool(xp.any(obs)):
+            self.flag = xp.where(obs, WALL, self.flag).astype(np.int8)
+            self.mass = xp.where(obs, 0.0, self.mass)
+            self.rho = xp.where(obs, 1.0, self.rho)
+            self.u = xp.where(obs[None], 0.0, self.u)
+            self._close_layer()
+        self._nk_cache = None
 
     # ------------------------------------------------------------------ basics
     def set_tau(self, tau, magic=3.0 / 16.0):
@@ -274,12 +300,12 @@ class FreeSurfaceLBM:
         Without ``eps`` the result is cached until the flag, mass or density arrays change
         (they are replaced, never edited in place), so the coupler and the step share it."""
         if eps is None:
-            key = (smooth, id(self.flag), id(self.mass), id(self.rho))
+            key = (smooth, id(self.flag), id(self.mass), id(self.rho), self.contact_angle, id(self.wall_sdf))
             if self._nk_cache is not None and self._nk_cache[0] == key:
                 return self._nk_cache[2]
             res = self._normal_curvature(smooth, None)
             # keep the arrays alive so that their ids stay unique while cached
-            self._nk_cache = (key, (self.flag, self.mass, self.rho), res)
+            self._nk_cache = (key, (self.flag, self.mass, self.rho, self.wall_sdf), res)
             return res
         return self._normal_curvature(smooth, eps)
 
@@ -287,15 +313,52 @@ class FreeSurfaceLBM:
         xp = self.xp
         if self.kernel == "cuda":
             from .freesurface_cuda import normal_curvature
-            return normal_curvature(self.flag, self.fill if eps is None else eps, smooth, self.dtype)
+            return normal_curvature(self.flag, self.fill if eps is None else eps, smooth, self.dtype,
+                                    contact_angle=self.contact_angle, wall_sdf=self.wall_sdf)
         wall = self.flag == WALL
         e = self.smoothed_fill(smooth, eps)
         sm = self._shift_mirror
         g = [0.5 * (sm(e, ax, 1, wall) - sm(e, ax, -1, wall)) for ax in range(3)]
         norm = xp.sqrt(g[0] ** 2 + g[1] ** 2 + g[2] ** 2) + 1e-12
         n = [gi / norm for gi in g]
+        if self.contact_angle is not None:
+            n = self._apply_contact_angle(n, wall)
         div = sum(0.5 * (sm(n[ax], ax, 1, wall) - sm(n[ax], ax, -1, wall)) for ax in range(3))
         return xp.stack(n), -div
+
+    def _apply_contact_angle(self, n, wall):
+        """Enforce wetting contact angle ``self.contact_angle`` [deg] on triple-line cells
+        adjacent to WALL: n_wet = -cos(theta) * n_wall + sin(theta) * t_hat."""
+        xp = self.xp
+        adj_wall = xp.zeros(self.shape, dtype=bool)
+        for ax in range(3):
+            adj_wall |= xp.roll(wall, -1, ax) | xp.roll(wall, 1, ax)
+        adj = (~wall) & adj_wall
+        if not bool(xp.any(adj)):
+            return n
+        non_wall = (~wall).astype(self.dtype)
+        gw_bin = [0.5 * (xp.roll(non_wall, -1, ax) - xp.roll(non_wall, 1, ax)) for ax in range(3)]
+        if self.wall_sdf is not None:
+            phi = self.wall_sdf
+            neg = phi < 0.0
+            use_sdf = xp.zeros(self.shape, dtype=bool)
+            for ax in range(3):
+                use_sdf |= xp.roll(neg, -1, ax) | xp.roll(neg, 1, ax)
+            gw_sdf = [0.5 * (xp.roll(phi, -1, ax) - xp.roll(phi, 1, ax)) for ax in range(3)]
+            gw = [xp.where(use_sdf, gw_sdf[ax], gw_bin[ax]) for ax in range(3)]
+        else:
+            gw = gw_bin
+        wn = xp.sqrt(gw[0] ** 2 + gw[1] ** 2 + gw[2] ** 2)
+        nw = [gw[ax] / xp.maximum(wn, 1e-12) for ax in range(3)]
+        n_mag = xp.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
+        ndw = n[0] * nw[0] + n[1] * nw[1] + n[2] * nw[2]
+        t = [n[ax] - ndw * nw[ax] for ax in range(3)]
+        tn = xp.sqrt(t[0] ** 2 + t[1] ** 2 + t[2] ** 2)
+        apply = adj & (wn >= 1e-6) & (n_mag >= 1e-4) & (tn >= 1e-4)
+        th = float(np.radians(float(self.contact_angle)))
+        cth, sth = float(np.cos(th)), float(np.sin(th))
+        th_safe = xp.maximum(tn, 1e-12)
+        return [xp.where(apply, -cth * nw[ax] + sth * (t[ax] / th_safe), n[ax]) for ax in range(3)]
 
     def curvature(self):
         return self.normal_curvature()[1]
@@ -404,7 +467,24 @@ class FreeSurfaceLBM:
                 continue
             src = _roll(xp, flag, c)
             o = OPP[i]
-            fi = xp.where(src == WALL, f[o], fi)
+            if self.wall_sdf is not None:
+                phi_c = self.wall_sdf
+                phi_s = _roll(xp, phi_c, c)
+                use_b = (src == WALL) & (phi_c > 0.0) & (phi_s < 0.0)
+                if bool(use_b.any()):
+                    qw = xp.clip(phi_c / xp.where(use_b, phi_c - phi_s, 1.0), 1e-3, 1.0)
+                    bf = _nb(xp, flag, c)
+                    b_ok = (bf == LIQUID) | (bf == INTERFACE)
+                    fi_lt = xp.where(b_ok, 2.0 * qw * f[o] + (1.0 - 2.0 * qw) * _nb(xp, f[o], c), f[o])
+                    inv = 0.5 / xp.maximum(qw, 0.5)
+                    fi_ge = inv * f[o] + (1.0 - inv) * f[i]
+                    fi_wall = xp.where(use_b, xp.where(qw < 0.5, fi_lt, fi_ge), f[o])
+                    fs[0] = fs[0] - xp.where(use_b, fi_wall - f[o], 0.0)
+                else:
+                    fi_wall = f[o]
+                fi = xp.where(src == WALL, fi_wall, fi)
+            else:
+                fi = xp.where(src == WALL, f[o], fi)
             ex = fi - f[o]                                   # mass exchange uses the streamed values
             if self.interface_rules:
                 # between interface cells of different types: drain-only / fill-only (Thuerey)
@@ -549,13 +629,15 @@ class FreeSurfaceLBM:
         E_out, H_lo, H_hi = (np.empty(sh), np.empty(sh), np.empty(sh)) if order == 2 else (np.empty((1, 1, 1)),) * 3
         has_tau = self.tau_field is not None
         tau_arr = np.ascontiguousarray(self.tau_field, dtype=np.float64) if has_tau else np.empty((1, 1, 1))
+        has_sdf = self.wall_sdf is not None
+        sdf_arr = np.ascontiguousarray(self.wall_sdf, dtype=np.float64) if has_sdf else np.empty((1, 1, 1))
         n_lim = stream_collide(self.f, np.ascontiguousarray(flag), self.mass, np.ascontiguousarray(self.fill),
                                np.ascontiguousarray(rho_g), self.u, h, np.ascontiguousarray(solid),
                                np.ascontiguousarray(force), np.ascontiguousarray(damp), self.g.astype(np.float64),
                                self.w_plus, self.w_minus, float(self.u_limit or 0.0), carry, C, W, OPP,
                                f_out, rho, u, mass, E_in, M_in, M_out, np.ascontiguousarray(self._itype(flag, itf)),
                                self.tau, self.magic, float(self.smagorinsky), order, E_out, H_lo, H_hi,
-                               tau_arr, has_tau)
+                               tau_arr, has_tau, sdf_arr, has_sdf)
         self.limited = max(self.limited, int(n_lim))
         self.f, self.rho, self.u, self.mass = f_out, rho, u, mass
         if carry and order == 2:
@@ -850,6 +932,7 @@ class LBMResult:
     seconds: float
     mlups: float
     energy_residual: float = 0.0   # part of the energy error booked by the bounded transport (relative)
+    solidification: object = None  # optional MeltPoolResult-compatible G/R thermal history
 
 
 class FreeSurfaceMeltPool:
@@ -868,7 +951,8 @@ class FreeSurfaceMeltPool:
                  dtype=np.float64, magic: float = 3.0 / 16.0, smooth_surface_tension: bool = True,
                  dsigma_dT: float = 0.0, evaporation=None, recoil_factor: float = 0.54, emissivity: float = 0.0,
                  T_ambient: float = 25.0, gravity=(0.0, 0.0, -9.81), energy_transport: str = "fv",
-                 thermal_expansion: float = 0.0, viscosity_model=None, evap_mass_loss: bool = False):
+                 thermal_expansion: float = 0.0, viscosity_model=None, evap_mass_loss: bool = False,
+                 contact_angle=None, heat_window: bool = False, record_solidification: bool = False):
         th = material.thermal
         self.xp = xp = get_xp()
         self.dtype = dtype
@@ -920,6 +1004,8 @@ class FreeSurfaceMeltPool:
         g_lat = tuple(float(g) * dt * dt / dx for g in gravity)
         self.lbm = FreeSurfaceLBM(flag, fill, tau=tau, sigma=sigma_lat if smooth_surface_tension else 0.0,
                                   magic=magic, dtype=dtype, gravity=g_lat)
+        if contact_angle is not None:
+            self.lbm.contact_angle = float(contact_angle)
         self.mushy_C = float(mushy_C)
         self.tau, self.sigma_lat, self.sigma = tau, sigma_lat, float(sigma)
         # heat
@@ -999,6 +1085,16 @@ class FreeSurfaceMeltPool:
         self.window_halo = 4               # frozen cells around the box on its inner faces
         self.window_full = 0.85            # above this share of the domain: no window
         self.window_stats = dict(steps=0, windowed=0, skipped=0, cell_share=0.0)
+        # thermal active-box acceleration: when True, _heat_step restricts conduction and enthalpy
+        # updates to a padded bounding box around thermally active cells (|T - T0| > heat_T_margin
+        # or nonzero q / loss). Zero flux at the padded box boundary keeps energy exact.
+        self.heat_window = bool(heat_window)
+        self.heat_T_margin = 1e-3          # [degC] deviation from T0 that activates a cell
+        self.heat_window_full = 0.85       # above this share of the domain: run full heat step
+        self.heat_window_stats = dict(steps=0, windowed=0, skipped=0, cell_share=0.0)
+        # solidification G-R history recording: when True, run() tracks liquidus crossings and
+        # populates res.solidification (compatible with tpmsfem.process.solidification)
+        self.record_solidification = bool(record_solidification)
         self._delta_cache = None           # (lbm step, surface area per interface cell) outside the box
         # heat-capacity floor of nearly empty interface cells: low enough to hold their heat,
         # high enough for the explicit conduction step to stay stable (6 alpha dt / dx^2 / cap < 1)
@@ -1007,7 +1103,36 @@ class FreeSurfaceMeltPool:
         self.powder_label = None
         self.powder_contact = 1.0
 
-    # ------------------------------------------------------------------ powder
+    # ------------------------------------------------------------------ obstacles & TPMS
+    def set_obstacle(self, field_or_sdf, *, units: str = "auto", z_max=None, contact_angle=None):
+        """Embed a curved solid obstacle (e.g. a :class:`tpmsfem.geometry.TPMS` or
+        :class:`tpmsfem.geometry.Field`, or a 3-D signed distance array with ``sdf < 0`` inside
+        solid) as ``WALL`` cells with Bouzidi sub-cell bounce-back and smooth wetting normals.
+
+        ``units``: ``"auto"`` uses mm for :class:`tpmsfem.geometry.Field` instances and m for
+        plain callables; pass ``"mm"`` or ``"m"`` explicitly if needed. ``z_max`` [m]: optional
+        build-height clip (``sdf = max(sdf, z - z_max)``) leaving gas/powder headroom above."""
+        if callable(field_or_sdf):
+            from ..geometry.fields import Field
+            use_mm = (units == "mm") or (units == "auto" and isinstance(field_or_sdf, Field))
+            scale = 1e3 if use_mm else 1.0
+            X, Y, Z = np.meshgrid(self.x * scale, self.y * scale, self.z * scale, indexing="ij")
+            sdf = np.asarray(asnumpy(field_or_sdf(X, Y, Z)), dtype=np.float64)
+            if use_mm:
+                sdf = sdf * 1e-3                                  # mm -> m
+        else:
+            sdf = np.asarray(field_or_sdf, dtype=np.float64)
+        if z_max is not None:
+            Z_m = self.z[None, None, :]
+            sdf = np.maximum(sdf, Z_m - float(z_max))
+        self.lbm.set_obstacle(sdf, contact_angle=contact_angle)
+        obs = self.xp.asarray(sdf < 0.0)
+        self.H = self.xp.where(obs, self.H_ref, self.H)
+        self.T = self.xp.where(obs, self.T0, self.T)
+        self._delta_cache = None
+        return sdf
+
+    # ------------------------------------------------------------------ powder & recoat
     def set_powder(self, label, contact=None, target=0.02):
         """Give the powder particles point-like contacts. ``label``: the particle of each cell
         (``powder.voxelise(..., labels=True)``; -1 for dense metal and gas). Until a cell melts,
@@ -1026,6 +1151,98 @@ class FreeSurfaceMeltPool:
         self.powder_label = self.xp.asarray(lab)
         self.powder_contact = float(contact)
         return self.powder_contact, k, k1
+
+    def recoat(self, layer: float, *, floor=None, d50: float = 30e-6, sigma_ln: float = 0.25,
+               d_min: float = 15e-6, d_max: float = 45e-6, seed: int = 0, contact=None,
+               target_k: float = 0.02, T_powder=None, sub: int = 3, **rain_kwargs):
+        """Spread a fresh blade-leveled powder layer of nominal thickness ``layer`` [m] onto the
+        actual solidified surface topography :meth:`surface_height`.
+
+        Existing solidified metal (``powder_label == -1``) and buried subsurface pores are left
+        untouched. Particles settle into depressions/craters via :func:`powder.rain_powder` with
+        a bilinear heightfield floor and are leveled by the recoater blade at ``floor + layer``
+        (default ``floor``: median interior surface height). Updates lattice flags, fill,
+        populations, enthalpy, temperature, and powder contact labels, and resets ``self.t = 0``
+        so the next :meth:`run` scans Layer N+1 cleanly. Returns the new :class:`PowderBed`."""
+        from .powder import contact_factor, heightfield_fn, rain_powder, voxelise
+        xp, dx = self.xp, self.dx
+        nx, ny, nz = self.shape
+        surf = asnumpy(self.surface_height())
+        if floor is None:
+            interior = surf[1:-1, 1:-1] if (nx > 2 and ny > 2) else surf
+            floor = float(np.median(interior))
+        else:
+            floor = float(floor)
+        top = floor + float(layer)
+        max_top = (nz - 2) * dx
+        if top > max_top + 1e-12:
+            raise ValueError(
+                f"recoat blade height {top * 1e6:.1f} um exceeds domain interior {(nz - 2) * dx * 1e6:.1f} um; "
+                f"increase nz to at least {int(np.ceil(top / dx)) + 2}")
+        extent = (dx, (nx - 1) * dx, dx, (ny - 1) * dx)
+        fh = heightfield_fn(surf, dx)
+        bed = rain_powder(extent, floor=floor, layer=float(layer), d50=d50, sigma_ln=sigma_ln,
+                          d_min=d_min, d_max=d_max, seed=seed, floor_height=fh, **rain_kwargs)
+        p_fill, p_lab = voxelise(bed, dx, self.shape, sub=sub, labels=True)
+        flag_np = asnumpy(self.lbm.flag).copy()
+        mass_np = asnumpy(self.lbm.mass).copy()
+        rho_np = asnumpy(self.lbm.rho).copy()
+        Z_c = self.z[None, None, :]
+        # guard: only populate GAS cells at or above the local surface height (never fill buried pores)
+        add_mask = (flag_np == GAS) & (p_fill >= 0.02) & (Z_c >= surf[:, :, None] - 0.5 * dx)
+        if np.any(add_mask):
+            fill_new = np.clip(p_fill, 0.0, 1.0)
+            new_flag = flag_np.copy()
+            new_flag[add_mask] = LIQUID
+            gas_now = new_flag == GAS
+            nbgas = np.zeros(self.shape, bool)
+            for c in C[1:]:
+                nbgas |= np.roll(gas_now, shift=(-c[0], -c[1], -c[2]), axis=(0, 1, 2))
+            new_itf = add_mask & (nbgas | (fill_new < 1.0))
+            new_flag[new_itf] = INTERFACE
+            # enclosed partly-filled newly added necks become full liquid (as in __init__)
+            enc_new = add_mask & (new_flag == INTERFACE) & ~nbgas
+            new_flag[enc_new] = LIQUID
+            fill_new[enc_new] = 1.0
+            # previously exposed interface cells now completely buried under new powder become LIQUID
+            enc_old = (flag_np == INTERFACE) & ~nbgas
+            new_flag[enc_old] = LIQUID
+            mass_np[add_mask] = fill_new[add_mask]
+            mass_np[enc_old] = rho_np[enc_old]
+            rho_np[add_mask] = 1.0
+            add_d = xp.asarray(add_mask)
+            self.lbm.flag = xp.asarray(new_flag, dtype=np.int8)
+            self.lbm.mass = xp.asarray(mass_np, dtype=self.dtype)
+            self.lbm.rho = xp.asarray(rho_np, dtype=self.dtype)
+            self.lbm.u = xp.where(add_d[None], 0.0, self.lbm.u)
+            self.lbm._feq_cells(add_d, self.lbm.rho, self.lbm.u)
+            Tp = self.T0 if T_powder is None else float(T_powder)
+            Hp = float(np.interp(Tp, asnumpy(self._tt), asnumpy(self._HH)))
+            self.T = xp.where(add_d, Tp, self.T)
+            self.H = xp.where(add_d, Hp, self.H)
+            # update powder labels: keep existing dense (-1) and unmelted Layer N particles;
+            # offset new particle IDs so they never collide with remaining Layer N particles
+            if self.powder_label is None:
+                lab_all = np.full(self.shape, -1, np.int32)
+                offset = 0
+            else:
+                lab_all = asnumpy(self.powder_label).copy()
+                offset = max(0, int(lab_all.max()) + 1)
+            lab_all[add_mask] = np.where(p_lab[add_mask] >= 0, p_lab[add_mask] + offset, -1)
+            if contact is None:
+                try:
+                    c_fac, _, _ = contact_factor(p_fill, p_lab, target_k, self.eps_min)
+                except ValueError:
+                    c_fac = self.powder_contact if self.powder_label is not None else float(target_k)
+            else:
+                c_fac = float(contact)
+            self.powder_label = xp.asarray(lab_all, dtype=np.int32)
+            self.powder_contact = float(c_fac)
+        self.lbm._nk_cache = None
+        self._delta_cache = None
+        self._resume_acc = None
+        self.t = 0.0
+        return bed
 
     def _contact_scale(self, a_, b_):
         """Conductance factor of the faces between the slices a_ and b_ (powder contacts)."""
@@ -1229,6 +1446,31 @@ class FreeSurfaceMeltPool:
         lattice compressions)."""
         return self.lbm.fill if self.heat_weight == "fill" else self.lbm.mass
 
+    def _heat_window_box(self, q, loss):
+        """Padded 3-D slice around thermally active cells (|T - T0| > heat_T_margin or nonzero
+        q / loss); returns None when nothing is active, or full-domain slices when the box
+        exceeds ``heat_window_full``."""
+        xp = self.xp
+        nx, ny, nz = self.shape
+        active = xp.abs(self.T - self.T0) > self.heat_T_margin
+        if q is not None and not np.isscalar(q):
+            active = active | (xp.abs(q) > 1.0)
+        if loss is not None:
+            active = active | (xp.abs(loss) > 1.0)
+        sl = []
+        for a, axes in enumerate(((1, 2), (0, 2), (0, 1))):
+            idx = np.flatnonzero(asnumpy(active.any(axis=axes)))
+            if idx.size == 0:
+                return None
+            n = self.shape[a]
+            # 2-cell halo: explicit 1-step conduction has 1-cell stencil, so boundary fluxes are zero
+            sl.append(slice(max(int(idx[0]) - 2, 0), min(int(idx[-1]) + 3, n)))
+        sl = tuple(sl)
+        share = float(np.prod([s.stop - s.start for s in sl])) / float(nx * ny * nz)
+        if share >= self.heat_window_full:
+            return (slice(0, nx), slice(0, ny), slice(0, nz))
+        return sl
+
     def _heat_step(self, q, loss=None):
         """Advance the enthalpy one step, conservatively. A cell's heat capacity is its metal
         mass m. Each face's conductance is scaled by min(1, m_a / eps_min, m_b / eps_min), so a
@@ -1238,21 +1480,63 @@ class FreeSurfaceMeltPool:
         Sources and surface losses go in with a capacity floored at ``eps_min``. Returns the
         energy [J] that ``q`` and ``loss`` [W/m^3] put in and took out."""
         xp, dx, dt = self.xp, self.dx, self.dt
+        sl = None
+        if self.heat_window:
+            self.heat_window_stats["steps"] += 1
+            box = self._heat_window_box(q, loss)
+            if box is None:
+                self.heat_window_stats["skipped"] += 1
+                return 0.0, 0.0
+            if tuple(s.stop - s.start for s in box) != tuple(self.shape):
+                sl = box
+                self.heat_window_stats["windowed"] += 1
+                self.heat_window_stats["cell_share"] += (
+                    float(np.prod([s.stop - s.start for s in sl])) / float(np.prod(self.shape)))
         if self.lbm.kernel == "cuda" and self._uniform_table:
             from .freesurface_cuda import heat_step
-            self.H, self.T, e_in, e_out = heat_step(
-                self.lbm.flag, self.T, self.H, self._weight(), self.lbm.u, q, loss, self.energy_transport != "lbm",
-                dx, dt, self.eps_min, self._tt, self._kT, self._HH, self.dtype,
-                label=self.powder_label, contact=self.powder_contact)
-            self._melt_powder()
+            if sl is None:
+                self.H, self.T, e_in, e_out = heat_step(
+                    self.lbm.flag, self.T, self.H, self._weight(), self.lbm.u, q, loss,
+                    self.energy_transport != "lbm", dx, dt, self.eps_min, self._tt, self._kT, self._HH,
+                    self.dtype, label=self.powder_label, contact=self.powder_contact)
+                self._melt_powder()
+                return e_in, e_out
+            q_s = q[sl] if (q is not None and not np.isscalar(q)) else q
+            l_s = loss[sl] if loss is not None else None
+            u_s = self.lbm.u[(slice(None),) + sl] if self.energy_transport != "lbm" else self.lbm.u
+            lab_s = self.powder_label[sl] if self.powder_label is not None else None
+            H_s, T_s, e_in, e_out = heat_step(
+                self.lbm.flag[sl], self.T[sl], self.H[sl], self._weight()[sl], u_s, q_s, l_s,
+                self.energy_transport != "lbm", dx, dt, self.eps_min, self._tt, self._kT, self._HH,
+                self.dtype, label=lab_s, contact=self.powder_contact)
+            self.H[sl] = H_s
+            self.T[sl] = T_s
+            if self.powder_label is not None:
+                self.powder_label[sl] = xp.where(T_s >= self.Ts, -1, self.powder_label[sl]).astype(np.int32)
             return e_in, e_out
-        T, H = self.T, self.H
-        m = self.metal()
-        k = xp.interp(T.ravel(), self._tt, self._kT).reshape(T.shape)
-        u = self.lbm.u * (dx / dt)                                            # m/s
-        mass = xp.maximum(xp.where(m, self._weight(), 0.0), 0.0)
+        if sl is None:
+            T, H = self.T, self.H
+            m = self.metal()
+            w_arr = self._weight()
+            u_arr = self.lbm.u
+            q_s, l_s = q, loss
+            lab_s = self.powder_label
+            sh = self.shape
+        else:
+            T, H = self.T[sl], self.H[sl]
+            fl_s = self.lbm.flag[sl]
+            m = (fl_s == LIQUID) | (fl_s == INTERFACE)
+            w_arr = self._weight()[sl]
+            u_arr = self.lbm.u[(slice(None),) + sl]
+            q_s = q[sl] if (q is not None and not np.isscalar(q)) else q
+            l_s = loss[sl] if loss is not None else None
+            lab_s = self.powder_label[sl] if self.powder_label is not None else None
+            sh = T.shape
+        k = xp.interp(T.ravel(), self._tt, self._kT).reshape(sh)
+        u = u_arr * (dx / dt)                                                 # m/s
+        mass = xp.maximum(xp.where(m, w_arr, 0.0), 0.0)
         s_cell = xp.clip(mass / self.eps_min, 0.0, 1.0)
-        div = xp.zeros(self.shape, dtype=self.dtype)
+        div = xp.zeros(sh, dtype=self.dtype)
         for ax in range(3):
             a_ = [slice(None)] * 3
             b_ = [slice(None)] * 3
@@ -1261,8 +1545,10 @@ class FreeSurfaceMeltPool:
             both = m[a_] & m[b_]
             ka, kb = k[a_], k[b_]
             kf = 2.0 * ka * kb / (ka + kb)
-            if self.powder_label is not None:
-                kf = kf * self._contact_scale(a_, b_)
+            if lab_s is not None:
+                la, lb = lab_s[a_], lab_s[b_]
+                cross = (la != lb) & ((la >= 0) | (lb >= 0))
+                kf = kf * xp.where(cross, self.powder_contact, 1.0).astype(self.dtype)
             flux = xp.where(both, kf * (T[b_] - T[a_]) / dx, 0.0)              # W/m^2 into a
             if self.energy_transport != "lbm":
                 # advection (upwind), face velocity = mean of the two cells
@@ -1275,14 +1561,21 @@ class FreeSurfaceMeltPool:
         cap = xp.maximum(mass, self.eps_min)
         live = m & (mass > 1e-9)
         dH = dt * div / xp.maximum(mass, 1e-9)
-        src = q - (loss if loss is not None else 0.0)
+        src = q_s - (l_s if l_s is not None else 0.0)
         dH = dH + dt * src / cap
-        self.H = xp.where(live, H + dH, H)
-        self.T = xp.where(m, self._T_of_H(self.H), self.T)
+        H_new = xp.where(live, H + dH, H)
+        T_new = xp.where(m, self._T_of_H(H_new), T)
+        if sl is None:
+            self.H, self.T = H_new, T_new
+            self._melt_powder()
+        else:
+            self.H[sl] = H_new
+            self.T[sl] = T_new
+            if self.powder_label is not None:
+                self.powder_label[sl] = xp.where(T_new >= self.Ts, -1, self.powder_label[sl]).astype(np.int32)
         frac = xp.where(live, mass / cap, 0.0)
-        e_in = float(xp.sum(frac * q)) * dx ** 3 * dt if not np.isscalar(q) else 0.0
-        e_out = float(xp.sum(frac * loss)) * dx ** 3 * dt if loss is not None else 0.0
-        self._melt_powder()
+        e_in = float(xp.sum(frac * q_s)) * dx ** 3 * dt if (q_s is not None and not np.isscalar(q_s)) else 0.0
+        e_out = float(xp.sum(frac * l_s)) * dx ** 3 * dt if l_s is not None else 0.0
         return e_in, e_out
 
     def _surface_temperature(self, n, depths=None, max_shift=1500.0):
@@ -1625,6 +1918,31 @@ class FreeSurfaceMeltPool:
             b.content, b.next_id, b.released, b.formed = s["content"], s["next_id"], s["released"], s["formed"]
             b.hot = s.get("hot", {})
 
+    def _metal_grad_T(self, T, metal_mask, mask):
+        """Thermal gradient components [K/mm] at the cells of ``mask``, using only neighbouring
+        metal cells (central difference when both neighbours are metal, one-sided at free
+        surfaces and domain faces)."""
+        xp = self.xp
+        h_mm = self.dx * 1e3
+        idx = xp.nonzero(mask)
+        comps = []
+        for ax in range(3):
+            n = T.shape[ax]
+            i = idx[ax]
+            ip = xp.minimum(i + 1, n - 1)
+            im = xp.maximum(i - 1, 0)
+            sel_p, sel_m = list(idx), list(idx)
+            sel_p[ax], sel_m[ax] = ip, im
+            mp = metal_mask[tuple(sel_p)] & (ip != i)
+            mm = metal_mask[tuple(sel_m)] & (im != i)
+            Tc = T[idx].astype(xp.float64)
+            Tp = xp.where(mp, T[tuple(sel_p)].astype(xp.float64), Tc)
+            Tm = xp.where(mm, T[tuple(sel_m)].astype(xp.float64), Tc)
+            span = (mp.astype(xp.float64) + mm.astype(xp.float64)) * h_mm
+            d = xp.where(span > 0.0, (Tp - Tm) / xp.maximum(span, 1e-30), 0.0)
+            comps.append(d)
+        return comps
+
     # ------------------------------------------------------------------ run
     def run(self, laser, path, t_extra: float = 0.0, verbose: bool = False, frozen_flow: bool = False,
             snapshot_every: int = 0, callback=None, callback_every: int = 0):
@@ -1659,11 +1977,22 @@ class FreeSurfaceMeltPool:
             T_peak = acc["T_peak"] if acc["T_peak"] is not None else self.T.copy()
         self._acc = dict(m0=m0, E0=E0, absorbed=absorbed, n=n)
         self._T_peak = T_peak
+        rec_sol = bool(self.record_solidification)
+        if rec_sol:
+            n_melt = xp.zeros(self.shape, dtype=np.int32)
+            t_melt = xp.full(self.shape, np.nan, dtype=np.float64)
+            t_sol = xp.full(self.shape, np.nan, dtype=np.float64)
+            cr = xp.full(self.shape, np.nan, dtype=np.float64)
+            G_arr = xp.full(self.shape, np.nan, dtype=np.float64)
+            gdir = xp.full(self.shape + (3,), np.nan, dtype=np.float64)
         t_start = time.perf_counter()
         n0 = n
         snaps = []
         q_rays, P_rays, iseg = None, None, 0
         while self.t < t_end - 1e-15:
+            if rec_sol:
+                T_prev = self.T.copy()
+                m_prev = self.metal()
             tm = self.t + 0.5 * dt
             q = None
             xl = yl = None
@@ -1720,7 +2049,26 @@ class FreeSurfaceMeltPool:
             e_in, e_out = self._heat_step(q if q is not None else 0.0, loss)
             absorbed += e_in
             self.lost += e_out
-            T_peak = xp.maximum(T_peak, xp.where(self.metal(), self.T, -1e9))
+            m_now = self.metal()
+            if rec_sol:
+                T_now = self.T
+                up = m_now & (T_now >= self.Tl) & (~m_prev | (T_prev < self.Tl))
+                if bool(up.any()):
+                    frac = xp.where(m_prev[up],
+                                    (self.Tl - T_prev[up]) / xp.maximum(T_now[up] - T_prev[up], 1e-12),
+                                    0.5)
+                    t_melt[up] = self.t + frac * dt
+                    n_melt[up] += 1
+                down = m_now & m_prev & (T_prev >= self.Tl) & (T_now < self.Tl)
+                if bool(down.any()):
+                    frac = (T_prev[down] - self.Tl) / xp.maximum(T_prev[down] - T_now[down], 1e-12)
+                    t_sol[down] = self.t + frac * dt
+                    cr[down] = (T_prev[down] - T_now[down]) / dt
+                    gv = self._metal_grad_T(T_now, m_now, down)
+                    g_mag = xp.sqrt(gv[0] ** 2 + gv[1] ** 2 + gv[2] ** 2)
+                    G_arr[down] = g_mag
+                    gdir[down] = xp.stack(gv, axis=-1) / xp.maximum(g_mag, 1e-30)[:, None]
+            T_peak = xp.maximum(T_peak, xp.where(m_now, self.T, -1e9))
             self.t += dt
             n += 1
             self._acc["absorbed"], self._acc["n"], self._T_peak = absorbed, n, T_peak
@@ -1736,10 +2084,24 @@ class FreeSurfaceMeltPool:
         secs = time.perf_counter() - t_start
         E1 = self.energy()
         um = float(xp.sqrt((self.lbm.u ** 2).sum(axis=0)).max()) * dx / dt
-        res = LBMResult(dx, dt, asnumpy(self.T), asnumpy(T_peak), asnumpy(self.lbm.flag), asnumpy(self.lbm.fill),
+        ebal = ((E1 - E0) + self.evap_energy_lost - absorbed + self.lost) / max(absorbed, 1e-30)
+        T_np, Tp_np = asnumpy(self.T), asnumpy(T_peak)
+        sol_res = None
+        if rec_sol:
+            from .meltpool import MeltPoolResult
+            Gn = asnumpy(G_arr)
+            cr_n = asnumpy(cr)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                Rn = cr_n / Gn
+            sol_res = MeltPoolResult(
+                dx * 1e3, self.x * 1e3, self.y * 1e3, self.z * 1e3, T_np, Tp_np,
+                asnumpy(n_melt), asnumpy(t_melt), asnumpy(t_sol), cr_n, Gn, Rn, asnumpy(gdir),
+                {}, [], dt, n, secs, False, self.Ts, self.Tl, absorbed, ebal,
+            )
+        res = LBMResult(dx, dt, T_np, Tp_np, asnumpy(self.lbm.flag), asnumpy(self.lbm.fill),
                         asnumpy(self.surface_height()), um, (self.lbm.total_mass() + self.evap_mass_lost - m0) / m0,
-                        ((E1 - E0) + self.evap_energy_lost - absorbed + self.lost) / max(absorbed, 1e-30), absorbed, n, secs,
+                        ebal, absorbed, n, secs,
                         (n - n0) * np.prod(self.shape) / secs / 1e6,
-                        self.lbm.h_residual * dx ** 3 / max(absorbed, 1e-30))
+                        self.lbm.h_residual * dx ** 3 / max(absorbed, 1e-30), sol_res)
         res.snapshots = snaps
         return res

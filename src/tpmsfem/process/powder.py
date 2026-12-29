@@ -45,6 +45,44 @@ def particle_sizes(n, d50=30e-6, sigma_ln=0.25, d_min=15e-6, d_max=45e-6, rng=No
     return out[:n]
 
 
+def heightfield_fn(surface_z, dx: float, origin=(0.0, 0.0)):
+    """Bilinear interpolator ``floor_height(x, y) -> z`` [m] over a 2-D height array
+    ``surface_z`` (shape ``(nx, ny)``, e.g. from ``FreeSurfaceMeltPool.surface_height()``)
+    sampled at cell centres ``origin + (i + 0.5) * dx``. Ready to pass as ``floor_height``
+    to :func:`rain_powder` for multi-layer topography recoating."""
+    H = np.asarray(surface_z, dtype=np.float64)
+    if H.ndim != 2:
+        raise ValueError(f"surface_z must be 2-D, got shape {H.shape}")
+    nx, ny = H.shape
+    x0, y0 = float(origin[0]), float(origin[1])
+    inv_dx = 1.0 / float(dx)
+
+    def floor_height(x, y):
+        fx = (x - x0) * inv_dx - 0.5
+        fy = (y - y0) * inv_dx - 0.5
+        i0 = int(np.floor(fx))
+        j0 = int(np.floor(fy))
+        tx = fx - i0
+        ty = fy - j0
+        if i0 < 0:
+            i0, i1, tx = 0, 0, 0.0
+        elif i0 >= nx - 1:
+            i0, i1, tx = nx - 1, nx - 1, 0.0
+        else:
+            i1 = i0 + 1
+        if j0 < 0:
+            j0, j1, ty = 0, 0, 0.0
+        elif j0 >= ny - 1:
+            j0, j1, ty = ny - 1, ny - 1, 0.0
+        else:
+            j1 = j0 + 1
+        z0 = H[i0, j0] * (1.0 - tx) + H[i1, j0] * tx
+        z1 = H[i0, j1] * (1.0 - tx) + H[i1, j1] * tx
+        return float(z0 * (1.0 - ty) + z1 * ty)
+
+    return floor_height
+
+
 def rain_powder(extent, floor, layer, d50=30e-6, sigma_ln=0.25, d_min=15e-6, d_max=45e-6, seed=0,
                 n_try=4, reach=1.0, roll=True, floor_height=None, max_particles=200000, patience=400):
     """Spread one powder layer over ``extent = (x0, x1, y0, y1)`` [m] on a floor at height
