@@ -76,6 +76,8 @@ def test_solute_depletion_and_raoult_feedback():
     hot_surf = (res.flag == INTERFACE) & (res.T_peak > 2400.0)
     assert np.any(hot_surf)
     assert float(res.solute[hot_surf].min()) < md.solute_x0 - 1e-4
+    # discrete maximum principle: volatile Al can never pile up above nominal x0 at free surfaces
+    assert float(res.solute.max()) <= md.solute_x0 + 1e-12
     # cold solid away from melt pool stays strictly at x0
     cold = (res.flag == LIQUID) & (res.T_peak < md.Ts)
     assert np.allclose(res.solute[cold], md.solute_x0, atol=1e-12)

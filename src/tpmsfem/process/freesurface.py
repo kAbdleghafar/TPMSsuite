@@ -1773,21 +1773,26 @@ class FreeSurfaceMeltPool:
         x = self.solute
         mass = xp.maximum(self.lbm.mass, 0.0)
         cap = xp.maximum(mass, self.eps_min)
-        s_cell = xp.clip(mass / self.eps_min, 0.0, 1.0)
         u = self.lbm.u * (dx / dt)
-        div = xp.zeros(self.shape, dtype=self.dtype)
+        w_sum = xp.zeros(self.shape, dtype=self.dtype)
+        wx_diff = xp.zeros(self.shape, dtype=self.dtype)
+        d_fac = self.D_solute / dx
         for ax in range(3):
             a_ = [slice(None)] * 3
             b_ = [slice(None)] * 3
             a_[ax], b_[ax] = slice(None, -1), slice(1, None)
             a_, b_ = tuple(a_), tuple(b_)
             both = molten[a_] & molten[b_]
-            uf = 0.5 * (u[ax][a_] + u[ax][b_])
-            diff = self.D_solute * (x[b_] - x[a_]) / dx
-            adv = uf * xp.where(uf > 0.0, x[a_], x[b_])
-            flux = xp.where(both, (diff - adv) * xp.minimum(s_cell[a_], s_cell[b_]), 0.0)
-            div[a_] += flux / dx
-            div[b_] -= flux / dx
+            uf = 0.5 * (u[ax][a_] + u[ax][b_])                       # velocity from a toward b
+            # flow into a from b: u_in_a = -uf
+            wa = xp.where(both, (dt / dx) * (d_fac + xp.maximum(-uf, 0.0)), 0.0)
+            w_sum[a_] += wa
+            wx_diff[a_] += wa * (x[b_] - x[a_])
+            # flow into b from a: u_in_b = +uf
+            wb = xp.where(both, (dt / dx) * (d_fac + xp.maximum(uf, 0.0)), 0.0)
+            w_sum[b_] += wb
+            wx_diff[b_] += wb * (x[a_] - x[b_])
+        adv_diff = xp.where(w_sum > 1.0, wx_diff / xp.maximum(w_sum, 1.0), wx_diff)
         gas = flag == GAS
         faces = xp.zeros(self.shape, dtype=self.dtype)
         for ax in range(3):
@@ -1800,7 +1805,6 @@ class FreeSurfaceMeltPool:
         dx_evap = -(dt * delta / (self.rho0 * dx * cap)) * net_rate
         self.solute_lost += float(xp.sum(xp.where((delta > 0.0) & (mdot_vol > 0.0),
                                                   mdot_vol * delta * dt * (dx * dx), 0.0), dtype=np.float64))
-        adv_diff = xp.where(mass > 1e-9, dt * div / xp.maximum(mass, 1e-9), 0.0)
         xn = xp.clip(x + adv_diff + dx_evap, 0.0, 1.0)
         self.solute = xp.where(molten, xn, x).astype(self.dtype, copy=False)
 

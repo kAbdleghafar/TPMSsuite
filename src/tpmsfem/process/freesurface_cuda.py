@@ -1327,9 +1327,9 @@ __global__ void fs_solute_step(
     if (Tc < Ts_sol) { x_out[c] = (REAL)xc; return; }
     const double mc = fmax((double)mass[c], 0.0);
     const double cap = fmax(mc, eps_min);
-    const double sa = fmin(mc / eps_min, 1.0);
     const double udx = dx / dt;
-    double div = 0.0;
+    double w_sum = 0.0;
+    double wx_diff = 0.0;
     const int idx[3] = {i, j, k};
     const int nn[3] = {nx, ny, nz};
     for (int ax = 0; ax < 3; ++ax) {
@@ -1343,17 +1343,15 @@ __global__ void fs_solute_step(
             const signed char fs_ = flag[s];
             if (fs_ != LIQUID && fs_ != INTERFACE) continue;
             if ((double)T[s] < Ts_sol) continue;
-            const double mb = fmax((double)mass[s], 0.0);
-            const double sb = fmin(mb / eps_min, 1.0);
-            const long long lo_c = side == 0 ? c : s, hi_c = side == 0 ? s : c;
-            const double xlo = (double)x_in[lo_c], xhi = (double)x_in[hi_c];
-            double flux = D_sol * (xhi - xlo) / dx;
-            const double uf = 0.5 * ((double)u[ax * N + lo_c] + (double)u[ax * N + hi_c]) * udx;
-            flux -= uf * (uf > 0.0 ? xlo : xhi);
-            flux *= fmin(sa, sb);
-            if (side == 0) div += flux / dx; else div -= flux / dx;
+            const double xs = (double)x_in[s];
+            // velocity directed from neighbour s INTO cell c
+            const double u_in = -((double)d) * 0.5 * ((double)u[ax * N + c] + (double)u[ax * N + s]) * udx;
+            const double w_s = (dt / dx) * (D_sol / dx + (u_in > 0.0 ? u_in : 0.0));
+            w_sum += w_s;
+            wx_diff += w_s * (xs - xc);
         }
     }
+    const double adv_diff = (w_sum > 1.0) ? (wx_diff / w_sum) : wx_diff;
     double dx_evap = 0.0;
     if (fl == INTERFACE && n_sp > 0 && solute_idx >= 0) {
         const long long sxp = ((long long)wrap(i + 1, nx) * ny + j) * nz + k;
@@ -1391,7 +1389,7 @@ __global__ void fs_solute_step(
             }
         }
     }
-    double xn = xc + (mc > 1e-9 ? dt * div / mc : 0.0) + dx_evap;
+    double xn = xc + adv_diff + dx_evap;
     if (xn < 0.0) xn = 0.0; else if (xn > 1.0) xn = 1.0;
     x_out[c] = (REAL)xn;
 }
