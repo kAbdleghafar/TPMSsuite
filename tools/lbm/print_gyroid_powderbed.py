@@ -543,65 +543,7 @@ def run_print_and_test(args):
           f"Printed rho={solid_printed.mean():.3f} ({int(solid_printed.sum()):,} vox), "
           f"IoU={iou:.3f}, overmelt=+{overmelt_frac*100:.1f}%, undermelt=-{undermelt_frac*100:.1f}%", flush=True)
 
-    np.savez_compressed(
-        os.path.join(args.out, "gyroid_printed_10um.npz"),
-        dx_um=dx * 1e6,
-        solid_printed=solid_printed,
-        solid_cad=solid_cad,
-        build_state=build_state,
-        build_Tpeak=build_Tpeak,
-    )
-
-    # ------------------------------------------------------------------ Mechanical J2 Compression Benchmark
-    set_backend("cupy")
-    c = int(args.mech_coarsen)
-    if c > 1:
-        def _c_bool(m):
-            a, b, d = (s // c for s in m.shape)
-            return m[:a*c, :b*c, :d*c].reshape(a, c, b, c, d, c).mean(axis=(1, 3, 5)) >= 0.5
-        def _c_max(m):
-            a, b, d = (s // c for s in m.shape)
-            return m[:a*c, :b*c, :d*c].reshape(a, c, b, c, d, c).max(axis=(1, 3, 5))
-        s_cad_m = _c_bool(solid_cad)
-        s_ab_m = _c_bool(solid_printed)
-        tp_m = _c_max(build_Tpeak.astype(np.float32))
-        h_fem = h_mm * c
-    else:
-        s_cad_m = solid_cad
-        s_ab_m = solid_printed
-        tp_m = build_Tpeak.astype(np.float32)
-        h_fem = h_mm
-
-    strains = tuple(float(v) for v in args.strains.split(","))
-    print("\n" + "=" * 72, flush=True)
-    print(f"GPU J2 ELASTOPLASTIC COMPRESSION TESTS (Ti-6Al-4V, h_fem={h_fem*1e3:.0f} um)", flush=True)
-    print("=" * 72, flush=True)
-
-    def _s02(v):
-        return f"{v:.1f} MPa" if v is not None else "n/a"
-
-    res_cad = uniaxial_compression_test(
-        s_cad_m, h_fem, TI6AL4V_LPBF, strain_steps=strains, solver="gmg", tol=1e-5, verbose=False,
-    )
-    print(f"[CAD]         rho={res_cad.relative_density:.3f} | E={res_cad.E_eff_MPa/1e3:.2f} GPa | "
-          f"sig02={_s02(res_cad.sigma_02_MPa)} | peak={res_cad.sigma_peak_MPa:.1f} MPa ({res_cad.seconds:.1f}s)", flush=True)
-
-    res_ab = uniaxial_compression_test(
-        s_ab_m, h_fem, TI6AL4V_LPBF, strain_steps=strains, solver="gmg", tol=1e-5, verbose=False,
-    )
-    print(f"[AS-BUILT]    rho={res_ab.relative_density:.3f} | E={res_ab.E_eff_MPa/1e3:.2f} GPa | "
-          f"sig02={_s02(res_ab.sigma_02_MPa)} | peak={res_ab.sigma_peak_MPa:.1f} MPa | "
-          f"pores={res_ab.n_pores} ({res_ab.pore_fraction*100:.2f}%) ({res_ab.seconds:.1f}s)", flush=True)
-
-    res_ab_rs = uniaxial_compression_test(
-        s_ab_m, h_fem, TI6AL4V_LPBF, strain_steps=strains, T_peak_grid=tp_m,
-        T_solidus=th.T_solidus, alpha_cte=9.5e-6, T_relax=800.0, T0=args.T0,
-        solver="gmg", tol=1e-5, verbose=False,
-    )
-    print(f"[AS-BUILT+RS] rho={res_ab_rs.relative_density:.3f} | E={res_ab_rs.E_eff_MPa/1e3:.2f} GPa | "
-          f"sig02={_s02(res_ab_rs.sigma_02_MPa)} | peak={res_ab_rs.sigma_peak_MPa:.1f} MPa ({res_ab_rs.seconds:.1f}s)", flush=True)
-
-    out_json = dict(
+    print_meta = dict(
         gpu=gpu_name,
         geometry=dict(
             cell_size_mm=args.cell_size, repeat=args.repeat, kind="sheet", density_nominal=args.density,
@@ -615,6 +557,82 @@ def run_print_and_test(args):
             T_sinter=args.T_sinter, print_seconds=t_print, dt_us=dt * 1e6,
             layers=layer_logs,
         ),
+    )
+    with open(os.path.join(args.out, "print_meta.json"), "w") as fh:
+        json.dump(print_meta, fh, indent=2)
+    np.savez_compressed(
+        os.path.join(args.out, "gyroid_printed_10um.npz"),
+        dx_um=dx * 1e6,
+        solid_printed=solid_printed,
+        solid_cad=solid_cad,
+        build_state=build_state,
+        build_Tpeak=build_Tpeak,
+    )
+    if args.print_only:
+        print("PRINT STAGE COMPLETE! Saved gyroid_printed_10um.npz and print_meta.json.", flush=True)
+        return
+    run_mech_stage(args)
+
+
+def run_mech_stage(args):
+    set_backend("cupy")
+    with open(os.path.join(args.out, "print_meta.json")) as fh:
+        print_meta = json.load(fh)
+    P = np.load(os.path.join(args.out, "gyroid_printed_10um.npz"))
+    solid_cad = P["solid_cad"].astype(bool)
+    solid_printed = P["solid_printed"].astype(bool)
+    build_Tpeak = P["build_Tpeak"].astype(np.float32)
+    h_mm = float(P["dx_um"]) * 1e-3
+
+    c = int(args.mech_coarsen)
+    if c > 1:
+        def _c_bool(m):
+            a, b, d = (s // c for s in m.shape)
+            return m[:a*c, :b*c, :d*c].reshape(a, c, b, c, d, c).mean(axis=(1, 3, 5)) >= 0.5
+        def _c_max(m):
+            a, b, d = (s // c for s in m.shape)
+            return m[:a*c, :b*c, :d*c].reshape(a, c, b, c, d, c).max(axis=(1, 3, 5))
+        s_cad_m = _c_bool(solid_cad)
+        s_ab_m = _c_bool(solid_printed)
+        tp_m = _c_max(build_Tpeak)
+        h_fem = h_mm * c
+    else:
+        s_cad_m = solid_cad
+        s_ab_m = solid_printed
+        tp_m = build_Tpeak
+        h_fem = h_mm
+
+    strains = tuple(float(v) for v in args.strains.split(","))
+    print("\n" + "=" * 72, flush=True)
+    print(f"GPU J2 ELASTOPLASTIC COMPRESSION TESTS (Ti-6Al-4V, h_fem={h_fem*1e3:.0f} um)", flush=True)
+    print("=" * 72, flush=True)
+
+    def _s02(v):
+        return f"{v:.1f} MPa" if v is not None else "n/a"
+
+    res_cad = uniaxial_compression_test(
+        s_cad_m, h_fem, TI6AL4V_LPBF, strain_steps=strains, solver="gmg", tol=args.fem_tol, verbose=False,
+    )
+    print(f"[CAD]         rho={res_cad.relative_density:.3f} | E={res_cad.E_eff_MPa/1e3:.2f} GPa | "
+          f"sig02={_s02(res_cad.sigma_02_MPa)} | peak={res_cad.sigma_peak_MPa:.1f} MPa ({res_cad.seconds:.1f}s)", flush=True)
+
+    res_ab = uniaxial_compression_test(
+        s_ab_m, h_fem, TI6AL4V_LPBF, strain_steps=strains, solver="gmg", tol=args.fem_tol, verbose=False,
+    )
+    print(f"[AS-BUILT]    rho={res_ab.relative_density:.3f} | E={res_ab.E_eff_MPa/1e3:.2f} GPa | "
+          f"sig02={_s02(res_ab.sigma_02_MPa)} | peak={res_ab.sigma_peak_MPa:.1f} MPa | "
+          f"pores={res_ab.n_pores} ({res_ab.pore_fraction*100:.2f}%) ({res_ab.seconds:.1f}s)", flush=True)
+
+    res_ab_rs = uniaxial_compression_test(
+        s_ab_m, h_fem, TI6AL4V_LPBF, strain_steps=strains, T_peak_grid=tp_m,
+        T_solidus=1605.0, alpha_cte=9.5e-6, T_relax=800.0, T0=args.T0,
+        solver="gmg", tol=args.fem_tol, verbose=False,
+    )
+    print(f"[AS-BUILT+RS] rho={res_ab_rs.relative_density:.3f} | E={res_ab_rs.E_eff_MPa/1e3:.2f} GPa | "
+          f"sig02={_s02(res_ab_rs.sigma_02_MPa)} | peak={res_ab_rs.sigma_peak_MPa:.1f} MPa ({res_ab_rs.seconds:.1f}s)", flush=True)
+
+    out_json = dict(
+        **print_meta,
         mechanical=dict(
             h_fem_um=h_fem * 1e3,
             cad=res_cad.summary(),
@@ -667,10 +685,16 @@ def main():
     ap.add_argument("--T-sinter", type=float, default=1350.0)
     ap.add_argument("--frames-per-layer", type=int, default=2)
     ap.add_argument("--mech-coarsen", type=int, default=2, help="FEM coarsen factor (2 => 20 um, 5 vox/wall)")
-    ap.add_argument("--strains", default="0.002,0.006,0.010,0.015,0.020,0.025,0.030")
+    ap.add_argument("--fem-tol", type=float, default=1e-4)
+    ap.add_argument("--strains", default="0.002,0.006,0.012,0.020,0.030")
+    ap.add_argument("--print-only", action="store_true")
+    ap.add_argument("--mech-only", action="store_true")
     ap.add_argument("--out", default="/content/gyroid_pb_10um")
     args = ap.parse_args()
-    run_print_and_test(args)
+    if args.mech_only:
+        run_mech_stage(args)
+    else:
+        run_print_and_test(args)
 
 
 if __name__ == "__main__":

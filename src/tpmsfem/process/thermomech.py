@@ -456,8 +456,7 @@ def uniaxial_compression_test(
     for k_s, eps in enumerate(strain_steps):
         eps = float(eps)
         model.fix(top_nodes, comps=(2,), value=uz_top_ref - eps * H)
-        n_inc = 2 if (model.plastic and k_s > 0) else 1
-        model.solve(n_inc=n_inc, tol=tol, solver=solver, verbose=verbose, name=f"comp_{eps:.4f}")
+        model.solve(n_inc=1, tol=tol, solver=solver, verbose=verbose, name=f"comp_{eps:.4f}")
         react = model.reactions()
         # compressive reaction force on top platen is negative Fz -> positive compressive stress
         F_comp = -float(react[top_nodes, 2].sum())
