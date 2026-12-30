@@ -1301,6 +1301,105 @@ class FreeSurfaceMeltPool:
         self.t = 0.0
         return bed
 
+    def shift_z_slab(self, nz_shift: int, T_peak=None):
+        """Archive the bottom ``nz_shift`` interior z-layers and shift the active GPU/CPU slab
+        downward by ``nz_shift`` cells, opening fresh ``GAS`` headroom at the top for the next
+        recoated layer.
+
+        This enables arbitrarily tall multi-layer LPBF builds inside a fixed compact z-slab.
+        Returns a dict of NumPy arrays of shape ``(nx, ny, nz_shift)`` containing the archived
+        ``flag``, ``fill``, ``T``, ``T_peak`` (if provided), ``powder_label``, and ``solute``."""
+        xp = self.xp
+        nx, ny, nz = self.shape
+        s = int(nz_shift)
+        if not (1 <= s < nz - 2):
+            raise ValueError(f"nz_shift={s} must be in [1, {nz - 3}] for nz={nz}")
+
+        # Archive the bottom s interior slices [1 : 1 + s] before shifting
+        sl_arch = (slice(None), slice(None), slice(1, 1 + s))
+        archived = dict(
+            flag=asnumpy(self.lbm.flag[sl_arch]).copy(),
+            fill=asnumpy(self.lbm.fill[sl_arch]).copy(),
+            T=asnumpy(self.T[sl_arch]).copy(),
+            T_peak=None if T_peak is None else asnumpy(T_peak[sl_arch]).copy(),
+            powder_label=None if self.powder_label is None else asnumpy(self.powder_label[sl_arch]).copy(),
+            solute=None if self.solute is None else asnumpy(self.solute[sl_arch]).copy(),
+        )
+
+        # Shift interior [1 + s : nz - 1] -> [1 : nz - 1 - s]
+        k_keep = nz - 1 - s
+        src = (slice(None), slice(None), slice(1 + s, nz - 1))
+        dst = (slice(None), slice(None), slice(1, k_keep))
+        top_new = (slice(None), slice(None), slice(k_keep, nz - 1))
+
+        flag_new = self.lbm.flag.copy()
+        flag_new[dst] = self.lbm.flag[src]
+        flag_new[top_new] = GAS
+        # Restore outer side walls on the newly opened top region
+        flag_new[0, :, :] = WALL
+        flag_new[-1, :, :] = WALL
+        flag_new[:, 0, :] = WALL
+        flag_new[:, -1, :] = WALL
+        flag_new[:, :, 0] = WALL
+        flag_new[:, :, -1] = WALL
+
+        mass_new = self.lbm.mass.copy()
+        mass_new[dst] = self.lbm.mass[src]
+        mass_new[top_new] = 0.0
+
+        rho_new = self.lbm.rho.copy()
+        rho_new[dst] = self.lbm.rho[src]
+        rho_new[top_new] = 1.0
+
+        u_new = self.lbm.u.copy()
+        u_new[(slice(None),) + dst] = self.lbm.u[(slice(None),) + src]
+        u_new[(slice(None),) + top_new] = 0.0
+
+        f_new = self.lbm.f.copy()
+        f_new[(slice(None),) + dst] = self.lbm.f[(slice(None),) + src]
+        # Fresh top GAS cells get rest equilibrium populations
+        zero_u = xp.zeros((3, nx, ny, s), dtype=self.dtype)
+        one_r = xp.ones((nx, ny, s), dtype=self.dtype)
+        for q_i in range(Q):
+            f_new[(q_i,) + top_new] = self.lbm._feq_i(q_i, one_r, zero_u)
+
+        H_new = self.H.copy()
+        H_new[dst] = self.H[src]
+        H_new[top_new] = self.H_ref
+
+        T_new = self.T.copy()
+        T_new[dst] = self.T[src]
+        T_new[top_new] = self.T0
+
+        self.lbm.flag = flag_new.astype(np.int8)
+        self.lbm.mass = mass_new
+        self.lbm.rho = rho_new
+        self.lbm.u = u_new
+        self.lbm.f = f_new
+        self.lbm.kappa = xp.zeros(self.shape, dtype=self.dtype)
+        self.H = H_new
+        self.T = T_new
+
+        if self.powder_label is not None:
+            pl_new = self.powder_label.copy()
+            pl_new[dst] = self.powder_label[src]
+            pl_new[top_new] = -1
+            self.powder_label = pl_new.astype(np.int32)
+        if self.solute is not None:
+            sol_new = self.solute.copy()
+            sol_new[dst] = self.solute[src]
+            sol_new[top_new] = self.solute_x0
+            self.solute = sol_new
+        if self.bubbles is not None:
+            self.bubbles.ids = None
+            self._bubble_dp = None
+        self.z_offset = getattr(self, "z_offset", 0.0) + s * self.dx
+        self.lbm._nk_cache = None
+        self._delta_cache = None
+        self._resume_acc = None
+        self.lbm._close_layer()
+        return archived
+
     def _contact_scale(self, a_, b_):
         """Conductance factor of the faces between the slices a_ and b_ (powder contacts)."""
         la, lb = self.powder_label[a_], self.powder_label[b_]

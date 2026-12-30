@@ -294,3 +294,219 @@ def solve_residual_stress(
         pore_scf=pore_scf,
         step_info=step_info,
     )
+
+
+def depowder_mask(
+    fill: np.ndarray,
+    T_peak: np.ndarray,
+    *,
+    T_solidus: float = 1605.0,
+    T_sinter: Optional[float] = None,
+    fill_threshold: float = 0.5,
+    z_start: int = 0,
+    z_end: Optional[int] = None,
+) -> np.ndarray:
+    """Extract the connected, fused as-built solid voxel mask after LPBF printing ("depowdering").
+
+    Retains melted-and-resolidified metal (``fill >= fill_threshold`` and ``T_peak >= T_solidus``)
+    and optionally partially-sintered surface satellite particles (``T_peak >= T_sinter``) that
+    are face-connected to the main printed body, removing loose unmelted powder in channels and
+    detached spatter droplets via :func:`keep_connected`. Optional ``z_start`` / ``z_end`` crop
+    the build plate before mechanical testing."""
+    f = np.asarray(fill, dtype=np.float64)[:, :, z_start:z_end]
+    tp = np.asarray(T_peak, dtype=np.float64)[:, :, z_start:z_end]
+    thresh = float(T_solidus) if T_sinter is None else min(float(T_solidus), float(T_sinter))
+    fused = (f >= float(fill_threshold)) & (tp >= thresh)
+    if not np.any(fused):
+        raise ValueError("depowder_mask found no fused solid voxels above threshold")
+    return keep_connected(fused, keep="largest")
+
+
+@dataclass
+class CompressionTestResult:
+    """Macroscopic and local results of a displacement-controlled uniaxial compression test."""
+    h_mm: float
+    mesh: Mesh
+    solid_mask: np.ndarray
+    pore_mask: np.ndarray
+    relative_density: float
+    pore_fraction: float
+    n_pores: int
+    strains: np.ndarray                 # (n_steps + 1,) starting at 0.0
+    stresses_MPa: np.ndarray            # (n_steps + 1,) engineering stress [MPa]
+    E_eff_MPa: float                    # initial linear elastic modulus [MPa]
+    sigma_02_MPa: Optional[float]       # 0.2% offset yield strength [MPa] (None if never yielded)
+    sigma_peak_MPa: float               # peak engineering stress over curve [MPa]
+    sigma_vm_final: np.ndarray          # (nx, ny, nz) von Mises stress [MPa], NaN outside solid
+    eps_p_final: Optional[np.ndarray]   # (nx, ny, nz) equiv. plastic strain, NaN outside solid
+    displacement_mm: np.ndarray         # (n_nodes, 3) [mm]
+    with_residual_stress: bool
+    seconds: float
+
+    def summary(self) -> dict:
+        return dict(
+            h_um=self.h_mm * 1e3,
+            n_elements=int(self.mesh.n_cells),
+            n_nodes=int(self.mesh.n_points),
+            relative_density=self.relative_density,
+            pore_fraction=self.pore_fraction,
+            n_pores=self.n_pores,
+            E_eff_MPa=self.E_eff_MPa,
+            sigma_02_MPa=self.sigma_02_MPa,
+            sigma_peak_MPa=self.sigma_peak_MPa,
+            with_residual_stress=self.with_residual_stress,
+            max_strain=float(self.strains[-1]),
+            seconds=self.seconds,
+        )
+
+
+def _offset_yield(strains: np.ndarray, stresses: np.ndarray, E_eff: float, offset: float = 0.002) -> Optional[float]:
+    """0.2% offset yield stress via linear interpolation of stress(eps) - E_eff * (eps - offset) = 0."""
+    if E_eff <= 0.0 or len(strains) < 2:
+        return None
+    diff = stresses - E_eff * (strains - offset)
+    # skip eps = 0 where diff > 0; look for first sign change from > 0 to <= 0 after eps > offset
+    for i in range(1, len(strains)):
+        if diff[i - 1] >= 0.0 and diff[i] <= 0.0 and strains[i] > offset:
+            denom = diff[i - 1] - diff[i]
+            t = diff[i - 1] / denom if denom > 1e-15 else 0.0
+            eps_y = strains[i - 1] + t * (strains[i] - strains[i - 1])
+            return float(E_eff * (eps_y - offset))
+    return None
+
+
+def uniaxial_compression_test(
+    solid_mask: np.ndarray,
+    h_mm: float,
+    material,
+    *,
+    strain_steps=(0.002, 0.005, 0.010, 0.015, 0.020, 0.025, 0.030),
+    T_peak_grid: Optional[np.ndarray] = None,
+    T_solidus: float = 1605.0,
+    alpha_cte: float = 9.5e-6,
+    T_relax: float = 800.0,
+    T0: float = 25.0,
+    solver: str = "gmg",
+    tol: float = 1e-5,
+    verbose: bool = False,
+) -> CompressionTestResult:
+    """Run a displacement-controlled uniaxial compression test along z on a 3-D voxel mask
+    (e.g. an as-built LPBF Gyroid or nominal CAD Gyroid) using :class:`SolidModel` (elastic
+    or J2 elastoplastic, CPU or GPU).
+
+    Applies frictionless platen BCs on z_min (uz = 0 + minimal 3-DOF lateral pin to prevent
+    rigid-body drift without artificial Poisson confinement) and steps prescribed compressive
+    displacement ``uz = -eps * H`` on z_max. When ``T_peak_grid`` is provided, solves a
+    self-equilibrated as-built thermal residual stress pre-step before mechanical loading."""
+    import time as _time
+    t_start = _time.perf_counter()
+
+    solid = keep_connected(np.asarray(solid_mask, dtype=bool), keep="largest")
+    if not np.any(solid):
+        raise ValueError("solid_mask has no connected solid voxels")
+    mesh = mask_to_mesh(solid, lo=(0.0, 0.0, 0.0), h=float(h_mm))
+    pts = mesh.points
+    z_min, z_max = float(pts[:, 2].min()), float(pts[:, 2].max())
+    H = z_max - z_min
+    if H <= 0.0:
+        raise ValueError("solid_mask has zero height")
+    A_bbox = float((pts[:, 0].max() - pts[:, 0].min()) * (pts[:, 1].max() - pts[:, 1].min()))
+
+    bot_nodes = np.flatnonzero(pts[:, 2] <= z_min + 0.1 * h_mm)
+    top_nodes = np.flatnonzero(pts[:, 2] >= z_max - 0.1 * h_mm)
+    if len(bot_nodes) < 3 or len(top_nodes) < 3:
+        raise ValueError("insufficient bottom or top platen contact nodes for compression test")
+
+    # minimal lateral pin on bottom face (removes rigid-body tx, ty, rz without Poisson clamping)
+    bp = pts[bot_nodes]
+    p0_i = int(np.argmin(bp[:, 0] + bp[:, 1]))
+    p0 = bot_nodes[p0_i]
+    # pick a second bottom node maximally separated in x from p0 to lock yaw (rz)
+    dx_b = np.abs(bp[:, 0] - bp[p0_i, 0])
+    p1_i = int(np.argmax(dx_b))
+    p1 = bot_nodes[p1_i]
+
+    model = SolidModel(mesh, material)
+    model.fix(bot_nodes, comps=(2,), value=0.0)
+    model.fix([p0], comps=(0, 1), value=0.0)
+    if p1 != p0:
+        model.fix([p1], comps=(1,), value=0.0)
+
+    has_rs = T_peak_grid is not None
+    if has_rs:
+        Tp_g = np.asarray(T_peak_grid, dtype=np.float64)
+        ijk = mesh.cell_data["ijk"]
+        Tp_e = Tp_g[ijk[:, 0], ijk[:, 1], ijk[:, 2]]
+        m_idx = np.flatnonzero(Tp_e >= float(T_solidus))
+        if len(m_idx) > 0:
+            dT = np.maximum(np.minimum(Tp_e[m_idx], float(T_relax)) - float(T0), 0.0)
+            eps_iso = -float(alpha_cte) * dT
+            eps6 = np.zeros((len(m_idx), 6), dtype=np.float64)
+            eps6[:, 0] = eps6[:, 1] = eps6[:, 2] = eps_iso
+            model.set_eigenstrain(m_idx, eps6, scale=1.0)
+            model.solve(n_inc=2 if model.plastic else 1, tol=tol, solver=solver,
+                        verbose=verbose, name="residual_stress_pre")
+
+    # Record baseline top z after optional residual-stress pre-step
+    u_pre = model.displacement()
+    uz_top_ref = u_pre[top_nodes, 2].copy()
+
+    strains = [0.0]
+    stresses = [0.0]
+    for k_s, eps in enumerate(strain_steps):
+        eps = float(eps)
+        model.fix(top_nodes, comps=(2,), value=uz_top_ref - eps * H)
+        n_inc = 2 if (model.plastic and k_s > 0) else 1
+        model.solve(n_inc=n_inc, tol=tol, solver=solver, verbose=verbose, name=f"comp_{eps:.4f}")
+        react = model.reactions()
+        # compressive reaction force on top platen is negative Fz -> positive compressive stress
+        F_comp = -float(react[top_nodes, 2].sum())
+        strains.append(eps)
+        stresses.append(F_comp / A_bbox)
+
+    strains_arr = np.asarray(strains, dtype=np.float64)
+    stresses_arr = np.asarray(stresses, dtype=np.float64)
+    E_eff = float(stresses_arr[1] / strains_arr[1]) if len(strains_arr) > 1 and strains_arr[1] > 0 else 0.0
+    sig_02 = _offset_yield(strains_arr, stresses_arr, E_eff, offset=0.002)
+    sig_peak = float(stresses_arr.max())
+
+    ijk = mesh.cell_data["ijk"]
+    ii, jj, kk = ijk[:, 0], ijk[:, 1], ijk[:, 2]
+    sig_e = model.stress().mean(axis=1)
+    vm_e = _von_mises(sig_e)
+    sh = solid.shape
+    vm_grid = np.full(sh, np.nan, dtype=np.float64)
+    vm_grid[ii, jj, kk] = vm_e
+
+    ep_grid = None
+    if model.plastic:
+        _, alpha_p = model.plastic_strain()
+        if alpha_p is not None:
+            ep_grid = np.full(sh, np.nan, dtype=np.float64)
+            ep_grid[ii, jj, kk] = alpha_p.mean(axis=1)
+
+    pore_mask, n_pores = _detect_buried_pores(solid)
+    n_solid = int(solid.sum())
+    n_pore_vox = int(pore_mask.sum())
+    pore_frac = float(n_pore_vox / max(n_solid + n_pore_vox, 1))
+    rel_dens = float(n_solid / float(solid.size))
+
+    return CompressionTestResult(
+        h_mm=float(h_mm),
+        mesh=mesh,
+        solid_mask=solid,
+        pore_mask=pore_mask,
+        relative_density=rel_dens,
+        pore_fraction=pore_frac,
+        n_pores=n_pores,
+        strains=strains_arr,
+        stresses_MPa=stresses_arr,
+        E_eff_MPa=E_eff,
+        sigma_02_MPa=sig_02,
+        sigma_peak_MPa=sig_peak,
+        sigma_vm_final=vm_grid,
+        eps_p_final=ep_grid,
+        displacement_mm=model.displacement(),
+        with_residual_stress=has_rs,
+        seconds=_time.perf_counter() - t_start,
+    )
