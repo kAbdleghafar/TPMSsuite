@@ -179,7 +179,37 @@ def run_build(args):
             print(f"Layer {L:02d}: empty slice, skipping scan", flush=True)
             res = None
         else:
-            res = md.run(laser, path, t_extra=args.cool, verbose=args.verbose)
+            cb_fn = None
+            cb_every = 0
+            if args.frames_per_layer > 0:
+                fdir = os.path.join(args.out, "frames")
+                os.makedirs(fdir, exist_ok=True)
+                t_scan = float(st_scan["scan_time_s"])
+                n_scan_steps = max(1, int(round(t_scan / dt)))
+                f_targets = [
+                    max(1, int(round((k + 0.5) / args.frames_per_layer * n_scan_steps)))
+                    for k in range(args.frames_per_layer)
+                ]
+                f_state = {"next_idx": 0}
+                cb_every = max(1, n_scan_steps // (args.frames_per_layer * 8))
+
+                def cb_fn(m, t_cur, xl, yl, _L=L, _fdir=fdir, _ft=f_targets, _fs=f_state):
+                    step_cur = int(round(t_cur / m.dt))
+                    while _fs["next_idx"] < len(_ft) and step_cur >= _ft[_fs["next_idx"]]:
+                        fi = _fs["next_idx"]
+                        _fs["next_idx"] += 1
+                        np.savez_compressed(
+                            os.path.join(_fdir, f"L{_L:03d}_f{fi:02d}.npz"),
+                            layer=_L, frame=fi, t=float(t_cur),
+                            xl=np.nan if xl is None else float(xl),
+                            yl=np.nan if yl is None else float(yl),
+                            fill=asnumpy(m.lbm.fill).astype(np.float16),
+                            T=asnumpy(m.T).astype(np.float16),
+                            T_peak=asnumpy(m._T_peak).astype(np.float16),
+                        )
+
+            res = md.run(laser, path, t_extra=args.cool, verbose=args.verbose,
+                         callback=cb_fn, callback_every=cb_every)
             T_peak_slab = np.maximum(T_peak_slab, res.T_peak.astype(np.float32))
 
         # Layer diagnostics before shifting slab
@@ -374,6 +404,7 @@ def main():
     ap.add_argument("--no-window", dest="window", action="store_false")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--max-layers", type=int, default=0, help="Stop after N additional layers (0 = all)")
+    ap.add_argument("--frames-per-layer", type=int, default=0, help="3-D movie snapshots per layer (0 = off)")
     ap.add_argument("--mech-test", action="store_true", help="Run CAD vs As-Built J2 compression tests")
     ap.add_argument("--mech-only", action="store_true", help="Skip printing; run mech tests on existing archive")
     ap.add_argument("--mech-coarsen", type=int, default=1)
