@@ -607,6 +607,9 @@ class FreeSurfaceLBM:
         xp = self.xp
         if not self.interface_rules:
             return xp.zeros(self.shape, dtype=np.int8)
+        if self.kernel == "cuda":
+            from .freesurface_cuda import itype
+            return itype(flag, self.dtype)
         no_liq = itf & ~self._any_nb(flag == LIQUID)
         no_gas = itf & ~self._any_nb(flag == GAS)
         return xp.where(no_liq, 1, xp.where(no_gas, 2, 0)).astype(np.int8)
@@ -719,6 +722,11 @@ class FreeSurfaceLBM:
         mass-weighted mean of what stays and what arrives, so it never leaves the range of the
         values involved, and it is exact (conservative) unless a cell sends out more than it
         held; that difference is added to ``h_residual``."""
+        if self.kernel == "cuda" and extra_true is None:
+            from .freesurface_cuda import mix
+            self.h, res = mix(mask, self.h, m_before, m_in, E_in, m_out, self.dtype)
+            self.h_residual += res
+            return
         xp = self.xp
         h = self.h
         base = xp.maximum(m_before - m_out, 0.0)
@@ -736,6 +744,11 @@ class FreeSurfaceLBM:
         values, not the cell's own h). The new h is the exact balance divided by the new mass,
         bounded to [lo, hi] (the cell's and its active link partners' values); what the bound
         removes, and what an emptied cell cannot hold, is added to ``h_residual``."""
+        if self.kernel == "cuda":
+            from .freesurface_cuda import mix2
+            self.h, res = mix2(mask, self.h, m_before, m_in, E_in, m_out, E_out, lo, hi, self.dtype)
+            self.h_residual += res
+            return
         xp = self.xp
         h = self.h
         m_after = m_before + m_in - m_out
@@ -780,6 +793,10 @@ class FreeSurfaceLBM:
                 self.lost_mass += orphan
 
     def _convert(self):
+        if self.kernel == "cuda":
+            from .freesurface_cuda import convert_cuda
+            convert_cuda(self)
+            return
         xp = self.xp
         flag, rho, m = self.flag, self.rho, self.mass
         itf = flag == INTERFACE
@@ -830,6 +847,10 @@ class FreeSurfaceLBM:
         (no liquid or interface neighbour) holding less than ``min_fragment`` of a cell are
         dissolved: debris below the grid resolution, not resolvable spatter. Their mass goes to
         the interface (mass is conserved) and their heat is booked in ``h_residual``."""
+        if self.kernel == "cuda":
+            from .freesurface_cuda import close_layer_cuda
+            close_layer_cuda(self)
+            return
         xp = self.xp
         if self.min_fragment > 0.0:
             fl = (self.flag == LIQUID) | (self.flag == INTERFACE)
@@ -1368,7 +1389,7 @@ class FreeSurfaceMeltPool:
         L.h = W.H
         type(L).step(L)
         W.H = L.h
-        W.T = xp.where(W.metal(), W._T_of_H(W.H), W.T)
+        W.T = type(W)._update_T_metal(W)
         for full_obj, win_obj, names in ((self.lbm, L, ("f", "flag", "mass", "rho", "u", "kappa")),
                                          (self, W, ("H", "T"))):
             for k in names:
@@ -1397,6 +1418,13 @@ class FreeSurfaceMeltPool:
     # ------------------------------------------------------------------ helpers
     def _T_of_H(self, H):
         return self.xp.interp(H.ravel(), self._HH, self._tt).reshape(H.shape)
+
+    def _update_T_metal(self):
+        """Update temperature T(H) on metal cells (fused CUDA kernel on GPU)."""
+        if self.lbm.kernel == "cuda":
+            from .freesurface_cuda import T_of_H
+            return T_of_H(self.lbm.flag, self.H, self.T, self._HH, self._tt, self.dtype)
+        return self.xp.where(self.metal(), self._T_of_H(self.H), self.T)
 
     def metal(self):
         f = self.lbm.flag
@@ -1668,13 +1696,18 @@ class FreeSurfaceMeltPool:
         [W/m^3], with the interface spread over the cells by |grad eps| (continuum surface
         force)."""
         xp, dx, dt = self.xp, self.dx, self.dt
+        n_arr, _ = self.lbm.normal_curvature(1)
+        if self.lbm.kernel == "cuda":
+            from .freesurface_cuda import surface_terms
+            res = surface_terms(self, n_arr)
+            if res is not False:
+                return res[1]
         m = self.metal()
         # surface area per interface cell [in dx^2]: its faces to the gas, divided by
         # |nx| + |ny| + |nz| (a staircase overstates a tilted surface by that factor);
         # walls are mirrors. A flat surface gets exactly 1 per column.
         flag = self.lbm.flag
         gas = flag == GAS
-        n_arr, _ = self.lbm.normal_curvature(1)
         n = [n_arr[a] for a in range(3)]
         faces = xp.zeros(self.shape, dtype=self.dtype)
         for ax in range(3):
@@ -1837,6 +1870,12 @@ class FreeSurfaceMeltPool:
         """Darcy damping from the liquid fraction (lattice units); cells below the solidus are
         solid for the free surface (no mass exchange, no filling or emptying). When
         ``viscosity_model`` is set, updates per-cell ``lbm.tau_field`` from mu(T)."""
+        if self.lbm.kernel == "cuda" and (self.viscosity_model is None or isinstance(self.viscosity_model, ArrheniusViscosity)):
+            from .freesurface_cuda import couple
+            self.lbm.damping, self.lbm.solid, self.lbm.tau_field = couple(
+                self.T, self.Ts, self.Tl, self.mushy_C, self.dt, self.dx, self.rho0, self.dtype,
+                self.viscosity_model, self.tau_bounds)
+            return
         xp = self.xp
         fl = xp.clip((self.T - self.Ts) / max(self.Tl - self.Ts, 1e-9), 0.0, 1.0)
         self.lbm.damping = self.mushy_C * self.dt * (1.0 - fl) ** 2 / (fl ** 3 + 1e-3)
@@ -1999,8 +2038,8 @@ class FreeSurfaceMeltPool:
             cr = xp.full(self.shape, np.nan, dtype=np.float64)
             G_arr = xp.full(self.shape, np.nan, dtype=np.float64)
             gdir = xp.full(self.shape + (3,), np.nan, dtype=np.float64)
-            T_prev = self.T.copy()
-            m_prev = self.metal()
+            T_prev = xp.ascontiguousarray(self.T.copy(), dtype=self.dtype)
+            m_prev = xp.ascontiguousarray(self.metal(), dtype=np.uint8) if self.lbm.kernel == "cuda" else self.metal()
             t_prev_sol = self.t
         t_start = time.perf_counter()
         n0 = n
@@ -2056,7 +2095,7 @@ class FreeSurfaceMeltPool:
                         self.lbm.h = self.H
                         self.lbm.step()
                         self.H = self.lbm.h
-                        self.T = xp.where(self.metal(), self._T_of_H(self.H), self.T)
+                        self.T = self._update_T_metal()
                     else:
                         self.lbm.step()
                         self._new_metal_cells(before)
@@ -2068,27 +2107,34 @@ class FreeSurfaceMeltPool:
             self.t += dt
             n += 1
             if rec_sol and (n % sol_every == 0 or self.t >= t_end - 1e-15):
-                T_now = self.T
                 dt_sol = max(self.t - t_prev_sol, dt)
-                up = m_now & (T_now >= self.Tl) & (~m_prev | (T_prev < self.Tl))
-                if bool(up.any()):
-                    frac = xp.where(m_prev[up],
-                                    (self.Tl - T_prev[up]) / xp.maximum(T_now[up] - T_prev[up], 1e-12),
-                                    0.5)
-                    t_melt[up] = t_prev_sol + frac * dt_sol
-                    n_melt[up] += 1
-                down = m_now & m_prev & (T_prev >= self.Tl) & (T_now < self.Tl)
-                if bool(down.any()):
-                    frac = (T_prev[down] - self.Tl) / xp.maximum(T_prev[down] - T_now[down], 1e-12)
-                    t_sol[down] = t_prev_sol + frac * dt_sol
-                    cr[down] = (T_prev[down] - T_now[down]) / dt_sol
-                    gv = self._metal_grad_T(T_now, m_now, down)
-                    g_mag = xp.sqrt(gv[0] ** 2 + gv[1] ** 2 + gv[2] ** 2)
-                    G_arr[down] = g_mag
-                    gdir[down] = xp.stack(gv, axis=-1) / xp.maximum(g_mag, 1e-30)[:, None]
-                T_prev = T_now.copy()
-                m_prev = m_now
-                t_prev_sol = self.t
+                if self.lbm.kernel == "cuda":
+                    from .freesurface_cuda import record_solidification_cuda
+                    record_solidification_cuda(
+                        self.lbm.flag, self.T, T_prev, m_prev, self.Tl, t_prev_sol, dt_sol,
+                        dx * 1e3, n_melt, t_melt, t_sol, cr, G_arr, gdir, self.dtype)
+                    t_prev_sol = self.t
+                else:
+                    T_now = self.T
+                    up = m_now & (T_now >= self.Tl) & (~m_prev | (T_prev < self.Tl))
+                    if bool(up.any()):
+                        frac = xp.where(m_prev[up],
+                                        (self.Tl - T_prev[up]) / xp.maximum(T_now[up] - T_prev[up], 1e-12),
+                                        0.5)
+                        t_melt[up] = t_prev_sol + frac * dt_sol
+                        n_melt[up] += 1
+                    down = m_now & m_prev & (T_prev >= self.Tl) & (T_now < self.Tl)
+                    if bool(down.any()):
+                        frac = (T_prev[down] - self.Tl) / xp.maximum(T_prev[down] - T_now[down], 1e-12)
+                        t_sol[down] = t_prev_sol + frac * dt_sol
+                        cr[down] = (T_prev[down] - T_now[down]) / dt_sol
+                        gv = self._metal_grad_T(T_now, m_now, down)
+                        g_mag = xp.sqrt(gv[0] ** 2 + gv[1] ** 2 + gv[2] ** 2)
+                        G_arr[down] = g_mag
+                        gdir[down] = xp.stack(gv, axis=-1) / xp.maximum(g_mag, 1e-30)[:, None]
+                    T_prev = T_now.copy()
+                    m_prev = m_now
+                    t_prev_sol = self.t
             self._acc["absorbed"], self._acc["n"], self._T_peak = absorbed, n, T_peak
             if callback is not None and callback_every and n % callback_every == 0:
                 callback(self, self.t, xl, yl)

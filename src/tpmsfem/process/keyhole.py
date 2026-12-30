@@ -664,10 +664,14 @@ class BubbleModel:
         amb[0] = True
         # volume: gas cells plus the empty part of the interface cells next to them
         itf = flag == INTERFACE
-        nb_lab = xp.zeros(flag.shape, np.int64)
-        for c in C[1:]:
-            nb_lab = xp.maximum(nb_lab, xp.roll(lab, shift=(-int(c[0]), -int(c[1]), -int(c[2])), axis=(0, 1, 2)))
-        nb_lab = xp.where(itf, nb_lab, 0)
+        if xp is not np:
+            from .freesurface_cuda import nb_max_i64
+            nb_lab = nb_max_i64(lab, flag, fill.dtype)
+        else:
+            nb_lab = xp.zeros(flag.shape, np.int64)
+            for c in C[1:]:
+                nb_lab = xp.maximum(nb_lab, xp.roll(lab, shift=(-int(c[0]), -int(c[1]), -int(c[2])), axis=(0, 1, 2)))
+            nb_lab = xp.where(itf, nb_lab, 0)
         vol = xp.bincount(lab.ravel(), minlength=nlab + 1).astype(float)
         vol = vol + xp.bincount(nb_lab.ravel(), weights=xp.where(itf, 1.0 - fill, 0.0).ravel(), minlength=nlab + 1)
         ncell = xp.bincount(lab.ravel(), minlength=nlab + 1)
@@ -764,8 +768,11 @@ class BubbleModel:
                                          # between cold powder particles)
                                          pore=bool(frozen and T_solidus is not None and th >= T_solidus)))
         # pressure difference on the interface cells around each bubble
-        dpr = xp.asarray(dp_reg)
+        dpr = xp.asarray(dp_reg, dtype=fill.dtype)
         dp_gas = dpr[lab]
+        if xp is not np:
+            from .freesurface_cuda import nb_bubble_dp
+            return nb_bubble_dp(dp_gas, flag, fill.dtype)
         hi = xp.zeros(flag.shape, dtype=fill.dtype)
         lo = xp.zeros(flag.shape, dtype=fill.dtype)
         for c in C[1:]:

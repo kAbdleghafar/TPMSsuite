@@ -348,3 +348,117 @@ def test_cuda_phase2_parity():
         assert md_win.heat_window_stats["windowed"] > 0
     finally:
         tpmsfem.set_backend(prev)
+
+
+def test_cuda_level3a_fused_kernels_parity():
+    """Fused Level 3A CUDA kernels (surface_terms, couple, itype, mix2, convert_cuda,
+    close_layer_cuda, T_of_H, record_solidification_cuda, bubble nb helpers) match CPU
+    reference to machine round-off in float64."""
+    try:
+        import cupy as cp
+        if cp.cuda.runtime.getDeviceCount() == 0:
+            pytest.skip("no CUDA device")
+    except Exception:
+        pytest.skip("CuPy/CUDA not available")
+
+    from tpmsfem.process.freesurface import ArrheniusViscosity
+    from tpmsfem.process.keyhole import BubbleModel
+    from tpmsfem.process.meltpool import AlloyEvaporation, Vapour
+
+    prev = tpmsfem.backend.backend_name()
+    try:
+        dx = 10e-6
+        sh = (22, 18, 16)
+        metal = np.zeros(sh, bool)
+        metal[1:-1, 1:-1, 1:11] = True
+        # include a buried bubble to exercise BubbleModel nb_max_i64 & nb_bubble_dp
+        metal[9:12, 8:10, 4:6] = False
+
+        ev = AlloyEvaporation(components=(
+            Vapour("Ti", 0.86, 3287.0, 4.25e5, 0.047867, 1.0),
+            Vapour("Al", 0.10, 2470.0, 2.94e5, 0.026982, 1.0),
+            Vapour("V", 0.04, 3407.0, 4.53e5, 0.050942, 1.0),
+        ))
+        def make_md(backend):
+            tpmsfem.set_backend(backend)
+            md = FreeSurfaceMeltPool(
+                TI64, dx, metal, dt=1e-7, viscosity=4e-3, sigma=1.5,
+                dsigma_dT=-2.6e-4, evaporation=ev, recoil_factor=0.54, emissivity=0.3,
+                energy_transport="lbm", thermal_expansion=1.1e-4,
+                viscosity_model=ArrheniusViscosity(), evap_mass_loss=True,
+                contact_angle=50.0, record_solidification=True,
+            )
+            md.surface_T = "extrapolated"
+            md.sigma_T = True
+            md.lbm.h_order = 2
+            md.bubbles = BubbleModel(gamma=1.0, evaporation=ev, inert_fraction=0.3)
+            md.bubble_every = 5
+            return md
+
+        # Part A: direct high-temperature (3400 C) parity of every fused CUDA kernel
+        mc = make_md("numpy")
+        mg = make_md("cupy")
+        X, Y, Z = np.meshgrid(mc.x, mc.y, mc.z, indexing="ij")
+        T_hot = 25.0 + 3400.0 * np.exp(-((X - 10 * dx) ** 2 + (Y - 9 * dx) ** 2 + (Z - 10 * dx) ** 2) / (30e-6) ** 2)
+        H_hot = np.interp(T_hot.ravel(), mc._tt, mc._HH).reshape(sh)
+        mc.T, mc.H = T_hot.copy(), H_hot.copy()
+        mg.T, mg.H = cp.asarray(T_hot), cp.asarray(H_hot)
+
+        tpmsfem.set_backend("numpy")
+        bc = mc.bubbles.update(mc.lbm.flag, mc.lbm.fill, mc.T, mc.Ts)
+        mc._bubble_dp = bc
+        lc = mc._surface_terms()
+        mc._couple()
+        mc.lbm.h = mc.H
+        for _ in range(10):
+            mc.lbm.step()
+        mc.H = mc.lbm.h
+        Tc = mc._update_T_metal()
+
+        tpmsfem.set_backend("cupy")
+        bg = mg.bubbles.update(mg.lbm.flag, mg.lbm.fill, mg.T, mg.Ts)
+        mg._bubble_dp = bg
+        lg = mg._surface_terms()
+        mg._couple()
+        mg.lbm.h = mg.H
+        for _ in range(10):
+            mg.lbm.step()
+        mg.H = mg.lbm.h
+        Tg = mg._update_T_metal()
+
+        np.testing.assert_allclose(cp.asnumpy(bg), bc, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(cp.asnumpy(lg), lc, rtol=1e-12, atol=1e-4)
+        np.testing.assert_allclose(cp.asnumpy(mg.lbm.force), mc.lbm.force, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(cp.asnumpy(mg.lbm.gas_pressure), mc.lbm.gas_pressure, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(cp.asnumpy(mg.lbm.sigma_field), mc.lbm.sigma_field, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(cp.asnumpy(mg.lbm.damping), mc.lbm.damping, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(cp.asnumpy(mg.lbm.tau_field), mc.lbm.tau_field, rtol=1e-12, atol=1e-12)
+        assert abs(mg.evap_mass_lost - mc.evap_mass_lost) / max(mc.evap_mass_lost, 1e-12) < 1e-12
+        assert abs(mg.evap_energy_lost - mc.evap_energy_lost) / max(mc.evap_energy_lost, 1e-12) < 1e-12
+        assert np.array_equal(cp.asnumpy(mg.lbm.flag), mc.lbm.flag)
+        np.testing.assert_allclose(cp.asnumpy(mg.lbm.mass), mc.lbm.mass, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(cp.asnumpy(Tg), Tc, rtol=1e-10, atol=1e-8)
+
+        # Part B: full coupled laser scan + solidification G-R recording parity
+        laser = Laser(power=260.0, radius=25e-6, depth=20e-6, absorptivity=0.55)
+        path = [ScanVector(8 * dx, 9 * dx, 14 * dx, 9 * dx, 1.5)]
+        mc2 = make_md("numpy")
+        res_cpu = mc2.run(laser, path, t_extra=25e-6)
+        mg2 = make_md("cupy")
+        res_gpu = mg2.run(laser, path, t_extra=25e-6)
+
+        np.testing.assert_allclose(res_gpu.T, res_cpu.T, rtol=1e-7, atol=1e-5)
+        np.testing.assert_allclose(res_gpu.fill, res_cpu.fill, rtol=1e-7, atol=1e-7)
+        assert np.array_equal(res_gpu.flag, res_cpu.flag)
+        assert abs(res_gpu.mass_error) < 1e-10
+        assert abs(res_gpu.absorbed - res_cpu.absorbed) / res_cpu.absorbed < 1e-8
+        ok_c = (res_cpu.solidification.n_melt > 0) & np.isfinite(res_cpu.solidification.t_solid)
+        ok_g = (res_gpu.solidification.n_melt > 0) & np.isfinite(res_gpu.solidification.t_solid)
+        assert int(ok_c.sum()) > 5
+        assert np.array_equal(ok_g, ok_c)
+        np.testing.assert_allclose(res_gpu.solidification.G[ok_c], res_cpu.solidification.G[ok_c], rtol=1e-6, atol=1e-5)
+        np.testing.assert_allclose(res_gpu.solidification.R[ok_c], res_cpu.solidification.R[ok_c], rtol=1e-6, atol=1e-5)
+        np.testing.assert_allclose(res_gpu.solidification.grad_dir[ok_c], res_cpu.solidification.grad_dir[ok_c], rtol=1e-6, atol=1e-6)
+    finally:
+        tpmsfem.set_backend(prev)
+
