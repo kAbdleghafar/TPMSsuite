@@ -122,19 +122,23 @@ if HAVE_NUMBA:
         return bi
 
     @nb.njit(parallel=True, cache=True)
-    def _trace(f, metal, xs, ys, ps, z0, n_re, n_im, step, max_b, min_frac, hit_cell, hit_e, hit_cos, fate, left):
-        """March every ray from height z0 (above all metal) down; fate: 0 escaped upwards
-        (above z0), 1 through a side, 2 power threshold or bounce limit reached, 3 hit the
-        bottom."""
+    def _trace(f, metal, xs, ys, ux, uy, uz, ps, z0, n_re, n_im, step, max_b, min_frac,
+               plume_k, z_plume, hit_cell, hit_e, hit_cos, fate, left, plume_lost):
+        """March every ray from height z0 (above all metal) along (ux, uy, uz); fate: 0 escaped
+        upwards (above z0), 1 through a side, 2 power threshold or bounce limit reached, 3 hit
+        the bottom. Optional Beer-Lambert vapour-plume attenuation ``plume_k`` [1/cell] below
+        ``z_plume`` [cells] removes power into ``plume_lost`` while marching through gas."""
         nx, ny, nz = f.shape
         N2 = complex(n_re, n_im) ** 2
         max_steps = int(4.0 * (nx + ny + nz) / step) + 10
+        att = math.exp(-plume_k * step) if plume_k > 0.0 else 1.0
         for r in nb.prange(xs.shape[0]):
             x, y, z = xs[r], ys[r], z0
-            dx, dy, dz = 0.0, 0.0, -1.0
+            dx, dy, dz = ux[r], uy[r], uz[r]
             P = ps[r]
             P0 = P
             nb_ = 0
+            ploss = 0.0
             fate[r] = 2
             while True:
                 hit = False
@@ -153,6 +157,10 @@ if HAVE_NUMBA:
                     if z < 1.0:
                         out = 3
                         break
+                    if plume_k > 0.0 and z < z_plume:
+                        Pn = P * att
+                        ploss += P - Pn
+                        P = Pn
                     if _sample(f, x, y, z) >= 0.5:
                         hit = True
                         break
@@ -160,6 +168,7 @@ if HAVE_NUMBA:
                 if not hit:
                     fate[r] = out if out >= 0 else 1
                     left[r] = P
+                    plume_lost[r] = ploss
                     break
                 # bisection between the last gas point (p) and the first metal point
                 ax, ay, az = px, py, pz
@@ -196,6 +205,7 @@ if HAVE_NUMBA:
                 nb_ += 1
                 if P < min_frac * P0 or nb_ >= max_b:
                     left[r] = P
+                    plume_lost[r] = ploss
                     fate[r] = 2
                     break
                 # specular reflection, restarting from the gas side
@@ -323,72 +333,171 @@ class RayTracer:
     to 0.06 off); ``cutoff``: beam radius traced, in 1/e^2 radii (2: 99.97 % of the power, kept
     exact by renormalising). ``max_bounces`` and ``min_power`` (fraction of a ray's power)
     end a ray; ``step``: marching step [cells]. ``box``: half-width of the box traced around
-    the beam, in 1/e^2 radii (rays leaving it sideways are lost and counted)."""
+    the beam, in 1/e^2 radii (rays leaving it sideways are lost and counted).
+
+    Optics options (all default to the vertical Gaussian beam of v1.0):
+      * ``profile``: ``'gaussian'`` (default), ``'tophat'`` (uniform inside ``radius``), or
+        ``'ring'`` (annular TEM01* ring ``(2 r^2 / w^2) exp(-2 r^2 / w^2)``).
+      * ``ring_fraction``: power fraction in the annular ring for a hybrid core+ring Gaussian
+        beam (0..1; defaults to 1.0 when ``profile == 'ring'``).
+      * ``defocus`` [m] & ``rayleigh`` [m]: focal plane offset above the nominal surface
+        (positive above, negative below) and Rayleigh length ``z_R``; when ``rayleigh > 0``,
+        the beam expands as ``w(z) = w0 sqrt(1 + ((z - z_foc)/z_R)^2)`` with hyperbolic
+        wavefront convergence/divergence.
+      * ``tilt``: ``(theta_x, theta_y)`` [rad] galvo incidence tilt from vertical ``-z``; the
+        launch point on ``z0`` is shifted so the beam axis still hits ``(xc, yc)`` at the
+        nominal surface height.
+      * ``plume_k`` [1/m]: Beer-Lambert vapour-plume attenuation coefficient along gas paths
+        below the nominal surface height (0: off)."""
 
     def __init__(self, A0=None, n=None, k=None, k_over_n=1.0, spacing=0.25, cutoff=2.0, max_bounces=40,
-                 min_power=1e-3, step=0.25, box=4.0):
-        if not HAVE_NUMBA:                         # pragma: no cover
-            raise RuntimeError("RayTracer needs numba")
+                 min_power=1e-3, step=0.25, box=4.0, *, profile="gaussian", ring_fraction=0.0,
+                 defocus=0.0, rayleigh=0.0, tilt=(0.0, 0.0), plume_k=0.0):
         if n is None or k is None:
             if A0 is None:
                 raise ValueError("give A0 (flat-melt absorptivity) or the optical constants n, k")
             n, k = index_from_absorptivity(A0, k_over_n)
+        if profile not in ("gaussian", "tophat", "ring"):
+            raise ValueError(f"unknown beam profile {profile!r}")
         self.n, self.k = float(n), float(k)
         self.spacing, self.cutoff = float(spacing), float(cutoff)
         self.max_bounces, self.min_power, self.step = int(max_bounces), float(min_power), float(step)
         self.box = float(box)
+        self.profile = str(profile)
+        self.ring_fraction = 1.0 if (profile == "ring" and ring_fraction == 0.0) else float(ring_fraction)
+        self.defocus = float(defocus)
+        self.rayleigh = float(rayleigh)
+        self.tilt = (float(tilt[0]), float(tilt[1]))
+        self.plume_k = float(plume_k)
 
     @property
     def A0(self):
         return float(fresnel_absorptivity(1.0, self.n, self.k))
 
+    def _weights(self, r2, radius):
+        """Unnormalised ray power weights for radial squared distances ``r2`` [cells^2]."""
+        u = r2 / max(radius * radius, 1e-30)
+        if self.profile == "tophat":
+            return np.ones_like(u)
+        g = np.exp(-2.0 * u)
+        rf = self.ring_fraction
+        if rf > 0.0:
+            return (1.0 - rf) * g + rf * (2.0 * u) * g
+        return g
+
     def rays(self, xc, yc, power, radius):
-        """Ray positions [cells] and powers [W] of a Gaussian beam (1/e^2 radius ``radius``
+        """Ray positions [cells] and powers [W] of the beam (1/e^2 or top-hat radius ``radius``
         in cells) centred at (xc, yc)."""
         s = self.spacing
-        m = int(np.ceil(self.cutoff * radius / s))
+        cut = 1.0 if self.profile == "tophat" else self.cutoff
+        m = int(np.ceil(cut * radius / s))
         g = (np.arange(-m, m) + 0.5) * s           # symmetric about the axis, off the cell faces
         X, Y = np.meshgrid(xc + g, yc + g, indexing="ij")
         r2 = (X - xc) ** 2 + (Y - yc) ** 2
-        keep = r2 <= (self.cutoff * radius) ** 2
-        w = np.exp(-2.0 * r2[keep] / radius ** 2)
+        keep = r2 <= (cut * radius) ** 2
+        w = self._weights(r2[keep], radius)
         return X[keep].ravel(), Y[keep].ravel(), power * w / w.sum()
 
-    def trace(self, fill, metal, xc, yc, power, radius):
+    def ray_bundle(self, xc, yc, power, radius, z0, z_ref=None, dx=None):
+        """Launch positions ``(xs, ys)`` on height ``z0``, unit directions ``(ux, uy, uz)`` and
+        powers ``ps`` [W], applying defocus/divergence and galvo tilt when configured."""
+        z_ref_c = (z0 - 2.0) if z_ref is None else float(z_ref)
+        w_launch = float(radius)
+        alpha = 0.0
+        if dx is not None and self.rayleigh > 0.0:
+            zR_c = self.rayleigh / dx
+            z_foc = z_ref_c + self.defocus / dx
+            dz_f = z0 - z_foc
+            w_launch = radius * math.sqrt(1.0 + (dz_f / zR_c) ** 2)
+            alpha = dz_f / (zR_c * zR_c + dz_f * dz_f)
+
+        tx, ty = self.tilt
+        ax_x, ax_y, ax_z = math.tan(tx), math.tan(ty), -1.0
+        # shift the launch centre on z0 so the tilted axis meets (xc, yc) at z_ref_c
+        dz_surf = max(z0 - z_ref_c, 0.0)
+        xc_l = xc - dz_surf * (ax_x / (-ax_z))
+        yc_l = yc - dz_surf * (ax_y / (-ax_z))
+        xs, ys, ps = self.rays(xc_l, yc_l, power, w_launch)
+        rx = xs - xc_l
+        ry = ys - yc_l
+        vx = ax_x - alpha * rx
+        vy = ax_y - alpha * ry
+        vz = np.full_like(xs, ax_z)
+        inv = 1.0 / np.sqrt(vx * vx + vy * vy + vz * vz)
+        return (xs.astype(np.float64), ys.astype(np.float64),
+                (vx * inv).astype(np.float64), (vy * inv).astype(np.float64), (vz * inv).astype(np.float64),
+                ps.astype(np.float64))
+
+    def _stats(self, dep_sum, hit_cell, hit_e, hit_cos, fate, left, plume_lost, ps):
+        P = float(ps.sum())
+        ok = hit_cell >= 0
+        bounces = (hit_e > 0).sum(axis=1)
+        first = hit_e[:, 0] > 0
+        out = dict(absorbed=float(dep_sum) / P,
+                   escaped_top=float(left[fate == 0].sum()) / P,
+                   escaped_side=float(left[fate == 1].sum()) / P,
+                   stopped=float(left[fate == 2].sum()) / P,
+                   not_deposited=float(hit_e[~ok].sum()) / P,
+                   bottom=float(left[fate == 3].sum()) / P,
+                   plume_lost=float(plume_lost.sum()) / P,
+                   mean_bounces=float((bounces * ps).sum() / P),
+                   first_cos=float((hit_cos[first, 0] * ps[first]).sum() / max(float(ps[first].sum()), 1e-30)),
+                   rays=int(ps.size))
+        return out
+
+    def trace(self, fill, metal, xc, yc, power, radius, *, dx=None, z_surface=None):
         """Trace the beam over a host array of (smoothed) fill levels ``fill`` with metal mask
         ``metal`` (both nx, ny, nz; index units: cell i spans [i, i + 1)). Returns the power
         absorbed per cell [W] and statistics: absorbed fraction, fractions escaped through
         the top and the sides, left when rays were stopped, not deposited (no metal cell
-        found), mean number of bounces, and the power-weighted mean cosine of the first hit."""
+        found), plume-attenuated fraction, mean number of bounces, and power-weighted mean
+        cosine of the first hit."""
+        if not HAVE_NUMBA:                         # pragma: no cover
+            raise RuntimeError("RayTracer.trace (CPU) needs numba")
         fill = np.ascontiguousarray(fill, dtype=np.float64)
         metal = np.ascontiguousarray(metal, dtype=np.bool_)
-        xs, ys, ps = self.rays(xc, yc, power, radius)
+        any_m = np.nonzero((fill > 1e-6).any(axis=(0, 1)))[0]
+        z0 = min(float(any_m.max()) + 2.0 if any_m.size else 1.0, float(fill.shape[2]) - 1.0 - 1e-6)
+        z_ref = (z_surface / dx) if (z_surface is not None and dx is not None) else (z0 - 2.0)
+        xs, ys, ux, uy, uz, ps = self.ray_bundle(xc, yc, power, radius, z0, z_ref=z_ref, dx=dx)
         nr, mb = xs.size, self.max_bounces
         hit_cell = np.full((nr, mb), -1, np.int64)
         hit_e = np.zeros((nr, mb))
         hit_cos = np.zeros((nr, mb))
         fate = np.zeros(nr, np.int64)
         left = np.zeros(nr)
-        any_m = np.nonzero((fill > 1e-6).any(axis=(0, 1)))[0]
-        z0 = min(float(any_m.max()) + 2.0 if any_m.size else 1.0, float(fill.shape[2]) - 1.0 - 1e-6)
-        _trace(fill, metal, xs.astype(np.float64), ys.astype(np.float64), ps.astype(np.float64),
-               z0, self.n, self.k, self.step, mb, self.min_power, hit_cell, hit_e, hit_cos, fate, left)
+        plume_lost = np.zeros(nr)
+        pk_c = self.plume_k * dx if (dx is not None and self.plume_k > 0.0) else 0.0
+        _trace(fill, metal, xs, ys, ux, uy, uz, ps,
+               z0, self.n, self.k, self.step, mb, self.min_power,
+               pk_c, z_ref, hit_cell, hit_e, hit_cos, fate, left, plume_lost)
         dep = np.zeros(fill.size)
         ok = hit_cell >= 0
         np.add.at(dep, hit_cell[ok], hit_e[ok])
-        P = float(ps.sum())
-        bounces = (hit_e > 0).sum(axis=1)
-        first = hit_e[:, 0] > 0
-        stats = dict(absorbed=float(dep.sum()) / P,
-                     escaped_top=float(left[fate == 0].sum()) / P,
-                     escaped_side=float(left[fate == 1].sum()) / P,
-                     stopped=float(left[fate == 2].sum()) / P,
-                     not_deposited=float(hit_e[~ok].sum()) / P,
-                     bottom=float(left[fate == 3].sum()) / P,
-                     mean_bounces=float((bounces * ps).sum() / P),
-                     first_cos=float((hit_cos[first, 0] * ps[first]).sum() / max(ps[first].sum(), 1e-30)),
-                     rays=int(nr))
+        stats = self._stats(dep.sum(), hit_cell, hit_e, hit_cos, fate, left, plume_lost, ps)
         return dep.reshape(fill.shape), stats
+
+    def trace_gpu(self, fill, metal, xc, yc, power, radius, *, dx=None, z_surface=None):
+        """Trace the beam directly on the GPU (CuPy arrays ``fill``, ``metal``) with zero
+        host copy of the 3-D volume. Returns (dep_gpu [W], stats)."""
+        import cupy as cp
+        from .freesurface_cuda import ray_trace
+        any_m = cp.nonzero((fill > 1e-6).any(axis=(0, 1)))[0]
+        z0 = min(float(int(any_m[-1])) + 2.0 if any_m.size else 1.0, float(fill.shape[2]) - 1.0 - 1e-6)
+        z_ref = (z_surface / dx) if (z_surface is not None and dx is not None) else (z0 - 2.0)
+        xs, ys, ux, uy, uz, ps = self.ray_bundle(xc, yc, power, radius, z0, z_ref=z_ref, dx=dx)
+        pk_c = self.plume_k * dx if (dx is not None and self.plume_k > 0.0) else 0.0
+        dep, hit_cell, hit_e, hit_cos, fate, left, plume_lost = ray_trace(
+            fill, metal, xs, ys, ux, uy, uz, ps,
+            z0, self.n, self.k, self.step, self.max_bounces, self.min_power, pk_c, z_ref,
+        )
+        # compact per-ray summaries (few KB) moved to host for stats
+        stats = self._stats(
+            float(dep.sum()),
+            cp.asnumpy(hit_cell), cp.asnumpy(hit_e), cp.asnumpy(hit_cos),
+            cp.asnumpy(fate), cp.asnumpy(left), cp.asnumpy(plume_lost), ps,
+        )
+        return dep, stats
 
 
 # ====================================================================== vapour jets
@@ -489,7 +598,8 @@ def _ndimage(xp):
 
 
 class BubbleModel:
-    """Ideal-gas pressure in enclosed gas regions (bubbles, pores) of a free-surface lattice.
+    """Ideal-gas (and optional condensable metal-vapour) pressure in enclosed gas regions
+    (bubbles, pores) of a free-surface lattice.
 
     Call :meth:`update` with the lattice flags and fill levels every few steps; it returns the
     pressure difference to ambient [Pa] on every interface cell next to a bubble (zero
@@ -497,15 +607,26 @@ class BubbleModel:
     adiabatic (diatomic gas). ``min_cells``: smaller gas regions are ignored (dp = 0): single
     empty cells in the melt are lattice noise, not resolvable pores. ``open_sides``: gas that
     reaches the side faces of the domain is ambient too, e.g. the gas in a powder bed, which
-    connects to the chamber through the bed around the domain."""
+    connects to the chamber through the bed around the domain.
 
-    def __init__(self, p_ambient=101325.0, gamma=1.0, min_cells=2, open_sides=False):
+    Condensable vapour: when ``evaporation`` (an :class:`Evaporation` / :class:`AlloyEvaporation`)
+    is given and ``inert_fraction < 1.0``, a hot bubble pinched off from molten metal traps
+    ``inert_fraction`` of its volume as non-condensable shielding gas (e.g. Ar) at ambient
+    pressure plus condensable metal vapour at ``p_sat(T_wall_mean)``: as the wall cools toward
+    solidification, the vapour condenses and the bubble shrinks until the compressed inert gas
+    balances ambient + Laplace pressure. Cold voids sealed between unmelted powder particles
+    keep 100 % ambient gas."""
+
+    def __init__(self, p_ambient=101325.0, gamma=1.0, min_cells=2, open_sides=False,
+                 evaporation=None, inert_fraction=1.0):
         self.p_amb = float(p_ambient)
         self.open_sides = bool(open_sides)     # gas reaching the side faces is ambient too (a powder bed)
         self.gamma = float(gamma)
         self.min_cells = int(min_cells)
+        self.evaporation = evaporation
+        self.inert_fraction = float(np.clip(inert_fraction, 0.0, 1.0))
         self.ids = None               # per-cell bubble id of the last update (0: none / ambient)
-        self.content = {}             # id -> gas content, as the volume [cells] it has at ambient pressure
+        self.content = {}             # id -> inert gas content, as volume [cells] at ambient pressure
         self.next_id = 1
         self.bubbles = []             # list of dicts: id, volume [cells], V0, pressure [Pa], centroid [cells]
         self.released = 0             # bubbles that reopened to the ambient gas
@@ -515,8 +636,9 @@ class BubbleModel:
     def update(self, flag, fill, T=None, T_solidus=None):
         """Relabel the gas, follow the bubbles and return the pressure difference to ambient on
         the interface cells around them. With the temperature ``T`` and ``T_solidus``, every
-        bubble also gets the hottest temperature of the metal around it (``T_wall_max``) and
-        ``frozen`` = all of it below the solidus: a pore trapped by solidification."""
+        bubble also gets the hottest and mean temperatures of the metal around it
+        (``T_wall_max``, ``T_wall_mean``) and ``frozen`` = all of it below the solidus: a pore
+        trapped by solidification."""
         from .freesurface import C, GAS, INTERFACE
         xp = get_xp()
         ndi = _ndimage(xp)
@@ -542,15 +664,20 @@ class BubbleModel:
         amb[0] = True
         # volume: gas cells plus the empty part of the interface cells next to them
         itf = flag == INTERFACE
-        nb_lab = xp.zeros(flag.shape, np.int64)
-        for c in C[1:]:
-            nb_lab = xp.maximum(nb_lab, xp.roll(lab, shift=(-int(c[0]), -int(c[1]), -int(c[2])), axis=(0, 1, 2)))
-        nb_lab = xp.where(itf, nb_lab, 0)
+        if xp is not np:
+            from .freesurface_cuda import nb_max_i64
+            nb_lab = nb_max_i64(lab, flag, fill.dtype)
+        else:
+            nb_lab = xp.zeros(flag.shape, np.int64)
+            for c in C[1:]:
+                nb_lab = xp.maximum(nb_lab, xp.roll(lab, shift=(-int(c[0]), -int(c[1]), -int(c[2])), axis=(0, 1, 2)))
+            nb_lab = xp.where(itf, nb_lab, 0)
         vol = xp.bincount(lab.ravel(), minlength=nlab + 1).astype(float)
         vol = vol + xp.bincount(nb_lab.ravel(), weights=xp.where(itf, 1.0 - fill, 0.0).ravel(), minlength=nlab + 1)
         ncell = xp.bincount(lab.ravel(), minlength=nlab + 1)
         # follow the bubbles: overlap of the new regions with the old bubble ids
         content_new = np.zeros(nlab + 1)
+        had_old = np.zeros(nlab + 1, dtype=bool)
         amb_h = asnumpy(amb)
         vol_h = asnumpy(vol)
         ncell_h = asnumpy(ncell)
@@ -563,42 +690,63 @@ class BubbleModel:
             tot = {}
             for b, n in zip(B, cnt):
                 tot[b] = tot.get(b, 0) + n
-            seen = set()
             hot_new = np.full(nlab + 1, -np.inf)
             for l_, b, n in zip(L, B, cnt):
                 if b in self.content:
+                    had_old[l_] = True
                     content_new[l_] += self.content[b] * n / tot[b]
                     hot_new[l_] = max(hot_new[l_], self.hot.get(int(b), -np.inf))
-                    seen.add(b)
                     if amb_h[l_]:
                         self.released += 1
         else:
             hot_new = np.full(nlab + 1, -np.inf)
-        # new bubbles (no gas from an old one): born at ambient pressure
         enclosed = ~amb_h & (ncell_h >= self.min_cells)
-        born = enclosed & (content_new <= 0.0)
-        content_new[born] = vol_h[born]
-        self.formed += int(born.sum())
-        # pressure per region
-        p = np.full(nlab + 1, self.p_amb)
-        V = np.maximum(vol_h, 1e-9)
-        p[enclosed] = self.p_amb * (content_new[enclosed] / V[enclosed]) ** self.gamma
-        dp_reg = np.where(enclosed, p - self.p_amb, 0.0)
-        # ids for the next update
-        ids_reg = np.zeros(nlab + 1, np.int64)
         idx = np.nonzero(enclosed)[0]
-        ids_reg[idx] = self.next_id + np.arange(idx.size)
-        self.content = {int(ids_reg[i]): float(content_new[i]) for i in idx}
-        self.next_id += int(idx.size)
-        self.ids = xp.asarray(ids_reg)[lab]
-        # hottest metal around each bubble (interface cells next to it): frozen in or not
+        # metal wall temperatures around each bubble (computed before pressure so condensation can use them)
         T_wall = np.full(nlab + 1, np.nan)
+        T_wall_mean = np.full(nlab + 1, np.nan)
         if T is not None and idx.size:
             sel = xp.nonzero(nb_lab > 0)
             lab_w, T_w = asnumpy(nb_lab[sel]), asnumpy(T[sel])
             T_wall = np.full(nlab + 1, -np.inf)
             np.maximum.at(T_wall, lab_w, T_w)
+            T_sum = np.zeros(nlab + 1)
+            T_cnt = np.zeros(nlab + 1)
+            np.add.at(T_sum, lab_w, T_w)
+            np.add.at(T_cnt, lab_w, 1.0)
+            T_wall_mean = np.where(T_cnt > 0, T_sum / np.maximum(T_cnt, 1.0), np.nan)
             hot_new = np.maximum(hot_new, np.where(np.isfinite(T_wall), T_wall, -np.inf))
+        # new bubbles (no gas from an old one): born at ambient pressure (cold voids: 100% inert gas;
+        # hot molten bubbles with condensable vapour: inert_fraction of ambient volume + metal vapour)
+        condense = (self.evaporation is not None) and (self.inert_fraction < 1.0)
+        born = enclosed & ~had_old
+        if condense:
+            for i in np.nonzero(born)[0]:
+                cold = (T_solidus is not None) and np.isfinite(T_wall[i]) and (T_wall[i] < T_solidus)
+                content_new[i] = vol_h[i] if cold else self.inert_fraction * vol_h[i]
+        else:
+            content_new[born] = vol_h[born]
+        self.formed += int(born.sum())
+        # pressure per region: non-condensable inert gas + optional condensable metal vapour
+        p_inert = np.full(nlab + 1, self.p_amb)
+        p_vap = np.zeros(nlab + 1)
+        V = np.maximum(vol_h, 1e-9)
+        p_inert[enclosed] = self.p_amb * (content_new[enclosed] / V[enclosed]) ** self.gamma
+        if condense and idx.size:
+            for i in idx:
+                tw_m = T_wall_mean[i] if np.isfinite(T_wall_mean[i]) else T_wall[i]
+                was_hot = (T_solidus is None) or (hot_new[i] >= T_solidus)
+                if was_hot and np.isfinite(tw_m):
+                    Tk = max(float(tw_m) + 273.15, 300.0)
+                    p_vap[i] = float(self.evaporation.p_sat(Tk, np))
+        p = p_inert + p_vap
+        dp_reg = np.where(enclosed, p - self.p_amb, 0.0)
+        # ids for the next update
+        ids_reg = np.zeros(nlab + 1, np.int64)
+        ids_reg[idx] = self.next_id + np.arange(idx.size)
+        self.content = {int(ids_reg[i]): float(content_new[i]) for i in idx}
+        self.next_id += int(idx.size)
+        self.ids = xp.asarray(ids_reg)[lab]
         self.hot = {int(ids_reg[i]): float(hot_new[i]) for i in idx}
         # bubble list with centroids
         self.bubbles = []
@@ -608,18 +756,23 @@ class BubbleModel:
             cen = [asnumpy(xp.bincount(lr, weights=coords[a].ravel().astype(float), minlength=nlab + 1)) for a in range(3)]
             for i in idx:
                 tw = float(T_wall[i])
+                twm = float(T_wall_mean[i])
                 th = float(hot_new[i])
                 frozen = bool(T_solidus is not None and np.isfinite(tw) and tw < T_solidus)
                 self.bubbles.append(dict(id=int(ids_reg[i]), volume=float(vol_h[i]), V0=float(content_new[i]),
-                                         pressure=float(p[i]), cells=int(ncell_h[i]),
+                                         pressure=float(p[i]), p_inert=float(p_inert[i]), p_vap=float(p_vap[i]),
+                                         cells=int(ncell_h[i]),
                                          centroid=[float(cen[a][i] / max(ncell_h[i], 1)) + 0.5 for a in range(3)],
-                                         T_wall_max=tw, T_wall_hist=th, frozen=frozen,
+                                         T_wall_max=tw, T_wall_mean=twm, T_wall_hist=th, frozen=frozen,
                                          # a pore: frozen in after its walls were molten (not a sealed void
                                          # between cold powder particles)
                                          pore=bool(frozen and T_solidus is not None and th >= T_solidus)))
         # pressure difference on the interface cells around each bubble
-        dpr = xp.asarray(dp_reg)
+        dpr = xp.asarray(dp_reg, dtype=fill.dtype)
         dp_gas = dpr[lab]
+        if xp is not np:
+            from .freesurface_cuda import nb_bubble_dp
+            return nb_bubble_dp(dp_gas, flag, fill.dtype)
         hi = xp.zeros(flag.shape, dtype=fill.dtype)
         lo = xp.zeros(flag.shape, dtype=fill.dtype)
         for c in C[1:]:

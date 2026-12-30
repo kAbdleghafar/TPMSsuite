@@ -164,3 +164,56 @@ def turn_point(x_turn, y0, speed, hatch, accel, *, approach, depart=None, shift_
     pw = None if power is None else (lambda t: power(t, v_of(t)))
     t0, t1 = -T - approach, T + depart
     return trajectory(xy, t0, t1, dt_seg, pw), t0
+
+
+def rotated_raster(bounds, hatch, speed, *, angle_deg: float = 0.0, layer: int = 0, rotation_deg: float = 67.0,
+                   power=None, jump_speed=None, bidirectional: bool = True, min_length: float = 1e-12):
+    """Parallel hatch vectors clipped to ``bounds = (x0, x1, y0, y1)`` rotated by
+    ``angle_deg + layer * rotation_deg`` (e.g. 67 deg or 90 deg interlayer LPBF rotation).
+    Works in any consistent length/speed units (m and m/s for ``FreeSurfaceMeltPool``,
+    mm and mm/s for ``MeltPoolModel``). Inserts laser-off jumps when ``jump_speed`` is given."""
+    x0, x1, y0, y1 = (float(v) for v in bounds)
+    th = np.radians(float(angle_deg) + int(layer) * float(rotation_deg))
+    c, s = float(np.cos(th)), float(np.sin(th))
+    # hatch direction u = (c, s), transverse direction w = (-s, c)
+    corners = np.array([[x0, y0], [x1, y0], [x0, y1], [x1, y1]], dtype=np.float64)
+    ws = corners @ np.array([-s, c])
+    w_min, w_max = float(ws.min()), float(ws.max())
+    # clip each line (x, y) = u*(c, s) + w*(-s, c) against the box [x0, x1] x [y0, y1]
+    vecs = []
+    k = 0
+    w_cur = w_min + 0.5 * float(hatch)
+    while w_cur < w_max:
+        u_lo, u_hi = -np.inf, np.inf
+        # x = c*u - s*w in [x0, x1]
+        if abs(c) > 1e-12:
+            a, b = (x0 + s * w_cur) / c, (x1 + s * w_cur) / c
+            u_lo = max(u_lo, min(a, b))
+            u_hi = min(u_hi, max(a, b))
+        elif not (x0 <= -s * w_cur <= x1):
+            w_cur += float(hatch)
+            continue
+        # y = s*u + c*w in [y0, y1]
+        if abs(s) > 1e-12:
+            a, b = (y0 - c * w_cur) / s, (y1 - c * w_cur) / s
+            u_lo = max(u_lo, min(a, b))
+            u_hi = min(u_hi, max(a, b))
+        elif not (y0 <= c * w_cur <= y1):
+            w_cur += float(hatch)
+            continue
+        if u_hi - u_lo > min_length:
+            ua, ub = (u_hi, u_lo) if (bidirectional and (k % 2 == 1)) else (u_lo, u_hi)
+            xa, ya = c * ua - s * w_cur, s * ua + c * w_cur
+            xb, yb = c * ub - s * w_cur, s * ub + c * w_cur
+            vecs.append(ScanVector(float(xa), float(ya), float(xb), float(yb), float(speed), power))
+            k += 1
+        w_cur += float(hatch)
+    if jump_speed is None or len(vecs) <= 1:
+        return vecs
+    out = []
+    for v in vecs:
+        if out and float(np.hypot(v.x0 - out[-1].x1, v.y0 - out[-1].y1)) > 1e-12:
+            out.append(ScanVector(out[-1].x1, out[-1].y1, v.x0, v.y0, float(jump_speed), 0.0))
+        out.append(v)
+    return out
+

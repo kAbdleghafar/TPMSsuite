@@ -45,6 +45,44 @@ def particle_sizes(n, d50=30e-6, sigma_ln=0.25, d_min=15e-6, d_max=45e-6, rng=No
     return out[:n]
 
 
+def heightfield_fn(surface_z, dx: float, origin=(0.0, 0.0)):
+    """Bilinear interpolator ``floor_height(x, y) -> z`` [m] over a 2-D height array
+    ``surface_z`` (shape ``(nx, ny)``, e.g. from ``FreeSurfaceMeltPool.surface_height()``)
+    sampled at cell centres ``origin + (i + 0.5) * dx``. Ready to pass as ``floor_height``
+    to :func:`rain_powder` for multi-layer topography recoating."""
+    H = np.asarray(surface_z, dtype=np.float64)
+    if H.ndim != 2:
+        raise ValueError(f"surface_z must be 2-D, got shape {H.shape}")
+    nx, ny = H.shape
+    x0, y0 = float(origin[0]), float(origin[1])
+    inv_dx = 1.0 / float(dx)
+
+    def floor_height(x, y):
+        fx = (x - x0) * inv_dx - 0.5
+        fy = (y - y0) * inv_dx - 0.5
+        i0 = int(np.floor(fx))
+        j0 = int(np.floor(fy))
+        tx = fx - i0
+        ty = fy - j0
+        if i0 < 0:
+            i0, i1, tx = 0, 0, 0.0
+        elif i0 >= nx - 1:
+            i0, i1, tx = nx - 1, nx - 1, 0.0
+        else:
+            i1 = i0 + 1
+        if j0 < 0:
+            j0, j1, ty = 0, 0, 0.0
+        elif j0 >= ny - 1:
+            j0, j1, ty = ny - 1, ny - 1, 0.0
+        else:
+            j1 = j0 + 1
+        z0 = H[i0, j0] * (1.0 - tx) + H[i1, j0] * tx
+        z1 = H[i0, j1] * (1.0 - tx) + H[i1, j1] * tx
+        return float(z0 * (1.0 - ty) + z1 * ty)
+
+    return floor_height
+
+
 def rain_powder(extent, floor, layer, d50=30e-6, sigma_ln=0.25, d_min=15e-6, d_max=45e-6, seed=0,
                 n_try=4, reach=1.0, roll=True, floor_height=None, max_particles=200000, patience=400):
     """Spread one powder layer over ``extent = (x0, x1, y0, y1)`` [m] on a floor at height
@@ -115,6 +153,418 @@ def rain_powder(extent, floor, layer, d50=30e-6, sigma_ln=0.25, d_min=15e-6, d_m
         grid[int((x - x0) / cell)][int((y - y0) / cell)].append(m)
         m += 1
     return PowderBed(C[:m].copy(), R[:m].copy(), floor, layer, extent)
+
+
+def _make_dem_kernel():
+    """Compile a Numba 3-D soft-sphere DEM kernel with 2-D cell hashing when Numba is available."""
+    try:
+        from numba import njit
+    except ImportError:
+        return None
+
+    @njit(cache=True)
+    def _dem_advance(pos, vel, rad, mass, active, H_grid, hx0, hy0, hdx, hdy,
+                     x0, x1, y0, y1, floor_z, z_blade, blade_w,
+                     x_blade_start, v_blade, g_eff, omega_n, zeta, mu_f,
+                     dt, n_steps, cell, nbx, nby, x_grid_min):
+        n = pos.shape[0]
+        hnx, hny = H_grid.shape[0], H_grid.shape[1]
+        head = np.empty(nbx * nby, np.int32)
+        nxt = np.empty(n, np.int32)
+        fx = np.empty(n, np.float64)
+        fy = np.empty(n, np.float64)
+        fz = np.empty(n, np.float64)
+        x_kill = x1 + 2.5 * blade_w
+        c_t_scale = 0.5
+        wn2 = omega_n * omega_n
+        for step in range(n_steps):
+            xb = x_blade_start + v_blade * step * dt
+            # build 2-D spatial hash
+            for c_i in range(nbx * nby):
+                head[c_i] = -1
+            for i in range(n):
+                if active[i] == 0:
+                    continue
+                if pos[i, 0] > x_kill:
+                    active[i] = 0
+                    continue
+                ix = int(np.floor((pos[i, 0] - x_grid_min) / cell))
+                iy = int(np.floor((pos[i, 1] - y0) / cell))
+                if ix < 0:
+                    ix = 0
+                elif ix >= nbx:
+                    ix = nbx - 1
+                if iy < 0:
+                    iy = 0
+                elif iy >= nby:
+                    iy = nby - 1
+                cid = ix * nby + iy
+                nxt[i] = head[cid]
+                head[cid] = i
+                fx[i] = 0.0
+                fy[i] = 0.0
+                fz[i] = -mass[i] * g_eff
+
+            # sphere-sphere contacts (mass-scaled stiffness => uniform contact period across PSD)
+            for i in range(n):
+                if active[i] == 0:
+                    continue
+                px, py, pz = pos[i, 0], pos[i, 1], pos[i, 2]
+                ri = rad[i]
+                mi = mass[i]
+                ix = int(np.floor((px - x_grid_min) / cell))
+                iy = int(np.floor((py - y0) / cell))
+                if ix < 0:
+                    ix = 0
+                elif ix >= nbx:
+                    ix = nbx - 1
+                if iy < 0:
+                    iy = 0
+                elif iy >= nby:
+                    iy = nby - 1
+                ix0 = ix - 1 if ix > 0 else 0
+                ix1 = ix + 1 if ix + 1 < nbx else nbx - 1
+                iy0 = iy - 1 if iy > 0 else 0
+                iy1 = iy + 1 if iy + 1 < nby else nby - 1
+                for gx in range(ix0, ix1 + 1):
+                    for gy in range(iy0, iy1 + 1):
+                        j = head[gx * nby + gy]
+                        while j != -1:
+                            if j > i:
+                                dx_ = px - pos[j, 0]
+                                dy_ = py - pos[j, 1]
+                                dz_ = pz - pos[j, 2]
+                                rsum = ri + rad[j]
+                                d2 = dx_ * dx_ + dy_ * dy_ + dz_ * dz_
+                                if d2 < rsum * rsum and d2 > 1e-30:
+                                    d = np.sqrt(d2)
+                                    ov = rsum - d
+                                    invd = 1.0 / d
+                                    nx_, ny_, nz_ = dx_ * invd, dy_ * invd, dz_ * invd
+                                    rvx = vel[i, 0] - vel[j, 0]
+                                    rvy = vel[i, 1] - vel[j, 1]
+                                    rvz = vel[i, 2] - vel[j, 2]
+                                    vn = rvx * nx_ + rvy * ny_ + rvz * nz_
+                                    m_eff = (mi * mass[j]) / (mi + mass[j])
+                                    k_ij = wn2 * m_eff
+                                    c_n = 2.0 * zeta * omega_n * m_eff
+                                    fn = k_ij * ov - c_n * vn
+                                    if fn < 0.0:
+                                        fn = 0.0
+                                    vtx = rvx - vn * nx_
+                                    vty = rvy - vn * ny_
+                                    vtz = rvz - vn * nz_
+                                    vt = np.sqrt(vtx * vtx + vty * vty + vtz * vtz)
+                                    ftx = fty = ftz = 0.0
+                                    if vt > 1e-12 and fn > 0.0:
+                                        ft_mag = c_t_scale * c_n * vt
+                                        f_lim = mu_f * fn
+                                        if ft_mag > f_lim:
+                                            ft_mag = f_lim
+                                        s_t = -ft_mag / vt
+                                        ftx, fty, ftz = s_t * vtx, s_t * vty, s_t * vtz
+                                    ffx = fn * nx_ + ftx
+                                    ffy = fn * ny_ + fty
+                                    ffz = fn * nz_ + ftz
+                                    fx[i] += ffx
+                                    fy[i] += ffy
+                                    fz[i] += ffz
+                                    fx[j] -= ffx
+                                    fy[j] -= ffy
+                                    fz[j] -= ffz
+                            j = nxt[j]
+
+            # wall / floor / blade contacts + semi-implicit Euler integration
+            for i in range(n):
+                if active[i] == 0:
+                    continue
+                px, py, pz = pos[i, 0], pos[i, 1], pos[i, 2]
+                vx, vy, vz = vel[i, 0], vel[i, 1], vel[i, 2]
+                ri = rad[i]
+                mi = mass[i]
+                k_w = wn2 * mi
+                c_w = 2.0 * zeta * omega_n * mi
+
+                if px < x0 - blade_w:
+                    zf = z_blade - 0.1 * blade_w
+                    nfx, nfy, nfz = 0.0, 0.0, 1.0
+                elif px < x0:
+                    s_ramp = (px - (x0 - blade_w)) / blade_w
+                    z_hi = z_blade - 0.1 * blade_w
+                    zf = z_hi + s_ramp * (floor_z - z_hi)
+                    slope = (floor_z - z_hi) / blade_w
+                    inv_nf = 1.0 / np.sqrt(1.0 + slope * slope)
+                    nfx, nfy, nfz = -slope * inv_nf, 0.0, inv_nf
+                else:
+                    fx_g = (px - hx0) / hdx
+                    fy_g = (py - hy0) / hdy
+                    gi = int(np.floor(fx_g))
+                    gj = int(np.floor(fy_g))
+                    tx = fx_g - gi
+                    ty = fy_g - gj
+                    if gi < 0:
+                        gi = 0; gi1 = 0; tx = 0.0
+                    elif gi >= hnx - 1:
+                        gi = hnx - 1; gi1 = hnx - 1; tx = 0.0
+                    else:
+                        gi1 = gi + 1
+                    if gj < 0:
+                        gj = 0; gj1 = 0; ty = 0.0
+                    elif gj >= hny - 1:
+                        gj = hny - 1; gj1 = hny - 1; ty = 0.0
+                    else:
+                        gj1 = gj + 1
+                    h00 = H_grid[gi, gj]
+                    h10 = H_grid[gi1, gj]
+                    h01 = H_grid[gi, gj1]
+                    h11 = H_grid[gi1, gj1]
+                    zf = ((1.0 - tx) * h00 + tx * h10) * (1.0 - ty) + ((1.0 - tx) * h01 + tx * h11) * ty
+                    dhdx = ((h10 - h00) * (1.0 - ty) + (h11 - h01) * ty) / hdx if gi1 != gi else 0.0
+                    dhdy = ((h01 - h00) * (1.0 - tx) + (h11 - h10) * tx) / hdy if gj1 != gj else 0.0
+                    inv_nf = 1.0 / np.sqrt(1.0 + dhdx * dhdx + dhdy * dhdy)
+                    nfx = -dhdx * inv_nf
+                    nfy = -dhdy * inv_nf
+                    nfz = inv_nf
+                dist_f = (pz - zf) * nfz
+                if dist_f < ri:
+                    ov = ri - dist_f
+                    vn = vx * nfx + vy * nfy + vz * nfz
+                    fn = k_w * ov - c_w * vn
+                    if fn < 0.0:
+                        fn = 0.0
+                    vtx = vx - vn * nfx
+                    vty = vy - vn * nfy
+                    vtz = vz - vn * nfz
+                    vt = np.sqrt(vtx * vtx + vty * vty + vtz * vtz)
+                    ftx = fty = ftz = 0.0
+                    if vt > 1e-12 and fn > 0.0:
+                        ft_mag = c_t_scale * c_w * vt
+                        f_lim = mu_f * fn
+                        if ft_mag > f_lim:
+                            ft_mag = f_lim
+                        s_t = -ft_mag / vt
+                        ftx, fty, ftz = s_t * vtx, s_t * vty, s_t * vtz
+                    fx[i] += fn * nfx + ftx
+                    fy[i] += fn * nfy + fty
+                    fz[i] += fn * nfz + ftz
+
+                # lateral walls in y (and back feed wall at x_grid_min)
+                if py - ri < y0:
+                    ov = y0 - (py - ri)
+                    fn = k_w * ov - c_w * vy
+                    if fn > 0.0:
+                        fy[i] += fn
+                elif py + ri > y1:
+                    ov = (py + ri) - y1
+                    fn = k_w * ov + c_w * vy
+                    if fn > 0.0:
+                        fy[i] -= fn
+                if px - ri < x_grid_min:
+                    ov = x_grid_min - (px - ri)
+                    fn = k_w * ov - c_w * vx
+                    if fn > 0.0:
+                        fx[i] += fn
+
+                # moving rigid recoater blade: box x in [xb - blade_w, xb], z >= z_blade
+                if v_blade > 0.0:
+                    cx = px
+                    if cx < xb - blade_w:
+                        cx = xb - blade_w
+                    elif cx > xb:
+                        cx = xb
+                    cz = pz if pz > z_blade else z_blade
+                    bdx = px - cx
+                    bdz = pz - cz
+                    bd2 = bdx * bdx + bdz * bdz
+                    if bd2 < ri * ri:
+                        if bd2 > 1e-30:
+                            bd = np.sqrt(bd2)
+                            ov = ri - bd
+                            bnx, bnz = bdx / bd, bdz / bd
+                        else:
+                            ov = ri
+                            bnx, bnz = 1.0, 0.0
+                        rvx_b = vx - v_blade
+                        vn_b = rvx_b * bnx + vz * bnz
+                        fn_b = 1.5 * k_w * ov - c_w * vn_b
+                        if fn_b < 0.0:
+                            fn_b = 0.0
+                        vtx_b = rvx_b - vn_b * bnx
+                        vty_b = vy
+                        vtz_b = vz - vn_b * bnz
+                        vt_b = np.sqrt(vtx_b * vtx_b + vty_b * vty_b + vtz_b * vtz_b)
+                        ftx_b = fty_b = ftz_b = 0.0
+                        if vt_b > 1e-12 and fn_b > 0.0:
+                            ft_mag = c_t_scale * c_w * vt_b
+                            f_lim = 0.25 * mu_f * fn_b
+                            if ft_mag > f_lim:
+                                ft_mag = f_lim
+                            s_t = -ft_mag / vt_b
+                            ftx_b, fty_b, ftz_b = s_t * vtx_b, s_t * vty_b, s_t * vtz_b
+                        fx[i] += fn_b * bnx + ftx_b
+                        fy[i] += fty_b
+                        fz[i] += fn_b * bnz + ftz_b
+
+                drag = 0.04 * c_w
+                fx[i] -= drag * vx
+                fy[i] -= drag * vy
+                fz[i] -= drag * vz
+
+                inv_m = 1.0 / mi
+                vx += (fx[i] * inv_m) * dt
+                vy += (fy[i] * inv_m) * dt
+                vz += (fz[i] * inv_m) * dt
+                vel[i, 0], vel[i, 1], vel[i, 2] = vx, vy, vz
+                pos[i, 0] = px + vx * dt
+                pos[i, 1] = py + vy * dt
+                pos[i, 2] = pz + vz * dt
+
+    return _dem_advance
+
+
+_DEM_KERNEL = None
+
+
+def _get_dem_kernel():
+    global _DEM_KERNEL
+    if _DEM_KERNEL is None:
+        _DEM_KERNEL = _make_dem_kernel() or False
+    return _DEM_KERNEL if _DEM_KERNEL is not False else None
+
+
+def spread_powder_dem(extent, floor, layer, *, d50=30e-6, sigma_ln=0.25, d_min=15e-6, d_max=45e-6,
+                      seed=0, floor_height=None, blade_speed=0.10, friction=0.25, restitution=0.25,
+                      density=4430.0, supply_factor=2.0, gravity=9.81):
+    """Spread a powder layer over ``extent = (x0, x1, y0, y1)`` [m] using a 3-D soft-sphere
+    Discrete Element Method (DEM) recoater blade sweep.
+
+    A metered powder supply settles under gravity ahead of and across the build area before a
+    rigid recoater blade at clearance ``floor + layer`` sweeps in ``+x`` at ``blade_speed``
+    [m/s] over the actual floor topography ``floor_height(x, y)`` (bilinearly interpolated with
+    surface-normal contact and Coulomb friction). Surplus particles spill past ``x1`` and the
+    remaining layer relaxes to static equilibrium. Returns a :class:`PowderBed`."""
+    rng = np.random.default_rng(seed)
+    x0, x1, y0, y1 = [float(v) for v in extent]
+    floor = float(floor)
+    layer = float(layer)
+    Lx, Ly = x1 - x0, y1 - y0
+    top = floor + layer
+
+    # sample floor_height onto a 2-D grid for fast bilinear + normal lookup
+    h_res = min(0.5 * d_min, 5e-6)
+    hnx = max(2, int(np.ceil(Lx / h_res)) + 1)
+    hny = max(2, int(np.ceil(Ly / h_res)) + 1)
+    hxs = np.linspace(x0, x1, hnx)
+    hys = np.linspace(y0, y1, hny)
+    hdx = float(hxs[1] - hxs[0]) if hnx > 1 else Lx
+    hdy = float(hys[1] - hys[0]) if hny > 1 else Ly
+    if floor_height is None:
+        H_grid = np.full((hnx, hny), floor, dtype=np.float64)
+    else:
+        H_grid = np.empty((hnx, hny), dtype=np.float64)
+        for ii, xv in enumerate(hxs):
+            for jj, yv in enumerate(hys):
+                H_grid[ii, jj] = float(floor_height(float(xv), float(yv)))
+
+    # draw metered supply spheres (total solid volume = supply_factor * target layer volume at 0.50 packing)
+    v_target = 0.50 * supply_factor * Lx * Ly * layer
+    v_mean = (4.0 / 3.0) * np.pi * (0.5 * d50) ** 3
+    n_est = max(24, int(np.ceil(1.25 * v_target / v_mean)))
+    diams = particle_sizes(n_est, d50, sigma_ln, d_min, d_max, rng)
+    vols = (np.pi / 6.0) * diams ** 3
+    csum = np.cumsum(vols)
+    k_cut = int(np.searchsorted(csum, v_target)) + 1
+    diams = diams[:min(k_cut, len(diams))]
+    rad = 0.5 * diams
+    n = len(rad)
+    mass = (4.0 / 3.0) * np.pi * rad ** 3 * float(density)
+
+    # dispense supply loosely over [x_feed_lo, x1 - 0.5*d_max] (hopper pre-dose + feed bow wave)
+    # so the blade shears and levels the entire bed cleanly without starving the trailing edge
+    sp = 1.03 * d_max
+    ny_lat = max(1, int(np.floor((Ly - d_max) / sp)) + 1)
+    x_disp_lo = x0 - max(0.25 * Lx, 2.0 * d_max)
+    x_disp_hi = x1 - 0.5 * d_max
+    nx_lat = max(2, int(np.floor((x_disp_hi - x_disp_lo) / sp)) + 1)
+    nz_lat = max(2, int(np.ceil(n / max(nx_lat * ny_lat, 1))))
+    x_grid_min = x_disp_lo - 2.0 * d_max
+
+    pos = np.empty((n, 3), dtype=np.float64)
+    idx_p = 0
+    order = rng.permutation(n)
+    z_base_init = max(float(H_grid.max()), top - 0.1 * d_max)
+    for kz in range(nz_lat + 2):
+        for ix in range(nx_lat):
+            for iy in range(ny_lat):
+                if idx_p >= n:
+                    break
+                p = order[idx_p]
+                r = rad[p]
+                jit_x = rng.uniform(-0.18, 0.18) * (sp - 2.0 * r)
+                jit_y = rng.uniform(-0.18, 0.18) * (sp - 2.0 * r)
+                px = x_disp_lo + (ix + 0.5) * ((x_disp_hi - x_disp_lo) / max(nx_lat, 1)) + jit_x
+                py = y0 + 0.5 * d_max + iy * ((Ly - d_max) / max(ny_lat - 1, 1)) if ny_lat > 1 else 0.5 * (y0 + y1)
+                py = float(np.clip(py + jit_y, y0 + r, y1 - r))
+                pz = z_base_init + 0.5 * d_max + kz * sp
+                pos[p] = (px, py, pz)
+                idx_p += 1
+            if idx_p >= n:
+                break
+        if idx_p >= n:
+            break
+    vel = np.zeros((n, 3), dtype=np.float64)
+    active = np.ones(n, dtype=np.int8)
+
+    # uniform contact frequency omega_n => same contact duration for all particle sizes
+    v_b = max(float(blade_speed), 0.02)
+    r_ref = 0.5 * d50
+    ov_target = 0.06 * r_ref
+    g_eff = max(float(gravity), 18.0 * v_b ** 2 / max(layer, d50))
+    omega_n = max(v_b / ov_target, np.sqrt(25.0 * g_eff / max(ov_target, 1e-9)))
+    dt = float(min(0.24 / omega_n, 0.20 * d_min / v_b))
+    e = float(np.clip(restitution, 0.05, 0.95))
+    zeta = float(-np.log(e) / np.sqrt(np.pi ** 2 + np.log(e) ** 2))
+
+    blade_w = float(d_max)
+    cell = float(1.05 * d_max)
+    nbx = max(2, int(np.ceil((x1 + 3.0 * blade_w - x_grid_min) / cell)) + 1)
+    nby = max(2, int(np.ceil(Ly / cell)) + 1)
+
+    kernel = _get_dem_kernel()
+    if kernel is None:
+        return rain_powder(extent, floor, layer, d50=d50, sigma_ln=sigma_ln, d_min=d_min, d_max=d_max,
+                           seed=seed, floor_height=floor_height)
+
+    # Phase 1: settle dispensed powder onto floor / topography under gravity
+    fall_h = max(nz_lat * sp + (z_base_init - float(H_grid.min())), 2.0 * layer)
+    n_settle = max(120, min(600, int(np.ceil(1.5 * np.sqrt(2.0 * fall_h / g_eff) / dt))))
+    kernel(pos, vel, rad, mass, active, H_grid, x0, y0, hdx, hdy,
+           x0, x1, y0, y1, floor, top, blade_w,
+           x_grid_min, 0.0, g_eff, omega_n, max(zeta, 0.50), float(friction),
+           dt, n_settle, cell, nbx, nby, x_grid_min)
+
+    # Phase 2: sweep rigid recoater blade from x_disp_lo across x1 + d_max to shear & level the layer
+    x_blade_start = x_disp_lo - 0.5 * d_max
+    sweep_dist = (x1 + 1.2 * d_max) - x_blade_start
+    n_sweep = max(180, int(np.ceil(sweep_dist / (v_b * dt))))
+    kernel(pos, vel, rad, mass, active, H_grid, x0, y0, hdx, hdy,
+           x0, x1, y0, y1, floor, top, blade_w,
+           x_blade_start, v_b, g_eff, omega_n, zeta, float(friction),
+           dt, n_sweep, cell, nbx, nby, x_grid_min)
+
+    # Phase 3: critically-damped static relaxation after blade exits
+    n_relax = max(120, min(350, n_settle))
+    kernel(pos, vel, rad, mass, active, H_grid, x0, y0, hdx, hdy,
+           x0, x1, y0, y1, floor, top, blade_w,
+           x1 + 4.0 * blade_w, 0.0, g_eff, omega_n, 0.80, float(friction),
+           dt, n_relax, cell, nbx, nby, x_grid_min)
+
+    # collect particles resting inside the build area below blade clearance
+    keep = ((active == 1)
+            & (pos[:, 0] >= x0 + rad) & (pos[:, 0] <= x1 - rad)
+            & (pos[:, 1] >= y0 + rad) & (pos[:, 1] <= y1 - rad)
+            & (pos[:, 2] + rad <= top + 0.05 * d50))
+    return PowderBed(pos[keep].copy(), rad[keep].copy(), floor, layer, extent)
 
 
 def voxelise(bed: PowderBed, dx, shape, origin=(0.0, 0.0, 0.0), sub: int = 3, labels: bool = False):
