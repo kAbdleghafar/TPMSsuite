@@ -219,7 +219,8 @@ def build(args):
                              evap_mass_loss=getattr(args, "evap_mass_loss", False),
                              contact_angle=getattr(args, "contact_angle", None),
                              heat_window=getattr(args, "heat_window", False),
-                             record_solidification=getattr(args, "record_solidification", False))
+                             record_solidification=getattr(args, "record_solidification", False),
+                             track_composition=getattr(args, "track_composition", False))
     tilt_rad = tuple(np.deg2rad(float(v)) for v in getattr(args, "beam_tilt", "0,0").split(","))
     md.rays = RayTracer(A0=args.A0 or d["eta_min"], k_over_n=args.k_over_n,
                         profile=getattr(args, "beam_profile", "gaussian"),
@@ -395,6 +396,8 @@ def main():
                     help="restrict heat conduction/enthalpy updates to thermally active bounding box")
     ap.add_argument("--record-solidification", action="store_true",
                     help="record G, R, cooling rate and growth direction at liquidus crossings")
+    ap.add_argument("--track-composition", action="store_true",
+                    help="track volatile-element (Al) compositional depletion in molten metal (requires --vapour alloy)")
     ap.add_argument("--jet-every", type=int, default=10, help="steps between vapour-jet updates")
     ap.add_argument("--checkpoint", type=float, default=20.0, help="minutes between checkpoints")
     ap.add_argument("--redo", action="store_true", help="rerun a case that has already finished")
@@ -605,7 +608,18 @@ def main():
         ok_sol = gr_fields(res.solidification)[0]
         if int(ok_sol.sum()) > 0:
             info["solidification"] = sol_summary(res.solidification)
+    if res.solute is not None:
+        melted_m = ((res.flag == 1) | (res.flag == 2)) & (res.T_peak >= md.Ts)
+        info["composition"] = dict(
+            species=md.solute_name,
+            x0=float(md.solute_x0),
+            x_min=float(res.solute[melted_m].min()) if np.any(melted_m) else float(md.solute_x0),
+            x_mean_melted=float(res.solute[melted_m].mean()) if np.any(melted_m) else float(md.solute_x0),
+            solute_lost_kg=float(md.solute_lost),
+        )
     final = dict(flag=res.flag.astype(np.int8), fill=res.fill.astype(np.float16), T_peak=res.T_peak.astype(np.float16))
+    if res.solute is not None:
+        final["solute"] = res.solute.astype(np.float16)
     savez(os.path.join(args.out, f"{tag}_final.npz"), **final)
     save()
     info["finished"] = True

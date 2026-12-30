@@ -812,6 +812,7 @@ __global__ void fs_surface_terms(
     REAL* __restrict__ loss_out, REAL* __restrict__ F_out, REAL* __restrict__ gp_out,
     REAL* __restrict__ sig_out, REAL* __restrict__ mass_out,
     double* __restrict__ evap_stats, unsigned long long* __restrict__ clipped_cnt,
+    const REAL* __restrict__ solute, const int solute_idx, const double solute_x0,
     const int nx, const int ny, const int nz)
 {
     CELL_IJK
@@ -901,10 +902,14 @@ __global__ void fs_surface_terms(
         const double Tk = fmax(Ts + 273.15, 300.0);
         const double invTk = 1.0 / Tk;
         const double invSqrtTk = rsqrt(Tk);
+        const double x_loc = (solute_idx >= 0) ? fmin(fmax((double)solute[c], 0.0), 1.0) : solute_x0;
+        const double sc_vol = (solute_idx >= 0 && solute_x0 > 1e-12) ? (x_loc / solute_x0) : 1.0;
+        const double sc_rem = (solute_idx >= 0 && (1.0 - solute_x0) > 1e-12) ? ((1.0 - x_loc) / (1.0 - solute_x0)) : 1.0;
         for (int s = 0; s < n_sp; ++s) {
             double expo = ev_B[s] * (ev_invTb[s] - invTk);
             if (expo > 50.0) expo = 50.0;
-            const double ps = ev_pref[s] * exp(expo);
+            const double comp_sc = (solute_idx >= 0) ? ((s == solute_idx) ? sc_vol : sc_rem) : 1.0;
+            const double ps = ev_pref[s] * comp_sc * exp(expo);
             const double mds = ev_mfac[s] * ps * invSqrtTk;
             p_tot += ps;
             mdot_tot += mds;
@@ -1297,6 +1302,99 @@ __global__ void fs_nb_bubble_dp(const REAL* __restrict__ dp_gas, const signed ch
     }
     out[c] = (-lo > hi) ? lo : hi;
 }
+
+// Fused volatile-element compositional depletion step: conservative upwind advection +
+// liquid diffusion in molten metal (T >= Ts) + selective Hertz-Knudsen-Langmuir depletion
+template<typename REAL>
+__global__ void fs_solute_step(
+    const signed char* __restrict__ flag, const REAL* __restrict__ mass,
+    const REAL* __restrict__ T, const REAL* __restrict__ u, const REAL* __restrict__ n_arr,
+    const REAL* __restrict__ x_in,
+    const double* __restrict__ ev_pref, const double* __restrict__ ev_B,
+    const double* __restrict__ ev_invTb, const double* __restrict__ ev_mfac,
+    const int n_sp, const int solute_idx, const double solute_x0,
+    const double M_bar_over_M_vol, const double D_sol, const double Ts_sol,
+    const double dx, const double dt, const double rho0, const double eps_min,
+    REAL* __restrict__ x_out, double* __restrict__ sol_lost_out,
+    const int nx, const int ny, const int nz)
+{
+    CELL_IJK
+    const signed char fl = flag[c];
+    const bool m = (fl == LIQUID || fl == INTERFACE);
+    const double xc = (double)x_in[c];
+    if (!m) { x_out[c] = (REAL)xc; return; }
+    const double Tc = (double)T[c];
+    if (Tc < Ts_sol) { x_out[c] = (REAL)xc; return; }
+    const double mc = fmax((double)mass[c], 0.0);
+    const double cap = fmax(mc, eps_min);
+    const double sa = fmin(mc / eps_min, 1.0);
+    const double udx = dx / dt;
+    double div = 0.0;
+    const int idx[3] = {i, j, k};
+    const int nn[3] = {nx, ny, nz};
+    for (int ax = 0; ax < 3; ++ax) {
+        for (int side = 0; side < 2; ++side) {
+            const int d = side == 0 ? 1 : -1;
+            const int p = idx[ax] + d;
+            if (p < 0 || p >= nn[ax]) continue;
+            int ii = i, jj = j, kk = k;
+            if (ax == 0) ii = p; else if (ax == 1) jj = p; else kk = p;
+            const long long s = ((long long)ii * ny + jj) * nz + kk;
+            const signed char fs_ = flag[s];
+            if (fs_ != LIQUID && fs_ != INTERFACE) continue;
+            if ((double)T[s] < Ts_sol) continue;
+            const double mb = fmax((double)mass[s], 0.0);
+            const double sb = fmin(mb / eps_min, 1.0);
+            const long long lo_c = side == 0 ? c : s, hi_c = side == 0 ? s : c;
+            const double xlo = (double)x_in[lo_c], xhi = (double)x_in[hi_c];
+            double flux = D_sol * (xhi - xlo) / dx;
+            const double uf = 0.5 * ((double)u[ax * N + lo_c] + (double)u[ax * N + hi_c]) * udx;
+            flux -= uf * (uf > 0.0 ? xlo : xhi);
+            flux *= fmin(sa, sb);
+            if (side == 0) div += flux / dx; else div -= flux / dx;
+        }
+    }
+    double dx_evap = 0.0;
+    if (fl == INTERFACE && n_sp > 0 && solute_idx >= 0) {
+        const long long sxp = ((long long)wrap(i + 1, nx) * ny + j) * nz + k;
+        const long long sxm = ((long long)wrap(i - 1, nx) * ny + j) * nz + k;
+        const long long syp = ((long long)i * ny + wrap(j + 1, ny)) * nz + k;
+        const long long sym = ((long long)i * ny + wrap(j - 1, ny)) * nz + k;
+        const long long szp = ((long long)i * ny + j) * nz + wrap(k + 1, nz);
+        const long long szm = ((long long)i * ny + j) * nz + wrap(k - 1, nz);
+        const int faces = (flag[sxp] == GAS) + (flag[sxm] == GAS) +
+                          (flag[syp] == GAS) + (flag[sym] == GAS) +
+                          (flag[szp] == GAS) + (flag[szm] == GAS);
+        if (faces > 0) {
+            const double l1 = fmax(fabs((double)n_arr[c]) + fabs((double)n_arr[N + c]) + fabs((double)n_arr[2 * N + c]), 1.0);
+            const double delta = (double)faces / l1;
+            const double Tk = fmax(Tc + 273.15, 300.0);
+            const double invTk = 1.0 / Tk;
+            const double invSqrtTk = rsqrt(Tk);
+            const double x_loc = fmin(fmax(xc, 0.0), 1.0);
+            const double sc_vol = solute_x0 > 1e-12 ? (x_loc / solute_x0) : 1.0;
+            const double sc_rem = (1.0 - solute_x0) > 1e-12 ? ((1.0 - x_loc) / (1.0 - solute_x0)) : 1.0;
+            double mdot_tot = 0.0, mdot_vol = 0.0;
+            for (int s = 0; s < n_sp; ++s) {
+                double expo = ev_B[s] * (ev_invTb[s] - invTk);
+                if (expo > 50.0) expo = 50.0;
+                const double comp_sc = (s == solute_idx) ? sc_vol : sc_rem;
+                const double ps = ev_pref[s] * comp_sc * exp(expo);
+                const double mds = ev_mfac[s] * ps * invSqrtTk;
+                mdot_tot += mds;
+                if (s == solute_idx) mdot_vol = mds;
+            }
+            const double net_rate = M_bar_over_M_vol * mdot_vol - x_loc * mdot_tot;
+            dx_evap = -(dt * delta / (rho0 * dx * cap)) * net_rate;
+            if (mdot_vol > 0.0) {
+                atomicAdd(sol_lost_out, (mdot_vol * delta * dt) * (dx * dx));
+            }
+        }
+    }
+    double xn = xc + (mc > 1e-9 ? dt * div / mc : 0.0) + dx_evap;
+    if (xn < 0.0) xn = 0.0; else if (xn > 1.0) xn = 1.0;
+    x_out[c] = (REAL)xn;
+}
 """
 
 _MODULES = {}
@@ -1316,7 +1414,7 @@ def _module(dtype):
             "fs_ray_trace", "fs_T_of_H", "fs_couple", "fs_mix", "fs_mix2",
             "fs_surface_terms", "fs_convert_scan", "fs_init_new_itf",
             "fs_dist_share", "fs_dist_apply", "fs_close_scan",
-            "fs_record_solidification", "fs_nb_bubble_dp",
+            "fs_record_solidification", "fs_nb_bubble_dp", "fs_solute_step",
         ))
         mod = cp.RawModule(code=_SRC, options=("-std=c++14",), name_expressions=names)
         fns = {n.split("<")[0]: mod.get_function(n) for n in names}
@@ -1703,6 +1801,11 @@ def surface_terms(md, n_arr):
     evap_stats = cp.zeros(2, dtype=cp.float64)
     clipped_cnt = cp.zeros(1, dtype=cp.uint64)
 
+    has_sol = (getattr(md, "solute", None) is not None and getattr(md, "solute_index", -1) >= 0 and n_sp > 0)
+    sol_arr = cp.ascontiguousarray(md.solute, dtype=d) if has_sol else cp.empty(1, dtype=d)
+    sol_idx = int(md.solute_index) if has_sol else -1
+    sol_x0 = float(md.solute_x0) if has_sol else 0.0
+
     _module(d)["fs_surface_terms"](*_grid(N), (
         cp.ascontiguousarray(md.lbm.flag, dtype=cp.int8),
         cp.ascontiguousarray(md.lbm.mass, dtype=d),
@@ -1724,6 +1827,7 @@ def surface_terms(md, n_arr):
         np.int32(has_jet), np.int32(has_bub), np.int32(has_loss), np.int32(has_F), np.int32(has_gp),
         loss_out, F_out, gp_out, sig_out, mass_out,
         evap_stats, clipped_cnt,
+        sol_arr, np.int32(sol_idx), np.float64(sol_x0),
         np.int32(sh[0]), np.int32(sh[1]), np.int32(sh[2]),
     ))
     md.lbm.sigma_field = sig_out if use_sigT else None
@@ -1739,6 +1843,38 @@ def surface_terms(md, n_arr):
     if has_gp:
         md.lbm.gas_pressure = gp_out
     return (True, loss_out if has_loss else None)
+
+
+def solute_step(md, n_arr):
+    """Fused GPU volatile-element compositional depletion step (advection + liquid diffusion +
+    selective Hertz-Knudsen-Langmuir evaporation sink)."""
+    import cupy as cp
+    evp = _evap_params_gpu(md.evaporation)
+    if evp is None:
+        return False
+    ev_pref, ev_B, ev_invTb, ev_mfac, _ev_Lv, n_sp = evp
+    d = np.dtype(md.dtype)
+    sh = md.shape
+    N = int(np.prod(sh))
+    x_out = cp.empty(sh, dtype=d)
+    sol_lost = cp.zeros(1, dtype=cp.float64)
+    _module(d)["fs_solute_step"](*_grid(N), (
+        cp.ascontiguousarray(md.lbm.flag, dtype=cp.int8),
+        cp.ascontiguousarray(md.lbm.mass, dtype=d),
+        cp.ascontiguousarray(md.T, dtype=d),
+        cp.ascontiguousarray(md.lbm.u, dtype=d),
+        cp.ascontiguousarray(n_arr, dtype=d),
+        cp.ascontiguousarray(md.solute, dtype=d),
+        ev_pref, ev_B, ev_invTb, ev_mfac,
+        np.int32(n_sp), np.int32(md.solute_index), np.float64(md.solute_x0),
+        np.float64(md._M_bar_over_M_vol), np.float64(md.D_solute), np.float64(md.Ts),
+        np.float64(md.dx), np.float64(md.dt), np.float64(md.rho0), np.float64(md.eps_min),
+        x_out, sol_lost,
+        np.int32(sh[0]), np.int32(sh[1]), np.int32(sh[2]),
+    ))
+    md.solute = x_out
+    md.solute_lost += float(sol_lost.get()[0])
+    return True
 
 
 def distribute_cuda(lbm, excess, src_mask, recv_mask):

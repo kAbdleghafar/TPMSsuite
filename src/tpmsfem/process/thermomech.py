@@ -1,0 +1,296 @@
+"""Direct LBM -> FEM thermo-mechanical residual stress & pore stress-concentration handoff.
+
+Converts the solidified 3-D metal geometry and peak melt-pool thermal history from a
+:class:`tpmsfem.process.freesurface.FreeSurfaceMeltPool` run (:class:`LBMResult`) directly
+into a conforming voxel finite-element mesh (:func:`tpmsfem.mesh.voxel.mask_to_mesh`) and
+solves for the as-built residual stress field, distortion, and subsurface pore
+stress-concentration factor (SCF) using :class:`tpmsfem.fem.SolidModel`.
+
+Physics
+-------
+* Solidified metal voxels (``fill >= fill_threshold`` and ``flag != WALL``) are optionally
+  coarsened by an integer factor ``coarsen`` and filtered with ``keep_connected(..., "largest")``
+  so detached spatter droplets cannot introduce singular rigid-body modes.
+* Melted-and-resolidified voxels (``T_peak >= T_melt``) receive an isotropic thermal
+  contraction eigenstrain ``eps_th = -alpha_cte * (min(T_peak, T_relax) - T0)`` representing
+  cooling from the stress-relaxation temperature ``T_relax`` down to ambient ``T0``.
+* The baseplate bottom face is clamped (``fix(..., comps=(0, 1, 2))``) and solved with
+  :class:`SolidModel` (supporting both linear elastic and J2 elastoplastic materials, on
+  CPU or GPU via matrix-free geometric multigrid ``gmg`` or ``pcg``).
+* Enclosed subsurface pores (void pockets disconnected from the exterior gas) are detected
+  automatically and the stress-concentration factor ``SCF = max(sigma_vm near pore) /
+  median(sigma_vm in fusion zone)`` is reported.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
+from scipy import ndimage
+
+from ..fem.model import SolidModel, StepInfo
+from ..mesh.mesh import Mesh
+from ..mesh.voxel import keep_connected, mask_to_mesh
+
+WALL = 3
+
+
+@dataclass
+class ResidualStressResult:
+    """Thermo-mechanical residual stress, distortion, and pore SCF from an LBM melt-pool run."""
+    h_mm: float
+    coarsen: int
+    mesh: Mesh
+    solid_mask: np.ndarray              # (nx, ny, nz) bool, connected solid voxels in FEM mesh
+    melted_mask: np.ndarray             # (nx, ny, nz) bool, resolidified fusion zone in FEM mesh
+    pore_mask: np.ndarray               # (nx, ny, nz) bool, enclosed subsurface pores
+    sigma_vm: np.ndarray                # (nx, ny, nz) float64 [MPa], NaN outside solid
+    sigma_xx: np.ndarray                # (nx, ny, nz) float64 [MPa], NaN outside solid
+    sigma_yy: np.ndarray                # (nx, ny, nz) float64 [MPa], NaN outside solid
+    sigma_zz: np.ndarray                # (nx, ny, nz) float64 [MPa], NaN outside solid
+    sigma_h: np.ndarray                 # (nx, ny, nz) float64 [MPa], hydrostatic stress
+    displacement_mm: np.ndarray         # (n_nodes, 3) float64 [mm]
+    max_vm_MPa: float
+    p95_vm_MPa: float
+    fz_median_vm_MPa: float
+    fz_mean_sxx_MPa: float
+    sub_mean_sxx_MPa: float
+    max_disp_um: float
+    n_pores: int
+    pore_voxels: int
+    pore_max_vm_MPa: Optional[float]
+    pore_scf: Optional[float]
+    step_info: StepInfo
+
+    def summary(self) -> dict:
+        return dict(
+            h_um=self.h_mm * 1e3,
+            coarsen=self.coarsen,
+            n_elements=int(self.mesh.n_cells),
+            n_nodes=int(self.mesh.n_points),
+            melted_elements=int(self.melted_mask.sum()),
+            max_vm_MPa=self.max_vm_MPa,
+            p95_vm_MPa=self.p95_vm_MPa,
+            fz_median_vm_MPa=self.fz_median_vm_MPa,
+            fz_mean_sxx_MPa=self.fz_mean_sxx_MPa,
+            sub_mean_sxx_MPa=self.sub_mean_sxx_MPa,
+            max_disp_um=self.max_disp_um,
+            n_pores=self.n_pores,
+            pore_voxels=self.pore_voxels,
+            pore_max_vm_MPa=self.pore_max_vm_MPa,
+            pore_scf=self.pore_scf,
+            converged=bool(self.step_info.converged),
+            seconds=float(self.step_info.seconds),
+        )
+
+
+def _coarsen_fields(fill: np.ndarray, T_peak: np.ndarray, flag: np.ndarray, coarsen: int):
+    """Strip outer LBM WALL frame and optionally block-coarsen (fill -> mean, T_peak -> max)."""
+    interior = flag != WALL
+    # trim outer 1-cell boundary wall frame when present on all 6 faces
+    if (fill.shape[0] > 2 and fill.shape[1] > 2 and fill.shape[2] > 2
+            and not interior[0].any() and not interior[-1].any()
+            and not interior[:, 0].any() and not interior[:, -1].any()
+            and not interior[:, :, 0].any() and not interior[:, :, -1].any()):
+        fill = fill[1:-1, 1:-1, 1:-1]
+        T_peak = T_peak[1:-1, 1:-1, 1:-1]
+        interior = interior[1:-1, 1:-1, 1:-1]
+    fill_i = np.where(interior, np.clip(fill, 0.0, 1.0), 0.0)
+    Tp_i = np.where(interior & (fill_i > 0.0), T_peak, -1e9)
+    c = int(coarsen)
+    if c <= 1:
+        return fill_i, Tp_i
+    nx, ny, nz = (s // c for s in fill_i.shape)
+    if nx < 1 or ny < 1 or nz < 1:
+        raise ValueError(f"coarsen={c} too large for interior shape {fill_i.shape}")
+    f_blk = fill_i[:nx * c, :ny * c, :nz * c].reshape(nx, c, ny, c, nz, c).mean(axis=(1, 3, 5))
+    t_blk = Tp_i[:nx * c, :ny * c, :nz * c].reshape(nx, c, ny, c, nz, c).max(axis=(1, 3, 5))
+    return f_blk, t_blk
+
+
+def _detect_buried_pores(solid: np.ndarray):
+    """Return (pore_mask, n_pores) for enclosed void pockets disconnected from the exterior."""
+    void = ~solid
+    lab, n_comp = ndimage.label(void, structure=ndimage.generate_binary_structure(3, 1))
+    if n_comp == 0:
+        return np.zeros_like(solid, dtype=bool), 0
+    # any void component touching any of the 6 outer faces of the domain is open exterior gas
+    border_labels = set()
+    for sl in (
+        lab[0, :, :], lab[-1, :, :],
+        lab[:, 0, :], lab[:, -1, :],
+        lab[:, :, 0], lab[:, :, -1],
+    ):
+        vals = np.unique(sl)
+        border_labels.update(int(v) for v in vals if v > 0)
+    buried_ids = [cid for cid in range(1, n_comp + 1) if cid not in border_labels]
+    if not buried_ids:
+        return np.zeros_like(solid, dtype=bool), 0
+    pore_mask = np.isin(lab, buried_ids)
+    return pore_mask, len(buried_ids)
+
+
+def _von_mises(sig: np.ndarray) -> np.ndarray:
+    """Von Mises equivalent stress from Voigt stress array (..., 6) [xx, yy, zz, yz, xz, xy]."""
+    sxx, syy, szz = sig[..., 0], sig[..., 1], sig[..., 2]
+    syz, sxz, sxy = sig[..., 3], sig[..., 4], sig[..., 5]
+    return np.sqrt(np.maximum(
+        0.5 * ((sxx - syy) ** 2 + (syy - szz) ** 2 + (szz - sxx) ** 2)
+        + 3.0 * (syz ** 2 + sxz ** 2 + sxy ** 2),
+        0.0,
+    ))
+
+
+def solve_residual_stress(
+    lbm_res,
+    material,
+    *,
+    alpha_cte: float = 9.5e-6,
+    T_relax: float = 800.0,
+    T0: float = 25.0,
+    T_melt: Optional[float] = None,
+    fill_threshold: float = 0.5,
+    coarsen: int = 1,
+    solver: str = "auto",
+    n_inc: int = 1,
+    tol: float = 1e-6,
+    verbose: bool = False,
+) -> ResidualStressResult:
+    """Compute as-built thermo-mechanical residual stress, distortion, and subsurface pore
+    stress-concentration factor directly from a :class:`FreeSurfaceMeltPool` :class:`LBMResult`.
+
+    Parameters
+    ----------
+    lbm_res : LBMResult
+        Output of :meth:`FreeSurfaceMeltPool.run` (provides ``dx`` [m], ``fill``, ``flag``, ``T_peak``).
+    material : tpmsfem.fem.materials.Material
+        Elastic or J2 elastoplastic material (``E`` in MPa, e.g. 110e3 MPa for Ti-6Al-4V).
+    alpha_cte : float
+        Coefficient of thermal expansion [1/K] (Ti-6Al-4V: ~9.5e-6 /K).
+    T_relax : float
+        Stress-relaxation / lock-in temperature [degC] below which thermal contraction builds
+        elastic/elastoplastic residual stress (Ti-6Al-4V: ~700-900 degC).
+    T0 : float
+        Ambient / baseplate temperature [degC].
+    T_melt : float, optional
+        Melting threshold [degC] identifying the resolidified fusion zone (default:
+        ``material.thermal.T_solidus`` if available, else 1600 degC).
+    fill_threshold : float
+        Fill-level cutoff for solid metal voxels (default 0.5).
+    coarsen : int
+        Integer block-coarsening factor (>= 1) to reduce voxel count for large LBM domains.
+    solver : str
+        Linear solver for :class:`SolidModel` (``"auto"``, ``"gmg"``, ``"pcg"``, ``"direct"``).
+    n_inc : int
+        Number of load increments (increase to e.g. 4-5 for J2 plasticity).
+    tol : float
+        Newton-Raphson relative residual tolerance.
+    """
+    if T_melt is None:
+        th = getattr(material, "thermal", None)
+        T_melt = float(th.T_solidus) if (th is not None and getattr(th, "T_solidus", None) is not None) else 1600.0
+    else:
+        T_melt = float(T_melt)
+
+    fill_g, Tp_g = _coarsen_fields(
+        np.asarray(lbm_res.fill, dtype=np.float64),
+        np.asarray(lbm_res.T_peak, dtype=np.float64),
+        np.asarray(lbm_res.flag, dtype=np.int8),
+        coarsen=coarsen,
+    )
+    solid = fill_g >= float(fill_threshold)
+    solid = keep_connected(solid, keep="largest")
+    if not np.any(solid):
+        raise ValueError("no connected solid metal voxels found in lbm_res")
+
+    h_mm = float(lbm_res.dx) * 1e3 * int(coarsen)
+    mesh = mask_to_mesh(solid, lo=(0.0, 0.0, 0.0), h=h_mm)
+    ijk = mesh.cell_data["ijk"]
+    Tp_elem = Tp_g[ijk[:, 0], ijk[:, 1], ijk[:, 2]]
+    melted_elem = Tp_elem >= T_melt
+
+    model = SolidModel(mesh, material)
+    z_min = float(mesh.points[:, 2].min())
+    bot_nodes = np.flatnonzero(mesh.points[:, 2] <= z_min + 0.1 * h_mm)
+    model.fix(bot_nodes, comps=(0, 1, 2), value=0.0)
+
+    if np.any(melted_elem):
+        m_idx = np.flatnonzero(melted_elem)
+        dT = np.maximum(np.minimum(Tp_elem[m_idx], float(T_relax)) - float(T0), 0.0)
+        eps_iso = -float(alpha_cte) * dT
+        eps6 = np.zeros((len(m_idx), 6), dtype=np.float64)
+        eps6[:, 0] = eps_iso
+        eps6[:, 1] = eps_iso
+        eps6[:, 2] = eps_iso
+        model.set_eigenstrain(m_idx, eps6, scale=1.0)
+
+    step_info = model.solve(n_inc=n_inc, tol=tol, solver=solver, verbose=verbose, name="residual_stress")
+
+    disp = model.displacement()
+    sig_e = model.stress().mean(axis=1)                       # (ne, 6) [MPa]
+    vm_e = _von_mises(sig_e)
+    sh_e = (sig_e[:, 0] + sig_e[:, 1] + sig_e[:, 2]) / 3.0
+
+    sh = solid.shape
+    sigma_vm = np.full(sh, np.nan, dtype=np.float64)
+    sigma_xx = np.full(sh, np.nan, dtype=np.float64)
+    sigma_yy = np.full(sh, np.nan, dtype=np.float64)
+    sigma_zz = np.full(sh, np.nan, dtype=np.float64)
+    sigma_h = np.full(sh, np.nan, dtype=np.float64)
+    ii, jj, kk = ijk[:, 0], ijk[:, 1], ijk[:, 2]
+    sigma_vm[ii, jj, kk] = vm_e
+    sigma_xx[ii, jj, kk] = sig_e[:, 0]
+    sigma_yy[ii, jj, kk] = sig_e[:, 1]
+    sigma_zz[ii, jj, kk] = sig_e[:, 2]
+    sigma_h[ii, jj, kk] = sh_e
+
+    melted_mask = np.zeros(sh, dtype=bool)
+    melted_mask[ii[melted_elem], jj[melted_elem], kk[melted_elem]] = True
+
+    max_vm = float(vm_e.max()) if vm_e.size else 0.0
+    p95_vm = float(np.percentile(vm_e, 95)) if vm_e.size else 0.0
+    fz_med_vm = float(np.median(vm_e[melted_elem])) if np.any(melted_elem) else float(np.median(vm_e))
+    fz_mean_sxx = float(sig_e[melted_elem, 0].mean()) if np.any(melted_elem) else 0.0
+    sub_elem = ~melted_elem
+    sub_mean_sxx = float(sig_e[sub_elem, 0].mean()) if np.any(sub_elem) else 0.0
+    max_disp_um = float(np.linalg.norm(disp, axis=1).max()) * 1e3 if disp.size else 0.0
+
+    pore_mask, n_pores = _detect_buried_pores(solid)
+    pore_voxels = int(pore_mask.sum())
+    pore_max_vm = None
+    pore_scf = None
+    if pore_voxels > 0:
+        shell = ndimage.binary_dilation(pore_mask, structure=ndimage.generate_binary_structure(3, 2)) & solid
+        shell_vals = sigma_vm[shell]
+        shell_vals = shell_vals[np.isfinite(shell_vals)]
+        if shell_vals.size > 0:
+            pore_max_vm = float(shell_vals.max())
+            if fz_med_vm > 1e-6:
+                pore_scf = float(pore_max_vm / fz_med_vm)
+
+    return ResidualStressResult(
+        h_mm=h_mm,
+        coarsen=int(coarsen),
+        mesh=mesh,
+        solid_mask=solid,
+        melted_mask=melted_mask,
+        pore_mask=pore_mask,
+        sigma_vm=sigma_vm,
+        sigma_xx=sigma_xx,
+        sigma_yy=sigma_yy,
+        sigma_zz=sigma_zz,
+        sigma_h=sigma_h,
+        displacement_mm=disp,
+        max_vm_MPa=max_vm,
+        p95_vm_MPa=p95_vm,
+        fz_median_vm_MPa=fz_med_vm,
+        fz_mean_sxx_MPa=fz_mean_sxx,
+        sub_mean_sxx_MPa=sub_mean_sxx,
+        max_disp_um=max_disp_um,
+        n_pores=n_pores,
+        pore_voxels=pore_voxels,
+        pore_max_vm_MPa=pore_max_vm,
+        pore_scf=pore_scf,
+        step_info=step_info,
+    )
