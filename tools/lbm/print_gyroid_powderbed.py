@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import time
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -32,7 +33,7 @@ from tpmsfem.geometry import TPMS
 from tpmsfem.process.meltpool import AlloyEvaporation, Vapour
 from tpmsfem.process.powder import rain_powder, voxelise
 from tpmsfem.process.scanpath import slice_scan_path
-from tpmsfem.process.thermomech import depowder_mask, uniaxial_compression_test
+from tpmsfem.process.thermomech import depowder_mask, solve_residual_stress, uniaxial_compression_test
 
 _CUDA_SRC = r"""
 extern "C" {
@@ -222,6 +223,203 @@ __global__ void pb_heat_step(
     if (T_new > T_peak[idx]) T_peak[idx] = T_new;
 }
 
+// =========================================================================
+// Fused RKL2 (Runge-Kutta-Legendre 2nd-order super-time-stepping) kernels
+// with O(1) uniform H -> (T, k_solid) lookup tables for dx = 5 um builds.
+// =========================================================================
+__device__ __forceinline__ float eval_rhs_diffusion_laser(
+    const int idx, const int i, const int j, const int k,
+    const int nx, const int ny, const int nz, const int k_top_active,
+    const float* __restrict__ H, const signed char* __restrict__ state,
+    const float* __restrict__ T_of_H, const float* __restrict__ k_of_H,
+    const float H_min, const float inv_dH, const int nhtab,
+    const float k_pow_fac, const float k_gas_fac,
+    const float dx, const float inv_dx2,
+    const float xl, const float yl, const float P_abs, const float inv_r2,
+    const float laser_norm, const float depth_inv)
+{
+    signed char st = state[idx];
+    float Hc = H[idx];
+    float Tc = lookup_uniform(T_of_H, Hc, H_min, inv_dH, nhtab);
+    float ks = lookup_uniform(k_of_H, Hc, H_min, inv_dH, nhtab);
+    float ka = (st == 2) ? ks : ((st == 1) ? ks * k_pow_fac : ks * k_gas_fac);
+
+    float div = 0.0f;
+    #define NB_FLUX(nb_idx) { \
+        signed char nst = state[(nb_idx)]; \
+        float Hn = H[(nb_idx)]; \
+        float Tn = lookup_uniform(T_of_H, Hn, H_min, inv_dH, nhtab); \
+        float ksn = lookup_uniform(k_of_H, Hn, H_min, inv_dH, nhtab); \
+        float kb = (nst == 2) ? ksn : ((nst == 1) ? ksn * k_pow_fac : ksn * k_gas_fac); \
+        float kf = (ka + kb > 1e-12f) ? (2.0f * ka * kb / (ka + kb)) : 0.0f; \
+        div += kf * (Tn - Tc) * inv_dx2; \
+    }
+    if (i > 0)          NB_FLUX(idx - ny * nz)
+    if (i + 1 < nx)     NB_FLUX(idx + ny * nz)
+    if (j > 0)          NB_FLUX(idx - nz)
+    if (j + 1 < ny)     NB_FLUX(idx + nz)
+    if (k > 0)          NB_FLUX(idx - 1)
+    if (k < k_top_active) NB_FLUX(idx + 1)
+    #undef NB_FLUX
+
+    float q_src = 0.0f;
+    if (P_abs > 0.0f && st >= 1) {
+        float xc = ((float)i + 0.5f) * dx;
+        float yc = ((float)j + 0.5f) * dx;
+        float r2 = (xc - xl) * (xc - xl) + (yc - yl) * (yc - yl);
+        if (r2 * inv_r2 < 9.0f) {
+            int above_m = 0;
+            int col_base = (i * ny + j) * nz;
+            for (int kk = k + 1; kk <= k_top_active; ++kk) {
+                if (state[col_base + kk] >= 1) above_m++;
+            }
+            float s0 = (float)above_m * dx;
+            float s1 = s0 + dx;
+            float wz = (expf(-s0 * depth_inv) - expf(-s1 * depth_inv)) / dx;
+            float qs = P_abs * laser_norm * expf(-2.0f * r2 * inv_r2);
+            q_src = qs * wz;
+        }
+    }
+
+    float cap_scale = (st >= 1) ? 1.0f : 0.35f;
+    return (div + q_src) / cap_scale;
+}
+
+__global__ void pb_rkl2_stage0(
+    const float* __restrict__ H0, const signed char* __restrict__ state,
+    const float* __restrict__ T_of_H, const float* __restrict__ k_of_H,
+    const float H_min, const float inv_dH, const int nhtab,
+    const float k_pow_fac, const float k_gas_fac,
+    const float dx, const float dt_mu_t1, const float H_ref,
+    const float xl, const float yl, const float P_abs, const float inv_r2,
+    const float laser_norm, const float depth_inv, const int k_top_active,
+    float* __restrict__ L0_out, float* __restrict__ Y1_out,
+    const int nx, const int ny, const int nz)
+{
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int N = nx * ny * nz;
+    if (idx >= N) return;
+    int k = idx % nz;
+    int tmp = idx / nz;
+    int j = tmp % ny;
+    int i = tmp / ny;
+    if (k == 0 || k > k_top_active) {
+        L0_out[idx] = 0.0f;
+        Y1_out[idx] = H_ref;
+        return;
+    }
+    float rhs = eval_rhs_diffusion_laser(
+        idx, i, j, k, nx, ny, nz, k_top_active,
+        H0, state, T_of_H, k_of_H, H_min, inv_dH, nhtab, k_pow_fac, k_gas_fac,
+        dx, 1.0f / (dx * dx), xl, yl, P_abs, inv_r2, laser_norm, depth_inv);
+    L0_out[idx] = rhs;
+    float y1 = H0[idx] + dt_mu_t1 * rhs;
+    if (y1 < H_ref) y1 = H_ref;
+    Y1_out[idx] = y1;
+}
+
+__global__ void pb_rkl2_stageJ(
+    const float* __restrict__ H0, const float* __restrict__ L0,
+    const float* __restrict__ Y_jm1, const float* __restrict__ Y_jm2,
+    const signed char* __restrict__ state,
+    const float* __restrict__ T_of_H, const float* __restrict__ k_of_H,
+    const float H_min, const float inv_dH, const int nhtab,
+    const float k_pow_fac, const float k_gas_fac,
+    const float dx, const float mu_j, const float nu_j,
+    const float dt_mu_tj, const float dt_gamma_tj, const float H_ref,
+    const float xl, const float yl, const float P_abs, const float inv_r2,
+    const float laser_norm, const float depth_inv, const int k_top_active,
+    float* __restrict__ Y_j_out,
+    const int nx, const int ny, const int nz)
+{
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int N = nx * ny * nz;
+    if (idx >= N) return;
+    int k = idx % nz;
+    int tmp = idx / nz;
+    int j = tmp % ny;
+    int i = tmp / ny;
+    if (k == 0 || k > k_top_active) {
+        Y_j_out[idx] = H_ref;
+        return;
+    }
+    float rhs = eval_rhs_diffusion_laser(
+        idx, i, j, k, nx, ny, nz, k_top_active,
+        Y_jm1, state, T_of_H, k_of_H, H_min, inv_dH, nhtab, k_pow_fac, k_gas_fac,
+        dx, 1.0f / (dx * dx), xl, yl, P_abs, inv_r2, laser_norm, depth_inv);
+    float yj = mu_j * Y_jm1[idx] + nu_j * Y_jm2[idx] + (1.0f - mu_j - nu_j) * H0[idx]
+             + dt_mu_tj * rhs + dt_gamma_tj * L0[idx];
+    if (yj < H_ref) yj = H_ref;
+    Y_j_out[idx] = yj;
+}
+
+// Pointwise sub-stepped radiation + Ti/Al alloy evaporation cooling, T_peak & phase consolidation
+__global__ void pb_rkl2_finalize(
+    float* __restrict__ H, float* __restrict__ T_out, float* __restrict__ T_peak,
+    signed char* __restrict__ state,
+    const float* __restrict__ T_of_H,
+    const float H_min, const float inv_dH, const int nhtab,
+    const float dx, const float dt_macro, const float Ts, const float H_ref,
+    const int k_top_active, const float emiss, const float T_amb,
+    const float ev_pref0, const float ev_B0, const float ev_invTb0, const float ev_mLv0,
+    const float ev_pref1, const float ev_B1, const float ev_invTb1, const float ev_mLv1,
+    const int nx, const int ny, const int nz)
+{
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int N = nx * ny * nz;
+    if (idx >= N) return;
+    int k = idx % nz;
+    int tmp = idx / nz;
+    int j = tmp % ny;
+    int i = tmp / ny;
+    if (k == 0 || k > k_top_active) {
+        H[idx] = H_ref;
+        T_out[idx] = T_amb;
+        return;
+    }
+    signed char st = state[idx];
+    float Hc = H[idx];
+    float Tc = lookup_uniform(T_of_H, Hc, H_min, inv_dH, nhtab);
+
+    // Sub-stepped surface radiation + alloy evaporative cooling (4 substeps for smooth high-T clamping)
+    if (st >= 1) {
+        bool exposed = (k == k_top_active) || (state[idx + 1] == 0);
+        if (exposed && Tc > T_amb + 1.0f) {
+            float dt_sub = 0.25f * dt_macro;
+            float T0k = T_amb + 273.15f;
+            float T0k4 = T0k * T0k * T0k * T0k;
+            for (int sub = 0; sub < 4; ++sub) {
+                if (Tc <= T_amb + 1.0f) break;
+                float Tk = fmaxf(Tc + 273.15f, 300.0f);
+                float q_rad = emiss * 5.6703744e-8f * (Tk * Tk * Tk * Tk - T0k4);
+                float invTk = 1.0f / Tk;
+                float invSqrtTk = rsqrtf(Tk);
+                float e0 = fminf(ev_B0 * (ev_invTb0 - invTk), 35.0f);
+                float e1 = fminf(ev_B1 * (ev_invTb1 - invTk), 35.0f);
+                float q_ev = (ev_mLv0 * ev_pref0 * expf(e0) + ev_mLv1 * ev_pref1 * expf(e1)) * invSqrtTk;
+                float dH = dt_sub * (q_rad + q_ev) / dx;
+                Hc = fmaxf(Hc - dH, H_ref);
+                Tc = lookup_uniform(T_of_H, Hc, H_min, inv_dH, nhtab);
+            }
+        }
+    }
+
+    if (st == 1 && Tc >= Ts) {
+        state[idx] = 2;
+    } else if (st == 0 && Tc >= Ts) {
+        bool nb_melt = (i > 0 && state[idx - ny * nz] == 2) ||
+                       (i + 1 < nx && state[idx + ny * nz] == 2) ||
+                       (j > 0 && state[idx - nz] == 2) ||
+                       (j + 1 < ny && state[idx + nz] == 2) ||
+                       (k > 0 && state[idx - 1] == 2);
+        if (nb_melt) state[idx] = 2;
+    }
+
+    H[idx] = Hc;
+    T_out[idx] = Tc;
+    if (Tc > T_peak[idx]) T_peak[idx] = Tc;
+}
+
 } // extern "C"
 """
 
@@ -307,15 +505,15 @@ def run_print_and_test(args):
     L_xy_mm = args.cell_size * args.repeat
     L_z_mm = args.cell_size * args.repeat
     n_layers = int(round((L_z_mm * 1e-3) / layer_m))
-    margin_cells = 6
+    margin_cells = max(6, int(round(40e-6 / dx)))
     margin_m = margin_cells * dx
     margin_mm = margin_m * 1e3
 
     nx_part = int(round((L_xy_mm * 1e-3) / dx))
     nx = nx_part + 2 * margin_cells
     ny = nx
-    n_sub = 16                          # 160 um active solid/powder substrate below new layer
-    nz_slab = n_sub + nz_layer + 2      # 23 cells active GPU slab (~1.04 M cells!)
+    n_sub = max(16, int(round(120e-6 / dx)))  # >= 120 um active solid/powder substrate below new layer
+    nz_slab = n_sub + nz_layer + 2
     k_top_active = n_sub + nz_layer - 1
 
     mat = make_ti64_thermal()
@@ -327,8 +525,42 @@ def run_print_and_test(args):
     rho0 = th.rho * 1e12
     rc = rho0 * np.interp(tt, th.T, th.cp) * 1e-6
     alpha_max = float((th.conductivity(tt) / rc).max())
-    dt = min(args.dt, 0.80 * dx * dx / (6.0 * alpha_max))
+    dt_cfl = dx * dx / (6.0 * alpha_max)
+    rkl_s = int(args.rkl2_stages)
+    if rkl_s >= 2:
+        dt_rkl_lim = 0.25 * (rkl_s * rkl_s + rkl_s - 2) * dt_cfl
+        dt = min(args.dt, 0.72 * dt_rkl_lim)
+    else:
+        dt = min(args.dt, 0.80 * dt_cfl)
     H_ref = float(np.interp(args.T0, tt, HH * 1e6))
+
+    # Uniform O(1) lookup tables T(H) and k_solid(H) for RKL2 fused kernels
+    nhtab = 4096
+    H_min = float(HH_si[0])
+    H_max = float(HH_si[-1])
+    H_unif = np.linspace(H_min, H_max, nhtab, dtype=np.float64)
+    T_of_H_f32 = np.interp(H_unif, HH_si.astype(np.float64), tt).astype(np.float32)
+    k_of_H_f32 = th.conductivity(T_of_H_f32.astype(np.float64)).astype(np.float32)
+    inv_dH = np.float32((nhtab - 1) / (H_max - H_min))
+
+    # Precompute RKL2 recurrence coefficients (Meyer, Balsara & Aslam 2014)
+    rkl_coeffs = []
+    dt_mu_t1 = np.float32(0.0)
+    if rkl_s >= 2:
+        b = [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]
+        for j in range(3, rkl_s + 1):
+            b.append((j * j + j - 2.0) / (2.0 * j * (j + 1.0)))
+        w1 = 4.0 / (rkl_s * rkl_s + rkl_s - 2.0)
+        dt_mu_t1 = np.float32(dt * b[1] * w1)
+        for j in range(2, rkl_s + 1):
+            mu_j = (2.0 * j - 1.0) / j * (b[j] / b[j - 1])
+            nu_j = -(j - 1.0) / j * (b[j] / b[j - 2])
+            mu_tj = mu_j * w1
+            gamma_tj = -(1.0 - b[j - 1]) * mu_tj
+            rkl_coeffs.append((
+                np.float32(mu_j), np.float32(nu_j),
+                np.float32(dt * mu_tj), np.float32(dt * gamma_tj),
+            ))
 
     # Ti and Al evaporation parameters (dominant Ti-6Al-4V vapour components)
     R_GAS = 8.314462618
@@ -349,16 +581,21 @@ def run_print_and_test(args):
     mod = cp.RawModule(code=_CUDA_SRC)
     k_calc = mod.get_function("pb_calc_k")
     k_step = mod.get_function("pb_heat_step")
+    k_rkl0 = mod.get_function("pb_rkl2_stage0")
+    k_rklJ = mod.get_function("pb_rkl2_stageJ")
+    k_rklF = mod.get_function("pb_rkl2_finalize")
 
     dev = cp.cuda.runtime.getDeviceProperties(0)
     gpu_name = dev["name"].decode() if isinstance(dev["name"], bytes) else str(dev["name"])
+    scheme_str = f"RKL2(s={rkl_s})" if rkl_s >= 2 else "Explicit"
     print(f"GPU: {gpu_name}", flush=True)
     print(f"Printing 2x2x2 Gyroid sheet ({L_xy_mm:.2f}x{L_xy_mm:.2f}x{L_z_mm:.2f} mm, rho={args.density}): "
-          f"dx={dx*1e6:.0f} um, layer={layer_m*1e6:.0f} um ({n_layers} layers), dt={dt*1e6:.2f} us, "
+          f"dx={dx*1e6:.1f} um, layer={layer_m*1e6:.0f} um ({n_layers} layers), {scheme_str} dt={dt*1e6:.2f} us, "
           f"slab=({nx},{ny},{nz_slab}) ({nx*ny*nz_slab/1e6:.2f} M cells)", flush=True)
 
     t_p0 = time.perf_counter()
-    tiles, mean_pack = generate_powder_tile_pool(0.50e-3, layer_m, dx, d50=28e-6, d_min=16e-6, d_max=40e-6, n_tiles=4)
+    tile_m = 0.25e-3 if dx <= 6e-6 else 0.50e-3
+    tiles, mean_pack = generate_powder_tile_pool(tile_m, layer_m, dx, d50=28e-6, d_min=16e-6, d_max=40e-6, n_tiles=4)
     print(f"Powder tile pool ready in {time.perf_counter() - t_p0:.2f}s (packing={mean_pack:.3f})", flush=True)
 
     # Full 3-D build archive (crop lateral margins right away -> exact nx_part x nx_part x n_layers*nz_layer)
@@ -373,7 +610,11 @@ def run_print_and_test(args):
     tt_d = cp.asarray(tt_f32)
     HH_d = cp.asarray(HH_si)
     kT_d = cp.asarray(kT_f32)
+    T_of_H_d = cp.asarray(T_of_H_f32)
+    k_of_H_d = cp.asarray(k_of_H_f32)
     ntab = np.int32(len(tt_f32))
+    nhtab_i32 = np.int32(nhtab)
+    H_min_f32 = np.float32(H_min)
     t0_tab = np.float32(tt_f32[0])
     inv_dt_tab = np.float32(1.0 / (tt_f32[1] - tt_f32[0]))
 
@@ -382,7 +623,12 @@ def run_print_and_test(args):
     H_cur = cp.full((nx, ny, nz_slab), H_ref, dtype=cp.float32)
     H_nxt = cp.empty_like(H_cur)
     T_pk = cp.full((nx, ny, nz_slab), args.T0, dtype=cp.float32)
-    kc = cp.empty_like(T_cur)
+    kc = cp.empty_like(T_cur) if rkl_s < 2 else None
+    if rkl_s >= 2:
+        L0_d = cp.empty_like(H_cur)
+        Y_a = cp.empty_like(H_cur)
+        Y_b = cp.empty_like(H_cur)
+        Y_c = cp.empty_like(H_cur)
     state = cp.zeros((nx, ny, nz_slab), dtype=cp.int8)
     # Initial dense baseplate in [0 : n_sub]
     state[:, :, :n_sub] = 2
@@ -392,6 +638,16 @@ def run_print_and_test(args):
     laser_norm = np.float32(2.0 / (np.pi * args.r0 * args.r0))
     depth_inv = np.float32(1.0 / args.depth)
     P_abs_nom = float(args.P * args.absorptivity)
+    dx_f32 = np.float32(dx)
+    dt_f32 = np.float32(dt)
+    Ts_f32 = np.float32(th.T_solidus)
+    H_ref_f32 = np.float32(H_ref)
+    pow_k_f32 = np.float32(args.powder_k)
+    gas_k_f32 = np.float32(args.gas_k)
+    k_top_i32 = np.int32(k_top_active)
+    emiss_f32 = np.float32(0.40)
+    T0_f32 = np.float32(args.T0)
+    nx_i32, ny_i32, nz_i32, N_i32 = np.int32(nx), np.int32(ny), np.int32(nz_slab), np.int32(N)
 
     t_build0 = time.perf_counter()
     layer_logs = []
@@ -449,21 +705,62 @@ def run_print_and_test(args):
                     yl = y0 + s * (y1 - y0)
                     P_abs = P_abs_nom if pwr < 0.0 else float(pwr * args.absorptivity)
 
-            k_calc(grid, (block,), (
-                T_cur, state, kT_d, t0_tab, inv_dt_tab, ntab,
-                np.float32(args.powder_k), np.float32(args.gas_k), kc, np.int32(N),
-            ))
-            k_step(grid, (block,), (
-                T_cur, H_cur, kc, state, HH_d, tt_d, ntab,
-                np.float32(dx), np.float32(dt), np.float32(th.T_solidus), np.float32(H_ref),
-                np.float32(xl), np.float32(yl), np.float32(P_abs), inv_r2,
-                laser_norm, depth_inv, np.int32(k_top_active), np.float32(0.40), np.float32(args.T0),
-                ev_pref0, ev_B0, ev_invTb0, ev_mLv0,
-                ev_pref1, ev_B1, ev_invTb1, ev_mLv1,
-                H_nxt, T_nxt, T_pk, np.int32(nx), np.int32(ny), np.int32(nz_slab),
-            ))
-            T_cur, T_nxt = T_nxt, T_cur
-            H_cur, H_nxt = H_nxt, H_cur
+            xl_f32 = np.float32(xl)
+            yl_f32 = np.float32(yl)
+            P_abs_f32 = np.float32(P_abs)
+
+            if rkl_s >= 2:
+                k_rkl0(grid, (block,), (
+                    H_cur, state, T_of_H_d, k_of_H_d, H_min_f32, inv_dH, nhtab_i32,
+                    pow_k_f32, gas_k_f32, dx_f32, dt_mu_t1, H_ref_f32,
+                    xl_f32, yl_f32, P_abs_f32, inv_r2, laser_norm, depth_inv, k_top_i32,
+                    L0_d, Y_a, nx_i32, ny_i32, nz_i32,
+                ))
+                Y_jm2, Y_jm1, Y_out = H_cur, Y_a, Y_b
+                for (mu_j, nu_j, dt_mu_tj, dt_gamma_tj) in rkl_coeffs:
+                    k_rklJ(grid, (block,), (
+                        H_cur, L0_d, Y_jm1, Y_jm2, state, T_of_H_d, k_of_H_d,
+                        H_min_f32, inv_dH, nhtab_i32, pow_k_f32, gas_k_f32,
+                        dx_f32, mu_j, nu_j, dt_mu_tj, dt_gamma_tj, H_ref_f32,
+                        xl_f32, yl_f32, P_abs_f32, inv_r2, laser_norm, depth_inv, k_top_i32,
+                        Y_out, nx_i32, ny_i32, nz_i32,
+                    ))
+                    # Rotate buffers without overwriting H_cur
+                    if Y_jm2 is H_cur:
+                        Y_jm2, Y_jm1, Y_out = Y_a, Y_b, Y_c
+                    else:
+                        Y_jm2, Y_jm1, Y_out = Y_jm1, Y_out, Y_jm2
+                # Y_jm1 now holds Y_s -> swap into H_cur and finalize cooling/phase
+                H_cur, Y_jm1 = Y_jm1, H_cur
+                if Y_a is H_cur:
+                    Y_a = Y_jm1
+                elif Y_b is H_cur:
+                    Y_b = Y_jm1
+                else:
+                    Y_c = Y_jm1
+                k_rklF(grid, (block,), (
+                    H_cur, T_cur, T_pk, state, T_of_H_d, H_min_f32, inv_dH, nhtab_i32,
+                    dx_f32, dt_f32, Ts_f32, H_ref_f32, k_top_i32, emiss_f32, T0_f32,
+                    ev_pref0, ev_B0, ev_invTb0, ev_mLv0,
+                    ev_pref1, ev_B1, ev_invTb1, ev_mLv1,
+                    nx_i32, ny_i32, nz_i32,
+                ))
+            else:
+                k_calc(grid, (block,), (
+                    T_cur, state, kT_d, t0_tab, inv_dt_tab, ntab,
+                    pow_k_f32, gas_k_f32, kc, N_i32,
+                ))
+                k_step(grid, (block,), (
+                    T_cur, H_cur, kc, state, HH_d, tt_d, ntab,
+                    dx_f32, dt_f32, Ts_f32, H_ref_f32,
+                    xl_f32, yl_f32, P_abs_f32, inv_r2,
+                    laser_norm, depth_inv, k_top_i32, emiss_f32, T0_f32,
+                    ev_pref0, ev_B0, ev_invTb0, ev_mLv0,
+                    ev_pref1, ev_B1, ev_invTb1, ev_mLv1,
+                    H_nxt, T_nxt, T_pk, nx_i32, ny_i32, nz_i32,
+                ))
+                T_cur, T_nxt = T_nxt, T_cur
+                H_cur, H_nxt = H_nxt, H_cur
 
             if f_idx < len(f_targets) and step >= f_targets[f_idx]:
                 # Save compact live hot frame for ParaView movie!
@@ -526,20 +823,26 @@ def run_print_and_test(args):
         fill_for_dep, build_Tpeak.astype(np.float32),
         T_solidus=th.T_solidus, T_sinter=args.T_sinter, fill_threshold=0.5,
     )
-    # Nominal CAD Gyroid on the EXACT same 200x200x200 grid
+    del fill_for_dep
+    # Nominal CAD Gyroid on the EXACT same voxel grid (chunked along z to keep peak RAM low at 5 um)
     h_mm = dx * 1e3
     xs = (np.arange(nx_part) + 0.5) * h_mm
     zs = (np.arange(nz_part) + 0.5) * h_mm
-    X, Y, Z = np.meshgrid(xs, xs, zs, indexing="ij")
-    solid_cad = np.asarray(gyr(X, Y, Z)) < 0.0
+    X2, Y2 = np.meshgrid(xs, xs, indexing="ij")
+    solid_cad = np.empty((nx_part, nx_part, nz_part), dtype=bool)
+    for k0 in range(0, nz_part, 32):
+        k1 = min(k0 + 32, nz_part)
+        Zk = zs[k0:k1][None, None, :]
+        solid_cad[:, :, k0:k1] = np.asarray(gyr(X2[:, :, None], Y2[:, :, None], Zk)) < 0.0
+    del X2, Y2
 
-    # Geometric fidelity metrics at FULL dx = 10 um resolution!
+    # Geometric fidelity metrics at FULL voxel resolution!
     inter = int((solid_printed & solid_cad).sum())
     union = int((solid_printed | solid_cad).sum())
     iou = float(inter / max(union, 1))
     overmelt_frac = float((solid_printed & ~solid_cad).sum() / max(int(solid_cad.sum()), 1))
     undermelt_frac = float((~solid_printed & solid_cad).sum() / max(int(solid_cad.sum()), 1))
-    print(f"FULL 10 um GEOMETRY: CAD rho={solid_cad.mean():.3f} ({int(solid_cad.sum()):,} vox), "
+    print(f"FULL {dx*1e6:.1f} um GEOMETRY: CAD rho={solid_cad.mean():.3f} ({int(solid_cad.sum()):,} vox), "
           f"Printed rho={solid_printed.mean():.3f} ({int(solid_printed.sum()):,} vox), "
           f"IoU={iou:.3f}, overmelt=+{overmelt_frac*100:.1f}%, undermelt=-{undermelt_frac*100:.1f}%", flush=True)
 
@@ -555,13 +858,14 @@ def run_print_and_test(args):
             P_W=args.P, absorptivity=args.absorptivity, v_m_s=args.v, r0_um=args.r0 * 1e6,
             hatch_um=args.hatch * 1e6, powder_k=args.powder_k, powder_packing=mean_pack,
             T_sinter=args.T_sinter, print_seconds=t_print, dt_us=dt * 1e6,
-            layers=layer_logs,
+            rkl2_stages=rkl_s, layers=layer_logs,
         ),
     )
     with open(os.path.join(args.out, "print_meta.json"), "w") as fh:
         json.dump(print_meta, fh, indent=2)
+    npz_path = os.path.join(args.out, "gyroid_printed.npz")
     np.savez_compressed(
-        os.path.join(args.out, "gyroid_printed_10um.npz"),
+        npz_path,
         dx_um=dx * 1e6,
         solid_printed=solid_printed,
         solid_cad=solid_cad,
@@ -569,16 +873,122 @@ def run_print_and_test(args):
         build_Tpeak=build_Tpeak,
     )
     if args.print_only:
-        print("PRINT STAGE COMPLETE! Saved gyroid_printed_10um.npz and print_meta.json.", flush=True)
+        print(f"PRINT STAGE COMPLETE! Saved {npz_path} and print_meta.json.", flush=True)
         return
+    run_residual_stress_stage(args)
     run_mech_stage(args)
+
+
+def _load_printed_npz(out_dir: str):
+    p_new = os.path.join(out_dir, "gyroid_printed.npz")
+    p_old = os.path.join(out_dir, "gyroid_printed_10um.npz")
+    return np.load(p_new if os.path.exists(p_new) else p_old)
+
+
+def run_residual_stress_stage(args):
+    """Solve 3-D J2 elastoplastic as-built thermal residual stress (baseplate-clamped z = 0)
+    and save full stress tensor components + distortion + pore SCF."""
+    set_backend("cupy")
+    with open(os.path.join(args.out, "print_meta.json")) as fh:
+        print_meta = json.load(fh)
+    P = _load_printed_npz(args.out)
+    solid_printed = P["solid_printed"].astype(bool)
+    build_Tpeak = P["build_Tpeak"].astype(np.float32)
+    dx_m = float(P["dx_um"]) * 1e-6
+
+    c = int(args.rs_coarsen)
+    if c > 1:
+        a, b, d = (s // c for s in solid_printed.shape)
+        s_rs = solid_printed[:a*c, :b*c, :d*c].reshape(a, c, b, c, d, c).mean(axis=(1, 3, 5)) >= 0.5
+        tp_rs = build_Tpeak[:a*c, :b*c, :d*c].reshape(a, c, b, c, d, c).max(axis=(1, 3, 5))
+        dx_rs = dx_m * c
+    else:
+        s_rs = solid_printed
+        tp_rs = build_Tpeak
+        dx_rs = dx_m
+
+    print("\n" + "=" * 72, flush=True)
+    print(f"GPU 3-D J2 AS-BUILT RESIDUAL STRESS SOLVE (Ti-6Al-4V, h_fem={dx_rs*1e6:.1f} um, "
+          f"grid={s_rs.shape}, solid={int(s_rs.sum()):,} vox)", flush=True)
+    print("=" * 72, flush=True)
+
+    # solve_residual_stress expects LBMResult-like object with dx [m], fill, T_peak, flag
+    lbm_proxy = SimpleNamespace(
+        dx=dx_rs,
+        fill=s_rs.astype(np.float32),
+        T_peak=tp_rs.astype(np.float32),
+        flag=np.zeros(s_rs.shape, dtype=np.int8),
+    )
+    rs = solve_residual_stress(
+        lbm_proxy,
+        TI6AL4V_LPBF,
+        alpha_cte=9.5e-6,
+        T_relax=800.0,
+        T0=args.T0,
+        T_melt=1605.0,
+        fill_threshold=0.5,
+        coarsen=1,
+        solver="gmg",
+        n_inc=3,
+        tol=args.fem_tol,
+        verbose=False,
+    )
+    summ = rs.summary()
+    print(f"[RESIDUAL STRESS] n_elem={summ['n_elements']:,} | max_vm={summ['max_vm_MPa']:.1f} MPa | "
+          f"p95_vm={summ['p95_vm_MPa']:.1f} MPa | med_vm={summ['fz_median_vm_MPa']:.1f} MPa | "
+          f"max_disp={summ['max_disp_um']:.2f} um | pores={summ['n_pores']} | "
+          f"pore_max_vm={summ['pore_max_vm_MPa']} | SCF={summ['pore_scf']} ({summ['seconds']:.1f}s)", flush=True)
+
+    # Compute additional tensor stats on valid solid voxels
+    valid = np.isfinite(rs.sigma_vm)
+    vm_v = rs.sigma_vm[valid]
+    sxx_v = rs.sigma_xx[valid]
+    syy_v = rs.sigma_yy[valid]
+    szz_v = rs.sigma_zz[valid]
+    sh_v = rs.sigma_h[valid]
+    summ["mean_vm_MPa"] = float(vm_v.mean())
+    summ["sxx_min_MPa"] = float(sxx_v.min())
+    summ["sxx_max_MPa"] = float(sxx_v.max())
+    summ["sxx_p95_MPa"] = float(np.percentile(sxx_v, 95))
+    summ["sxx_p05_MPa"] = float(np.percentile(sxx_v, 5))
+    summ["szz_min_MPa"] = float(szz_v.min())
+    summ["szz_max_MPa"] = float(szz_v.max())
+    summ["szz_p95_MPa"] = float(np.percentile(szz_v, 95))
+    summ["szz_p05_MPa"] = float(np.percentile(szz_v, 5))
+    summ["sh_mean_MPa"] = float(sh_v.mean())
+    summ["tensile_frac_sxx"] = float((sxx_v > 0.0).mean())
+    summ["tensile_frac_szz"] = float((szz_v > 0.0).mean())
+
+    # Map nodal displacement magnitude onto voxel grid (cell-averaged from 8 hex nodes)
+    disp_mag_um_node = np.linalg.norm(rs.displacement_mm, axis=1) * 1e3
+    disp_mag_um_cell = disp_mag_um_node[rs.mesh.cells].mean(axis=1)
+    disp_grid_um = np.full(rs.solid_mask.shape, np.nan, dtype=np.float32)
+    ijk = rs.mesh.cell_data["ijk"]
+    disp_grid_um[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = disp_mag_um_cell.astype(np.float32)
+
+    with open(os.path.join(args.out, "gyroid_rs_summary.json"), "w") as fh:
+        json.dump(dict(**print_meta, residual_stress=summ), fh, indent=2)
+    np.savez_compressed(
+        os.path.join(args.out, "gyroid_residual_stress.npz"),
+        h_fem_mm=rs.h_mm,
+        solid_mask=rs.solid_mask,
+        melted_mask=rs.melted_mask,
+        pore_mask=rs.pore_mask,
+        sigma_vm=rs.sigma_vm.astype(np.float32),
+        sigma_xx=rs.sigma_xx.astype(np.float32),
+        sigma_yy=rs.sigma_yy.astype(np.float32),
+        sigma_zz=rs.sigma_zz.astype(np.float32),
+        sigma_h=rs.sigma_h.astype(np.float32),
+        disp_mag_um=disp_grid_um,
+    )
+    print("RESIDUAL STRESS STAGE COMPLETE! Saved gyroid_residual_stress.npz & gyroid_rs_summary.json.", flush=True)
 
 
 def run_mech_stage(args):
     set_backend("cupy")
     with open(os.path.join(args.out, "print_meta.json")) as fh:
         print_meta = json.load(fh)
-    P = np.load(os.path.join(args.out, "gyroid_printed_10um.npz"))
+    P = _load_printed_npz(args.out)
     solid_cad = P["solid_cad"].astype(bool)
     solid_printed = P["solid_printed"].astype(bool)
     build_Tpeak = P["build_Tpeak"].astype(np.float32)
@@ -670,6 +1080,8 @@ def main():
     ap.add_argument("--density", type=float, default=0.30)
     ap.add_argument("--dx", type=float, default=10e-6)
     ap.add_argument("--dt", type=float, default=1.5e-6)
+    ap.add_argument("--rkl2-stages", type=int, default=0,
+                    help="RKL2 super-time-stepping stages (0=explicit, 10 recommended for dx=5 um)")
     ap.add_argument("--layer", type=float, default=50e-6)
     ap.add_argument("--P", type=float, default=210.0)
     ap.add_argument("--absorptivity", type=float, default=0.38)
@@ -684,14 +1096,18 @@ def main():
     ap.add_argument("--T0", type=float, default=25.0)
     ap.add_argument("--T-sinter", type=float, default=1350.0)
     ap.add_argument("--frames-per-layer", type=int, default=2)
-    ap.add_argument("--mech-coarsen", type=int, default=2, help="FEM coarsen factor (2 => 20 um, 5 vox/wall)")
+    ap.add_argument("--rs-coarsen", type=int, default=3, help="Residual-stress FEM coarsen factor (3 @ 5 um => 15 um)")
+    ap.add_argument("--mech-coarsen", type=int, default=2, help="Compression FEM coarsen factor")
     ap.add_argument("--fem-tol", type=float, default=1e-4)
     ap.add_argument("--strains", default="0.002,0.006,0.012,0.020,0.030")
     ap.add_argument("--print-only", action="store_true")
+    ap.add_argument("--rs-only", action="store_true")
     ap.add_argument("--mech-only", action="store_true")
     ap.add_argument("--out", default="/content/gyroid_pb_10um")
     args = ap.parse_args()
-    if args.mech_only:
+    if args.rs_only:
+        run_residual_stress_stage(args)
+    elif args.mech_only:
         run_mech_stage(args)
     else:
         run_print_and_test(args)
