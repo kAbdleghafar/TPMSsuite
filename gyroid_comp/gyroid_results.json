@@ -1,0 +1,536 @@
+{
+  "gpu": "Tesla T4",
+  "geometry": {
+    "cell_size_mm": 1.0,
+    "repeat": 2,
+    "kind": "sheet",
+    "density_nominal": 0.3,
+    "dx_um": 10.0,
+    "layer_um": 50.0,
+    "n_layers": 43,
+    "cad_rho": 0.295984,
+    "printed_rho": 0.3033485,
+    "part_low_um": 40.0,
+    "aligned": {
+      "iou": 0.7910758872337851,
+      "metal_in_design": 0.8236568530731391,
+      "solid_outside": 0.13053915076490621
+    },
+    "as_scanned": {
+      "iou": 0.6692481792763897,
+      "metal_in_design": 0.7679937935834369,
+      "solid_outside": 0.21304994526731175
+    }
+  },
+  "process": {
+    "P_W": 210.0,
+    "absorptivity": 0.38,
+    "v_m_s": 1.5,
+    "r0_um": 38.0,
+    "hatch_um": 70.0,
+    "contour": true,
+    "melt_width_um": 70.0,
+    "z_comp_um": 30.0,
+    "powder_k": 0.02,
+    "powder_packing": 0.51023548863149,
+    "T_sinter": 1350.0,
+    "v_settle_m_s": 2.0,
+    "extra_layers": 3,
+    "print_seconds": 195.656992791,
+    "dt_us": 1.4695928143712578,
+    "rkl2_stages": 0,
+    "layers": [
+      {
+        "layer": 0,
+        "z_mm": 0.025,
+        "vectors": 0,
+        "scan_ms": 12.30320982508974,
+        "fused_frac": 0.11507,
+        "metal_in_design": null,
+        "seconds": 5.898024942000006
+      },
+      {
+        "layer": 1,
+        "z_mm": 0.07500000000000001,
+        "vectors": 0,
+        "scan_ms": 13.592468952713674,
+        "fused_frac": 0.094245,
+        "metal_in_design": null,
+        "seconds": 4.062700629999995
+      },
+      {
+        "layer": 2,
+        "z_mm": 0.125,
+        "vectors": 16,
+        "scan_ms": 16.53750509314704,
+        "fused_frac": 0.10837,
+        "metal_in_design": 0.7107932379713914,
+        "seconds": 4.937587341999972
+      },
+      {
+        "layer": 3,
+        "z_mm": 0.175,
+        "vectors": 0,
+        "scan_ms": 15.086055500438679,
+        "fused_frac": 0.0977,
+        "metal_in_design": 0.824985779294653,
+        "seconds": 4.656222548000017
+      },
+      {
+        "layer": 4,
+        "z_mm": 0.22500000000000003,
+        "vectors": 0,
+        "scan_ms": 11.870714990397328,
+        "fused_frac": 0.07699,
+        "metal_in_design": 0.8361858573216521,
+        "seconds": 3.768894477999993
+      },
+      {
+        "layer": 5,
+        "z_mm": 0.275,
+        "vectors": 0,
+        "scan_ms": 11.387179241144906,
+        "fused_frac": 0.07611,
+        "metal_in_design": 0.7904724409448819,
+        "seconds": 3.5934774579999953
+      },
+      {
+        "layer": 6,
+        "z_mm": 0.32500000000000007,
+        "vectors": 0,
+        "scan_ms": 12.447591972710855,
+        "fused_frac": 0.081635,
+        "metal_in_design": 0.7890258215962441,
+        "seconds": 3.933899733999965
+      },
+      {
+        "layer": 7,
+        "z_mm": 0.375,
+        "vectors": 18,
+        "scan_ms": 16.52221034734433,
+        "fused_frac": 0.103755,
+        "metal_in_design": 0.7411410923276983,
+        "seconds": 5.493724337999993
+      },
+      {
+        "layer": 8,
+        "z_mm": 0.42500000000000004,
+        "vectors": 2,
+        "scan_ms": 15.803521457212376,
+        "fused_frac": 0.098555,
+        "metal_in_design": 0.824032992036405,
+        "seconds": 4.883611920000021
+      },
+      {
+        "layer": 9,
+        "z_mm": 0.475,
+        "vectors": 0,
+        "scan_ms": 12.702312023932352,
+        "fused_frac": 0.0772,
+        "metal_in_design": 0.839752816020025,
+        "seconds": 4.045736621999993
+      },
+      {
+        "layer": 10,
+        "z_mm": 0.525,
+        "vectors": 0,
+        "scan_ms": 12.561779202629697,
+        "fused_frac": 0.07487,
+        "metal_in_design": 0.7852952755905512,
+        "seconds": 3.9646522209999944
+      },
+      {
+        "layer": 11,
+        "z_mm": 0.575,
+        "vectors": 0,
+        "scan_ms": 13.59984676474062,
+        "fused_frac": 0.081695,
+        "metal_in_design": 0.7741001564945227,
+        "seconds": 4.266121041000019
+      },
+      {
+        "layer": 12,
+        "z_mm": 0.625,
+        "vectors": 15,
+        "scan_ms": 16.739588115065292,
+        "fused_frac": 0.10294,
+        "metal_in_design": 0.7298764629388816,
+        "seconds": 5.206812914000011
+      },
+      {
+        "layer": 13,
+        "z_mm": 0.675,
+        "vectors": 1,
+        "scan_ms": 15.170881312788946,
+        "fused_frac": 0.09806,
+        "metal_in_design": 0.8247724687144482,
+        "seconds": 4.783926815000029
+      },
+      {
+        "layer": 14,
+        "z_mm": 0.7250000000000001,
+        "vectors": 0,
+        "scan_ms": 11.85879529376466,
+        "fused_frac": 0.076665,
+        "metal_in_design": 0.8369837296620776,
+        "seconds": 3.820720284999993
+      },
+      {
+        "layer": 15,
+        "z_mm": 0.7750000000000001,
+        "vectors": 0,
+        "scan_ms": 11.382349921875589,
+        "fused_frac": 0.07692,
+        "metal_in_design": 0.7888779527559056,
+        "seconds": 3.7288148009999986
+      },
+      {
+        "layer": 16,
+        "z_mm": 0.825,
+        "vectors": 0,
+        "scan_ms": 12.445121499413796,
+        "fused_frac": 0.079455,
+        "metal_in_design": 0.7954029733959311,
+        "seconds": 4.0093520990000115
+      },
+      {
+        "layer": 17,
+        "z_mm": 0.875,
+        "vectors": 17,
+        "scan_ms": 16.735562828450625,
+        "fused_frac": 0.106645,
+        "metal_in_design": 0.7305591677503251,
+        "seconds": 5.220702420999999
+      },
+      {
+        "layer": 18,
+        "z_mm": 0.925,
+        "vectors": 0,
+        "scan_ms": 15.67459225465631,
+        "fused_frac": 0.097455,
+        "metal_in_design": 0.8259101251422071,
+        "seconds": 4.932746834
+      },
+      {
+        "layer": 19,
+        "z_mm": 0.9750000000000001,
+        "vectors": 0,
+        "scan_ms": 12.743850350058116,
+        "fused_frac": 0.07728,
+        "metal_in_design": 0.8303660826032541,
+        "seconds": 4.110292172000015
+      },
+      {
+        "layer": 20,
+        "z_mm": 1.0250000000000001,
+        "vectors": 0,
+        "scan_ms": 12.30320982508974,
+        "fused_frac": 0.07601,
+        "metal_in_design": 0.7820275590551181,
+        "seconds": 3.9965199520000283
+      },
+      {
+        "layer": 21,
+        "z_mm": 1.075,
+        "vectors": 0,
+        "scan_ms": 13.592468952713674,
+        "fused_frac": 0.080625,
+        "metal_in_design": 0.7817879499217527,
+        "seconds": 4.381468373000018
+      },
+      {
+        "layer": 22,
+        "z_mm": 1.1250000000000002,
+        "vectors": 17,
+        "scan_ms": 16.514756650871053,
+        "fused_frac": 0.103935,
+        "metal_in_design": 0.7296326397919376,
+        "seconds": 5.27179664199997
+      },
+      {
+        "layer": 23,
+        "z_mm": 1.175,
+        "vectors": 3,
+        "scan_ms": 15.342138136565655,
+        "fused_frac": 0.096285,
+        "metal_in_design": 0.826009670079636,
+        "seconds": 4.913890405000018
+      },
+      {
+        "layer": 24,
+        "z_mm": 1.2249999999999999,
+        "vectors": 0,
+        "scan_ms": 11.870714990397328,
+        "fused_frac": 0.07735,
+        "metal_in_design": 0.8361076345431789,
+        "seconds": 4.28471212200003
+      },
+      {
+        "layer": 25,
+        "z_mm": 1.2750000000000001,
+        "vectors": 0,
+        "scan_ms": 11.387179241144906,
+        "fused_frac": 0.077315,
+        "metal_in_design": 0.7946062992125984,
+        "seconds": 3.793830967999952
+      },
+      {
+        "layer": 26,
+        "z_mm": 1.325,
+        "vectors": 0,
+        "scan_ms": 12.447591972710855,
+        "fused_frac": 0.079615,
+        "metal_in_design": 0.7995109546165884,
+        "seconds": 4.080999082000005
+      },
+      {
+        "layer": 27,
+        "z_mm": 1.3750000000000002,
+        "vectors": 17,
+        "scan_ms": 16.58567849969436,
+        "fused_frac": 0.10589,
+        "metal_in_design": 0.7320546163849154,
+        "seconds": 5.78860814899997
+      },
+      {
+        "layer": 28,
+        "z_mm": 1.425,
+        "vectors": 1,
+        "scan_ms": 15.760143648596376,
+        "fused_frac": 0.09605,
+        "metal_in_design": 0.8303612059158134,
+        "seconds": 5.0720536750000065
+      },
+      {
+        "layer": 29,
+        "z_mm": 1.4749999999999999,
+        "vectors": 0,
+        "scan_ms": 12.702312023932352,
+        "fused_frac": 0.07814,
+        "metal_in_design": 0.8331195244055069,
+        "seconds": 4.254773432000036
+      },
+      {
+        "layer": 30,
+        "z_mm": 1.5250000000000001,
+        "vectors": 0,
+        "scan_ms": 12.561779202629697,
+        "fused_frac": 0.075635,
+        "metal_in_design": 0.7824409448818898,
+        "seconds": 4.511123436999981
+      },
+      {
+        "layer": 31,
+        "z_mm": 1.575,
+        "vectors": 0,
+        "scan_ms": 13.59984676474062,
+        "fused_frac": 0.081285,
+        "metal_in_design": 0.7738458528951486,
+        "seconds": 4.421399321000024
+      },
+      {
+        "layer": 32,
+        "z_mm": 1.6250000000000002,
+        "vectors": 17,
+        "scan_ms": 16.828459903394425,
+        "fused_frac": 0.10326,
+        "metal_in_design": 0.7274219765929779,
+        "seconds": 5.401701665000019
+      },
+      {
+        "layer": 33,
+        "z_mm": 1.675,
+        "vectors": 2,
+        "scan_ms": 15.27114948807111,
+        "fused_frac": 0.096145,
+        "metal_in_design": 0.8268060295790671,
+        "seconds": 4.94689728100002
+      },
+      {
+        "layer": 34,
+        "z_mm": 1.725,
+        "vectors": 0,
+        "scan_ms": 11.85879529376466,
+        "fused_frac": 0.077425,
+        "metal_in_design": 0.8410513141426783,
+        "seconds": 3.953608124000027
+      },
+      {
+        "layer": 35,
+        "z_mm": 1.7750000000000001,
+        "vectors": 0,
+        "scan_ms": 11.382349921875589,
+        "fused_frac": 0.07462,
+        "metal_in_design": 0.7922244094488189,
+        "seconds": 3.9011577950000174
+      },
+      {
+        "layer": 36,
+        "z_mm": 1.825,
+        "vectors": 0,
+        "scan_ms": 12.445121499413796,
+        "fused_frac": 0.08106,
+        "metal_in_design": 0.7928794992175274,
+        "seconds": 4.3159591030000115
+      },
+      {
+        "layer": 37,
+        "z_mm": 1.8750000000000002,
+        "vectors": 16,
+        "scan_ms": 16.896823067610313,
+        "fused_frac": 0.104745,
+        "metal_in_design": 0.7341352405721716,
+        "seconds": 5.428723552000008
+      },
+      {
+        "layer": 38,
+        "z_mm": 1.925,
+        "vectors": 1,
+        "scan_ms": 15.792750832664042,
+        "fused_frac": 0.09601,
+        "metal_in_design": 0.8233930602957906,
+        "seconds": 5.124905418000026
+      },
+      {
+        "layer": 39,
+        "z_mm": 1.975,
+        "vectors": 0,
+        "scan_ms": 12.743850350058116,
+        "fused_frac": 0.07634,
+        "metal_in_design": 0.8331351689612015,
+        "seconds": 4.258180156000037
+      },
+      {
+        "layer": 40,
+        "z_mm": 2.025,
+        "vectors": 0,
+        "scan_ms": 12.30320982508974,
+        "fused_frac": 0.075175,
+        "metal_in_design": 0.7757086614173229,
+        "seconds": 4.08951694000001
+      },
+      {
+        "layer": 41,
+        "z_mm": 2.075,
+        "vectors": 0,
+        "scan_ms": 13.592468952713674,
+        "fused_frac": 0.081295,
+        "metal_in_design": 0.7792840375586855,
+        "seconds": 4.641434683
+      },
+      {
+        "layer": 42,
+        "z_mm": 2.125,
+        "vectors": 19,
+        "scan_ms": 16.436942772956087,
+        "fused_frac": 0.10445,
+        "metal_in_design": 0.7311768530559167,
+        "seconds": 5.358347449999997
+      }
+    ]
+  },
+  "mechanical": {
+    "h_fem_um": 20.0,
+    "cad": {
+      "h_um": 20.0,
+      "n_elements": 304428,
+      "n_nodes": 404953,
+      "relative_density": 0.304428,
+      "pore_fraction": 0.0,
+      "n_pores": 0,
+      "E_eff_MPa": 10817.940406423213,
+      "sigma_02_MPa": 105.66879737332307,
+      "sigma_peak_MPa": 127.68397351364817,
+      "with_residual_stress": false,
+      "residual_vm_median_MPa": 0.0,
+      "max_strain": 0.03,
+      "seconds": 104.86503902499999
+    },
+    "as_built": {
+      "h_um": 20.0,
+      "n_elements": 320238,
+      "n_nodes": 438479,
+      "relative_density": 0.320238,
+      "pore_fraction": 0.001801655777766695,
+      "n_pores": 496,
+      "E_eff_MPa": 10965.69760331925,
+      "sigma_02_MPa": 110.39475707548954,
+      "sigma_peak_MPa": 131.10446742579123,
+      "with_residual_stress": false,
+      "residual_vm_median_MPa": 0.0,
+      "max_strain": 0.03,
+      "seconds": 441.3476052589999
+    },
+    "as_built_with_rs": {
+      "h_um": 20.0,
+      "n_elements": 320238,
+      "n_nodes": 438479,
+      "relative_density": 0.320238,
+      "pore_fraction": 0.001801655777766695,
+      "n_pores": 496,
+      "E_eff_MPa": 10940.530824242056,
+      "sigma_02_MPa": 92.03888312456051,
+      "sigma_peak_MPa": 129.37259686412875,
+      "with_residual_stress": true,
+      "residual_vm_median_MPa": 266.2209128914306,
+      "max_strain": 0.03,
+      "seconds": 561.377989375
+    },
+    "curves": {
+      "cad": {
+        "strain": [
+          0.0,
+          0.002,
+          0.006,
+          0.012,
+          0.02,
+          0.03
+        ],
+        "stress_MPa": [
+          0.0,
+          21.635880812846427,
+          64.6175218768266,
+          107.32053620509554,
+          120.64599442675316,
+          127.68397351364817
+        ]
+      },
+      "as_built": {
+        "strain": [
+          0.0,
+          0.002,
+          0.006,
+          0.012,
+          0.02,
+          0.03
+        ],
+        "stress_MPa": [
+          0.0,
+          21.9313952066385,
+          65.52529700362363,
+          110.27848427090893,
+          124.10385891649312,
+          131.10446742579123
+        ]
+      },
+      "as_built_with_rs": {
+        "strain": [
+          0.0,
+          0.002,
+          0.006,
+          0.012,
+          0.02,
+          0.03
+        ],
+        "stress_MPa": [
+          0.0,
+          21.881061648484113,
+          63.529544917125584,
+          102.29444478419349,
+          120.54670967718094,
+          129.37259686412875
+        ]
+      }
+    }
+  }
+}
