@@ -366,6 +366,10 @@ that each speed makes (CPU, 10 um; spread 55 um, depth 60 um):
 | 0.8 m/s | 0.60 | 134, 40 um | 1.25 | 0.75 | 0.95 | 0.28 | 1.1 % | 1.31 |
 | 0.8 m/s | 0.60 | 134, 20 um | 1.30 | 0.73 | 0.96 | 0.33 | 0.6 % | 1.42 |
 
+![Design and prints at 1.5, 1.0 and 0.8 m/s, coloured by distance from the design](img/gyroid_speed.png)
+
+*ParaView, surfaces smoothed from the 10 um voxels, each print at its best alignment; the 0.8 m/s cell is the one with 40 um.*
+
 * **1.0 m/s is the best of the three.** Its track (117 um) is as wide as the design wall (116 um). The part is 8 % too heavy,
   and the flattest walls (over 60 degrees from vertical) still miss 8-10 % of their middle surface.
 * At 1.5 m/s the walls are thin and full of gaps; at 0.8 m/s they are closed but too thick. Speeds between 1.0 and 1.5 m/s
