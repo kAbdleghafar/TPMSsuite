@@ -378,11 +378,37 @@ that each speed makes (CPU, 10 um; spread 55 um, depth 60 um):
 * These are heat-only results. The flow solver makes wider tracks than this printer, so if it is right at these settings,
   1.0 m/s gives walls that are too thick and a faster scan is better. Only a printed wall can tell.
 
-The 2x2x2 print at 1.0 m/s on a GPU (not run yet):
+The 2x2x2 print at 1.0 m/s on a GPU:
 
 ```bash
 python tools/lbm/print_gyroid_powderbed.py --cell-size 1.2 --v 1.0 --absorptivity auto --melt-spread 55e-6 --depth 60e-6 --melt-width 117e-6 --z-comp 40e-6 --out gyroid_v10
 ```
+
+### The 2x2x2 print at 1.0 m/s (`gyroid_v10/`, Tesla T4)
+
+![Design, print at 1.0 m/s, residual elastic strain and compression curves](img/gyroid_v10.png)
+
+*ParaView, surfaces smoothed from the 10 um voxels, print at its best alignment (40 um low), cut faces grey in the
+distance picture. The strain is taken from the saved stresses, on the plate.*
+
+| Printed / design | One cell, CPU | 2x2x2, T4 |
+|---|---|---|
+| Solid volume | 1.08 | 1.08 |
+| Overlap with the design | 0.79 | 0.79 |
+| Middle surface missing | 2.0 % | 2.5 % |
+| Stiffness | 1.03 | 1.02 (11.25 of 10.98 GPa) |
+| 0.2 % yield, no printing stress | | 0.99 (104.9 of 106.3 MPa) |
+| 0.2 % yield, with printing stress | | 0.83 (88.2 MPa) |
+| Stress at 3 % strain, with printing stress | | 1.00 (128.9 MPa) |
+
+* **The single cell predicted the full print.** The part is as stiff as the design and carries the same stress at 3 % strain.
+* **The printing stress costs 16 % of the yield** (104.9 to 88.2 MPa). On the plate the median von Mises stress is 361 MPa
+  (95th percentile 830 MPa) and the elastic strain is about 0.2 % (rms: xx 0.18, yy 0.18, zz 0.22 %). It is highest at the
+  plate: median 579 MPa in the lowest fifth, 285 MPa in the highest.
+* **It matches partly because extra metal makes up for gaps.** The part is 8 % too heavy; the walls 45-60 degrees from
+  vertical miss 5 % of their middle surface and flatter ones 10-12 %. 10 % of the solid is sintered powder, counted as dense metal.
+* The shrinkage behind the stress (0.74 %, from 800 C) is assumed, and no print has been measured. The yield is read from
+  curves with five load steps. The limits of the heat-only track width above apply here too.
 
 ## Limits
 
