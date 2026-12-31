@@ -7,6 +7,8 @@ contains, what was checked, and what it cannot tell you.
 ```bash
 python tools/lbm/print_gyroid_powderbed.py --out gyroid_10um            # 2x2x2 cells of 1 mm, dx = 10 um
 python tools/lbm/print_gyroid_powderbed.py --contour --out gyroid_c     # with an outline scan
+# tracks set in by the melt they make (recommended for thin walls)
+python tools/lbm/print_gyroid_powderbed.py --melt-width 70e-6 --z-comp 30e-6 --out gyroid_comp
 python tools/lbm/print_gyroid_powderbed.py --rs-only --pore-scf --out gyroid_10um
 ```
 
@@ -92,6 +94,40 @@ the cut faces of the block, which lie inside the wall. Right: von Mises stress w
 * The printing stress lowers the yield strength by 12 % and hardly changes stiffness or the stress at 3 %.
 * Enclosed pores are 1.0 % of the part, at most 40 um across and mostly single voxels. The 30 um stress mesh
   keeps 28 of 12,601, so this run says nothing about their stress concentration.
+
+## Setting the tracks in by the melt they make
+
+The run above came out 18 % too heavy. Two options correct the scan path:
+
+* `--melt-width`: the outline runs half of the width one track melts inside the edge of the slice; one track follows
+  the centre line where two do not fit. It replaces `--contour` and both offsets.
+* `--z-comp`: the lowest part of each overhang is not scanned, since the melt of the layers above reaches it.
+
+Flat 97 um walls, solid over design volume (CPU):
+
+| Tilt from vertical | `--contour` | `--melt-width 70e-6` | and `--z-comp 30e-6` |
+|---|---|---|---|
+| 0 | 1.22 | 1.01 | 1.01 (no underside) |
+| 30 | 1.28 | 1.10 | 1.01 |
+| 45 | 1.29 | 1.12 | 1.03 |
+| 60 | 1.15 | 1.13 | 0.86 |
+
+One 1 mm gyroid cell at 30 % (CPU; the `--contour` row is the 2x2x2 T4 run), at the best alignment:
+
+| Path | Solid / design | Overlap | Design that is metal | Solid outside |
+|---|---|---|---|---|
+| `--contour` | 1.18 | 0.76 | 0.89 | 0.24 |
+| melt width 70, no z-comp | 1.18 | 0.76 | 0.89 | 0.24 |
+| melt width 70, z-comp 20 | 1.10 | 0.79 | 0.88 | 0.17 |
+| **melt width 70, z-comp 30** | **1.04** | **0.80** | **0.84** | **0.13** |
+| melt width 60, z-comp 30 | 1.11 | 0.79 | 0.88 | 0.18 |
+| melt width 80, z-comp 30 | 0.85 | 0.72 | 0.70 | 0.07 |
+
+* With 70 and 30 um the cell has the stiffness of the design (9.0 against 9.1 GPa for one cell, 20 um mesh; 11.1 GPa
+  without `--z-comp`). It is one piece, and 0.2 % of the middle surface of the wall is missing.
+* The melt width was read from an upright wall built with one track per layer (71 um). Both values belong to these
+  laser settings, layer height and powder: 210 W, 1.5 m/s, 50 um. Measure them again for others.
+* Two values cannot suit every tilt. Walls beyond about 50 degrees from vertical come out thin.
 
 ## Limits
 
