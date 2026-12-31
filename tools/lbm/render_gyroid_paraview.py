@@ -287,7 +287,7 @@ def main():
     write_vti(vti_tmp, {"solid": sf_full}, spacing_mm=h_ds, origin_mm=origin_ds)
     _update_gyroid_mesh(vti_tmp, "solid", lut_T, solid_color=[0.56, 0.60, 0.66])
     rho_ab = meta["geometry"]["printed_rho"] * 100.0
-    iou_v = meta["geometry"]["iou"] * 100.0
+    iou_v = meta["geometry"].get("aligned", meta["geometry"])["iou"] * 100.0
     n_spin = 24
     for s_i in range(n_spin):
         az = 80.0 + 110.0 * (s_i / max(n_spin - 1, 1))

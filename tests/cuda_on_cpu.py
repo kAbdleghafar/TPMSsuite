@@ -23,6 +23,9 @@ _PRE = """#include <cmath>
 using namespace std;
 struct I3 { int x; };
 static I3 blockIdx, blockDim, threadIdx;
+// some math.h versions declare rsqrt themselves
+#define rsqrtf k_rsqrtf
+#define rsqrt k_rsqrt
 static inline float rsqrtf(float x) { return 1.0f / std::sqrt(x); }
 static inline double rsqrt(double x) { return 1.0 / std::sqrt(x); }
 template<typename A, typename B> static inline A atomicAdd(A* p, B v) { A o = *p; *p += (A)v; return o; }

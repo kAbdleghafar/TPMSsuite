@@ -490,6 +490,26 @@ def recoat_state(state, bed, k_top: int):
     return open_ & bed
 
 
+def compare_with_design(solid, metal, design_at, max_low):
+    """Shape of the print against the design, after moving the design down to where the print lies.
+
+    A melted layer sinks to about its packing fraction, so the whole part ends up below the slices
+    it was scanned from: by ``layer (1 / packing - 1)`` in the steady state. ``design_at(m)`` is the
+    design ``m`` cells higher up. Returns the shift with the largest overlap (0..``max_low``
+    cells) and the overlap (intersection over union), the share of the design that is metal, and
+    the solid outside the design over the design volume, at that shift and without it."""
+    def at(m):
+        q = design_at(m)
+        n = max(int(q.sum()), 1)
+        both = int((solid & q).sum())
+        return dict(iou=both / max(int(solid.sum()) + int(q.sum()) - both, 1),
+                    metal_in_design=float((metal & q).sum() / n),
+                    solid_outside=float((solid & ~q).sum() / n))
+    rows = [at(m) for m in range(max_low + 1)]
+    best = int(np.argmax([r["iou"] for r in rows]))
+    return dict(low_cells=best, aligned=rows[best], as_scanned=rows[0])
+
+
 def build_layer_scanpath(gyr, z_mm: float, L_xy_mm: float, margin_mm: float, layer_idx: int,
                          hatch_mm: float, hatch_offset_mm: float, speed_mm_s: float,
                          jump_speed_mm_s: float = 15000.0, rotation_deg: float = 67.0,
@@ -847,7 +867,7 @@ def run_print_and_test(args):
         k_chk = k_glob_start - 2 * nz_layer
         dens = np.nan
         if k_chk >= 0:
-            zc = (k_chk + 0.5 * nz_layer) * dx * 1e3
+            zc = ((k_chk + 0.5 * nz_layer) * dx + layer_m * (1.0 / mean_pack - 1.0)) * 1e3   # melt has sunk
             xc = (np.arange(nx_part) + 0.5) * dx * 1e3
             des = np.asarray(gyr(xc[:, None], xc[None, :], np.full((1, 1), zc))) < 0.0
             dens = float((build_state[:, :, k_chk:k_chk + nz_layer] == 2)[des].mean())
@@ -876,24 +896,23 @@ def run_print_and_test(args):
     # Nominal CAD Gyroid on the EXACT same voxel grid (chunked along z to keep peak RAM low at 5 um)
     h_mm = dx * 1e3
     xs = (np.arange(nx_part) + 0.5) * h_mm
-    zs = (np.arange(nz_part) + 0.5) * h_mm
-    X2, Y2 = np.meshgrid(xs, xs, indexing="ij")
-    solid_cad = np.empty((nx_part, nx_part, nz_part), dtype=bool)
-    for k0 in range(0, nz_part, 32):
-        k1 = min(k0 + 32, nz_part)
-        Zk = zs[k0:k1][None, None, :]
-        solid_cad[:, :, k0:k1] = np.asarray(gyr(X2[:, :, None], Y2[:, :, None], Zk)) < 0.0
-    del X2, Y2
 
-    # Geometric fidelity metrics at FULL voxel resolution!
-    inter = int((solid_printed & solid_cad).sum())
-    union = int((solid_printed | solid_cad).sum())
-    iou = float(inter / max(union, 1))
-    overmelt_frac = float((solid_printed & ~solid_cad).sum() / max(int(solid_cad.sum()), 1))
-    undermelt_frac = float((~solid_printed & solid_cad).sum() / max(int(solid_cad.sum()), 1))
-    print(f"FULL {dx*1e6:.1f} um GEOMETRY: CAD rho={solid_cad.mean():.3f} ({int(solid_cad.sum()):,} vox), "
-          f"Printed rho={solid_printed.mean():.3f} ({int(solid_printed.sum()):,} vox), "
-          f"IoU={iou:.3f}, overmelt=+{overmelt_frac*100:.1f}%, undermelt=-{undermelt_frac*100:.1f}%", flush=True)
+    def design_at(m):                         # in chunks along z: low memory at 5 um
+        out = np.empty((nx_part, nx_part, nz_part), dtype=bool)
+        for k0 in range(0, nz_part, 32):
+            zs = (np.arange(k0, min(k0 + 32, nz_part)) + 0.5 + m) * h_mm
+            out[:, :, k0:k0 + len(zs)] = np.asarray(
+                gyr(xs[:, None, None], xs[None, :, None], zs[None, None, :])) < 0.0
+        return out
+
+    solid_cad = design_at(0)
+    shape = compare_with_design(solid_printed, build_state == 2, design_at, 2 * nz_layer)
+    al, raw = shape["aligned"], shape["as_scanned"]
+    print(f"FULL {dx*1e6:.1f} um GEOMETRY: CAD rho={solid_cad.mean():.3f}, printed rho={solid_printed.mean():.3f}. "
+          f"The part lies {shape['low_cells'] * dx * 1e6:.0f} um below its slices; aligned: "
+          f"IoU={al['iou']:.3f}, metal in design={al['metal_in_design']*100:.1f}%, "
+          f"solid outside=+{al['solid_outside']*100:.1f}% (as scanned: IoU={raw['iou']:.3f}, "
+          f"{raw['metal_in_design']*100:.1f}%, +{raw['solid_outside']*100:.1f}%)", flush=True)
 
     print_meta = dict(
         gpu=gpu_name,
@@ -901,13 +920,13 @@ def run_print_and_test(args):
             cell_size_mm=args.cell_size, repeat=args.repeat, kind="sheet", density_nominal=args.density,
             dx_um=dx * 1e6, layer_um=layer_m * 1e6, n_layers=n_layers,
             cad_rho=float(solid_cad.mean()), printed_rho=float(solid_printed.mean()),
-            iou=iou, overmelt_frac=overmelt_frac, undermelt_frac=undermelt_frac,
+            part_low_um=shape["low_cells"] * dx * 1e6, aligned=al, as_scanned=raw,
         ),
         process=dict(
             P_W=args.P, absorptivity=args.absorptivity, v_m_s=args.v, r0_um=args.r0 * 1e6,
             hatch_um=args.hatch * 1e6, powder_k=args.powder_k, powder_packing=mean_pack,
             T_sinter=args.T_sinter, v_settle_m_s=args.v_settle, extra_layers=n_layers - n_part_layers,
-            metal_in_design=float(np.mean((build_state == 2)[solid_cad])), print_seconds=t_print, dt_us=dt * 1e6,
+            print_seconds=t_print, dt_us=dt * 1e6,
             rkl2_stages=rkl_s, layers=layer_logs,
         ),
     )

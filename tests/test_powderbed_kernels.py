@@ -56,6 +56,13 @@ def test_recoat_fills_open_hollows_only(tool):
     assert new[2, 0].tolist() == [False] * 3 + [True] * 3
 
 
+def test_shape_comparison_finds_the_offset(tool):
+    z = np.arange(40)
+    design = lambda m: np.broadcast_to(((z + m) // 5) % 4 == 0, (3, 3, 40))
+    r = tool.compare_with_design(design(6), design(6), design, 10)
+    assert r["low_cells"] == 6 and r["aligned"]["iou"] == 1.0 and r["as_scanned"]["iou"] < 0.5
+
+
 def test_hatched_powder_becomes_dense(tool, kernels):
     """Hatched layers end up nearly dense, and only the powder that was spread becomes metal."""
     th = tool.make_ti64_thermal().thermal

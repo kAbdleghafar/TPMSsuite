@@ -43,8 +43,9 @@ It is above 1 even without a pore and is not a stress concentration.
 
 ## Checks
 
-The kernels were compiled for the CPU and run there (`tests/test_powderbed_kernels.py`). **They have not been
-run on a GPU since these changes.**
+The kernels were compiled for the CPU and run there (`tests/test_powderbed_kernels.py`). The explicit heat step
+and the settling also ran on a Tesla T4 (result below). The RKL2 step (`--rkl2-stages`) and the changed solute
+kernel of the free-surface solver have not been run on a GPU since these changes.
 
 | Check | Result |
 |---|---|
@@ -52,12 +53,45 @@ run on a GPU since these changes.**
 | Metal cells before and after settling | equal |
 | Hatched block, 9 layers: metal 3 layers down | 97 % (75 % without settling) |
 | Same, settling speed 0.7 / 2 / 6 m/s | 96.0 / 96.5 / 96.5 % |
-| Gyroid wall of 97 um, hatches only | 55 % metal, 32 % unmelted powder, 13 % gas in the design volume |
-| Same with `--contour` | 81 % metal, 12 % powder, 7 % gas; metal outside the design 31 % of its volume |
+| Gyroid wall of 97 um, hatches only | 60 % metal, 30 % unmelted powder, 10 % gas in the design volume |
+| Same with `--contour` | 94 % metal, 4 % powder, 1 % gas; solid outside the design 24 % of its volume |
 
-The last two rows are one 0.5 mm cell at 60 % density, which has the wall thickness of a 1 mm cell at 30 %.
-With 70 um hatches and no outline scan, much of so thin a wall is never melted. This follows from the scan
-strategy and not from the powder model, so choose it before comparing prints with the design.
+The last two rows are one 0.5 mm cell at 60 % density, which has the wall thickness of a 1 mm cell at 30 %,
+compared with the design at the height where the print lies (next section). With 70 um hatches and no outline
+scan, much of so thin a wall is never melted. This follows from the scan strategy, not from the powder model.
+
+## Comparing the print with the design
+
+A melted layer sinks to its packing fraction, so in the steady state the metal lies
+`layer (1 / packing - 1)` below the slice it was scanned from: 48 um for 50 um layers at 51 % packing. The
+whole part is lower by that much; its shape is not wrong by it. The tool therefore moves the design down to
+the best overlap before comparing (`compare_with_design`) and also reports the comparison without the move
+(`as_scanned`).
+
+## Result: 2x2x2 cells of 1 mm at 30 %, outline scan (`gyroid_contour/`, Tesla T4)
+
+![Design, distance of the printed surface from it, and residual stress](img/gyroid_contour_print.png)
+
+*ParaView, surfaces smoothed from the 10 um voxels. Middle: the design is moved down by 60 um; the blue bands are
+the cut faces of the block, which lie inside the wall. Right: von Mises stress while still on the plate.*
+
+| | Design | Printed | Printed, with printing stress |
+|---|---|---|---|
+| Solid fraction (10 um voxels) | 0.296 | 0.349 | |
+| Solid fraction in the compression mesh (20 um) | 0.304 | 0.366 | 0.366 |
+| Stiffness | 10.8 GPa | 13.4 GPa | 13.2 GPa |
+| 0.2 % yield | 106 MPa | 119 MPa | 105 MPa |
+| Stress at 3 % strain | 128 MPa | 152 MPa | 150 MPa |
+
+* The part lies 60 um low. Aligned: overlap 76 %, 89 % of the design is metal (8 % powder, 2 % gas), and solid
+  outside the design is 24 % of its volume. The files were written before the alignment was added and hold the
+  unaligned numbers (57 %, 76 %, 38 %).
+* The print carries more because it is heavier: 20 % more solid in the mesh gives 24 % more stiffness and 13 %
+  more yield strength. A tenth of its solid is powder that only reached the sintering temperature
+  (`--T-sinter`) and counts here as dense metal, so the printed values are upper estimates.
+* The printing stress lowers the yield strength by 12 % and hardly changes stiffness or the stress at 3 %.
+* Enclosed pores are 1.0 % of the part, at most 40 um across and mostly single voxels. The 30 um stress mesh
+  keeps 28 of 12,601, so this run says nothing about their stress concentration.
 
 ## Limits
 

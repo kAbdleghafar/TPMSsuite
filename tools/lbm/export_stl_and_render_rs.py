@@ -1,4 +1,4 @@
-"""Export the 5 um depowdered as-built Gyroid to a watertight binary STL and render
+"""Export the depowdered as-built Gyroid to a watertight binary STL and render
 pure-white ParaView 3-D visuals of the STL + as-built J2 residual stresses.
 
 Run with:
@@ -199,7 +199,7 @@ def render_stl_preview(stl_path: str, out_png: str, stats: dict):
     except Exception:
         pass
 
-    _add_title(view, "As-Built Ti-6Al-4V Gyroid 2x2x2 (5 um Voxel Binary STL)")
+    _add_title(view, "As-Built Ti-6Al-4V Gyroid 2x2x2 (STL from voxels)")
     _add_subtitle(
         view,
         f"2.0 x 2.0 x 2.0 mm | {stats['n_triangles']:,} triangles | "
@@ -243,7 +243,7 @@ def render_rs_views(vti_path: str, out_dir: str, rs_summ: dict):
     _add_title(view, "As-Built Residual Stress: von Mises (Baseplate-Clamped, z = 0)")
     _add_subtitle(
         view,
-        f"5 um print | h_FEM = {rs_summ['h_um']:.0f} um ({rs_summ['n_elements']:,} hex8) | "
+        f"h_FEM = {rs_summ['h_um']:.0f} um ({rs_summ['n_elements']:,} hex8) | "
         f"max = {rs_summ['max_vm_MPa']:.0f} MPa | P95 = {rs_summ['p95_vm_MPa']:.0f} MPa | "
         f"med = {rs_summ['fz_median_vm_MPa']:.0f} MPa",
     )
