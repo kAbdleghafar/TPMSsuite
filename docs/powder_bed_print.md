@@ -242,8 +242,8 @@ done
   come out thicker, heavier and stiffer.
 * If the track is wider than the 97 um design wall, no offset can correct it: one track per wall is the least the scan
   path can do.
-* The ways out are a thicker design wall (at 30 % relative density the wall grows with the cell: 116 um at 1.2 mm,
-  126 um at 1.3 mm), or laser settings with a narrower track. The narrowest of the 28 measured tracks is 101 um.
+* The ways out are a thicker design wall (at 30 % relative density the wall grows with the cell: 116 um at
+  [1.2 mm](#scan-path-for-12-mm-cells), 126 um at 1.3 mm), or laser settings with a narrower track. The narrowest of the 28 measured tracks is 101 um.
 * The heat-only printer has to be calibrated to measured tracks before its shape can be used to choose offsets. The
   next section does that.
 
@@ -280,6 +280,31 @@ python tools/lbm/calibrate_powderbed.py --cpu --track 210 1.5 38e-6   # this pri
   A one-track wall is 108 um thick with the calibrated values. If the laser absorbs only 0.50 there, as in the
   flow-solver wall, it is 88 um.
 * It is a fit of the melt's size. The model still has no flow, keyhole pores or levelling.
+
+### Scan path for 1.2 mm cells
+
+The design wall has to be at least as thick as the track. At 30 % relative density that is 116 um for 1.2 mm cells. One
+cell printed with the calibrated values (CPU, 10 um), at the best alignment:
+
+| `--melt-width`, `--z-comp` | Solid / design | Overlap | Design that is metal | Solid outside | Middle surface missing |
+|---|---|---|---|---|---|
+| 108, 0 um | 1.16 | 0.75 | 0.88 | 0.24 | 1.3 % |
+| 95, 20 um | 1.21 | 0.75 | 0.91 | 0.26 | 1.1 % |
+| 108, 20 um | 1.06 | 0.77 | 0.83 | 0.17 | 1.8 % |
+| **108, 40 um** | **0.99** | **0.77** | **0.80** | **0.12** | **2.9 %** |
+
+* With 108 and 40 um the solid over the design is 0.90-0.92 for walls within 30 degrees of vertical, 1.00 at 30-45 degrees,
+  1.13 at 45-75 and 0.96 for the flattest.
+* Every cell is one piece. More of the middle of the wall is missing than in `gyroid_comp` (0.06 %), so expect small
+  gaps in the wall; `--z-comp 20e-6` leaves fewer and a part that is 6 % too heavy.
+* The path belongs to a 108 um track. The second command below shows how the same path prints if the laser absorbs less.
+
+The 2x2x2 print on a GPU (not yet run):
+
+```bash
+python tools/lbm/print_gyroid_powderbed.py --cell-size 1.2 --melt-spread 55e-6 --absorptivity 0.68 --depth 60e-6 --melt-width 108e-6 --z-comp 40e-6 --out gyroid_cal
+python tools/lbm/print_gyroid_powderbed.py --cell-size 1.2 --melt-spread 55e-6 --absorptivity 0.50 --depth 60e-6 --melt-width 108e-6 --z-comp 40e-6 --print-only --out gyroid_cal_a50
+```
 
 ## Limits
 

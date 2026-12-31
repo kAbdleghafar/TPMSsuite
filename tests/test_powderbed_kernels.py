@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
+import sys
 
 import numpy as np
 import pytest
@@ -127,3 +129,24 @@ def test_calibrated_track_widths(tmp_path):
             old, _ = sim.run(r["P_W"], r["v_mm_s"] * 1e-3, cal.R0_WANG, 0.0, 0.38, 28e-6)
             assert abs(w / r["width_um"] - 1.0) < 0.25 and d > 50.0
             assert old < 0.6 * r["width_um"]
+
+
+def test_prints_a_small_part_from_start_to_end(tmp_path, monkeypatch):
+    """The whole print stage of the tool, with the calibrated melt size, on a small gyroid."""
+    monkeypatch.setitem(sys.modules, "cupy", cuda_on_cpu.fake_cupy(tmp_path))
+    spec = importlib.util.spec_from_file_location("print_gyroid_powderbed_run", TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    monkeypatch.setattr(tool, "set_backend", lambda *_: None)
+    monkeypatch.setattr(tool, "asnumpy", np.array)
+    pool = tool.generate_powder_tile_pool
+    monkeypatch.setattr(tool, "generate_powder_tile_pool", lambda *a, **k: pool(*a, **{**k, "n_tiles": 1}))   # faster
+    monkeypatch.setattr(sys, "argv", [
+        "x", "--cell-size", "0.2", "--repeat", "1", "--density", "0.6", "--extra-layers", "1", "--cool", "3e-5",
+        "--depth-below", "1e-4", "--frames-per-layer", "0", "--print-only", "--melt-spread", "55e-6", "--absorptivity", "0.68",
+        "--depth", "60e-6", "--melt-width", "108e-6", "--out", str(tmp_path)])
+    tool.main()
+    with np.load(tmp_path / "gyroid_printed.npz") as d:
+        assert d["solid_printed"].shape == (20, 20, 20) and d["solid_printed"].mean() > 0.2
+    meta = json.loads((tmp_path / "print_meta.json").read_text())
+    assert meta["process"]["melt_spread_um"] == pytest.approx(55.0)

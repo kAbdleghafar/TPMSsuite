@@ -621,7 +621,74 @@ def run_print_and_test(args):
                 np.float32(dt * mu_tj), np.float32(dt * gamma_tj),
             ))
 
-    (ev_pref0, ev_B0, ev_invTb0, ev_mLv0, ev_pref1, ev_B1, ev_invTb1, ev_mLv1) = evaporation_constants()
+    ev_pref0, ev_B0, ev_invTb0, ev_mLv0, ev_pref1, ev_B1, ev_invTb1, ev_mLv1 = evaporation_constants()
+
+    mod = cp.RawModule(code=_CUDA_SRC)
+    k_calc = mod.get_function("pb_calc_k")
+    k_step = mod.get_function("pb_heat_step")
+    k_rkl0 = mod.get_function("pb_rkl2_stage0")
+    k_rklJ = mod.get_function("pb_rkl2_stageJ")
+    k_rklF = mod.get_function("pb_rkl2_finalize")
+    k_settle = mod.get_function("pb_settle")
+
+    dev = cp.cuda.runtime.getDeviceProperties(0)
+    gpu_name = dev["name"].decode() if isinstance(dev["name"], bytes) else str(dev["name"])
+    scheme_str = f"RKL2(s={rkl_s})" if rkl_s >= 2 else "Explicit"
+    print(f"GPU: {gpu_name}", flush=True)
+    print(f"Printing {args.repeat}x{args.repeat}x{args.repeat} Gyroid sheet ({L_xy_mm:.2f}x{L_xy_mm:.2f}x{L_z_mm:.2f} mm, rho={args.density}): "
+          f"dx={dx*1e6:.1f} um, layer={layer_m*1e6:.0f} um ({n_layers} layers), {scheme_str} dt={dt*1e6:.2f} us, "
+          f"slab=({nx},{ny},{nz_slab}) ({nx*ny*nz_slab/1e6:.2f} M cells)", flush=True)
+
+    t_p0 = time.perf_counter()
+    tile_m = 0.25e-3
+    n_bed = min(3 * nz_layer, n_sub + nz_layer - 1)              # a recoat fills hollows up to this depth
+    tiles, mean_pack = generate_powder_tile_pool(tile_m, n_bed * dx, dx, d50=28e-6, d_min=16e-6, d_max=40e-6, n_tiles=4)
+    print(f"Powder tile pool ready in {time.perf_counter() - t_p0:.2f}s (packing={mean_pack:.3f})", flush=True)
+
+    # Full 3-D build archive (crop lateral margins right away -> exact nx_part x nx_part x n_layers*nz_layer)
+    nz_part = n_layers * nz_layer
+    build_state = np.zeros((nx_part, nx_part, nz_part), dtype=np.int8)      # 0=gas, 1=unmelted powder, 2=fused solid
+    build_Tpeak = np.full((nx_part, nx_part, nz_part), args.T0, dtype=np.float16)
+
+    # GPU slab buffers
+    N = nx * ny * nz_slab
+    block = 256
+    grid = ((N + block - 1) // block,)
+    grid_col = ((nx * ny + block - 1) // block,)
+    settle_every = max(1, int(round(dx / (args.v_settle * dt)))) if args.v_settle > 0.0 else 0
+    tt_d = cp.asarray(tt_f32)
+    HH_d = cp.asarray(HH_si)
+    kT_d = cp.asarray(kT_f32)
+    T_of_H_d = cp.asarray(T_of_H_f32)
+    k_of_H_d = cp.asarray(k_of_H_f32)
+    ntab = np.int32(len(tt_f32))
+    nhtab_i32 = np.int32(nhtab)
+    H_min_f32 = np.float32(H_min)
+    t0_tab = np.float32(tt_f32[0])
+    inv_dt_tab = np.float32(1.0 / (tt_f32[1] - tt_f32[0]))
+
+    T_cur = cp.full((nx, ny, nz_slab), args.T0, dtype=cp.float32)
+    T_nxt = cp.empty_like(T_cur)
+    H_cur = cp.full((nx, ny, nz_slab), H_ref, dtype=cp.float32)
+    H_nxt = cp.empty_like(H_cur)
+    T_pk = cp.full((nx, ny, nz_slab), args.T0, dtype=cp.float32)
+    kc = cp.empty_like(T_cur) if rkl_s < 2 else None
+    if rkl_s >= 2:
+        L0_d = cp.empty_like(H_cur)
+        Y_a = cp.empty_like(H_cur)
+        Y_b = cp.empty_like(H_cur)
+        Y_c = cp.empty_like(H_cur)
+    state = cp.zeros((nx, ny, nz_slab), dtype=cp.int8)
+    # Initial dense baseplate in [0 : n_sub]
+    state[:, :, :n_sub] = 2
+
+    gyr = TPMS("gyroid", cell_size=args.cell_size, kind="sheet", density=args.density)
+    r_heat = float(np.hypot(args.r0, args.melt_spread))      # beam radius widened by what flow spreads
+    inv_r2 = np.float32(1.0 / (r_heat * r_heat))
+    laser_norm = np.float32(2.0 / (np.pi * r_heat * r_heat))
+    depth_inv = np.float32(1.0 / args.depth)
+    P_abs_nom = float(args.P * args.absorptivity)
+    dx_f32 = np.float32(dx)
     dt_f32 = np.float32(dt)
     Ts_f32 = np.float32(th.T_solidus)
     H_ref_f32 = np.float32(H_ref)
