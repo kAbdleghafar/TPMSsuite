@@ -440,6 +440,15 @@ def make_ti64_thermal():
     return Material(name="Ti-6Al-4V", E=110_000.0, nu=0.32, yield_stress=950.0, hardening=1_000.0, thermal=th)
 
 
+def measured_absorptivity(P, v, r0):
+    """Share of the laser power Ti-6Al-4V absorbs, from the calorimetry of Ye et al. (LLNL-JRNL-763217, eq. 6):
+    0.70 (1 - exp(-0.66 x)) with x = Am P / (pi Hm v r0^2), Am = 0.26, Hm = 5233 J/cm^3 (their Table 1). ``P`` [W],
+    ``v`` [m/s], ``r0`` 1/e^2 beam radius [m]. Fitted above the start of keyhole melting (x about 1 to 12); near
+    x = 1-2 their data scatter by about 0.1."""
+    x = 0.26 * P / (np.pi * 5.233e9 * v * r0 ** 2)
+    return float(0.70 * (1.0 - np.exp(-0.66 * x)))
+
+
 def evaporation_constants():
     """Ti and Al (the dominant vapours of Ti-6Al-4V): for each its pressure factor, H_vap / R, 1 / T_boil and flux
     factor, in the order the kernels take them."""
@@ -1162,7 +1171,8 @@ def main():
                     help="RKL2 super-time-stepping stages (0=explicit, 10 recommended for dx=5 um)")
     ap.add_argument("--layer", type=float, default=50e-6)
     ap.add_argument("--P", type=float, default=210.0)
-    ap.add_argument("--absorptivity", type=float, default=0.38)
+    ap.add_argument("--absorptivity", type=lambda q: q if q == "auto" else float(q), default=0.38,
+                    help="absorbed share of the laser power, or 'auto': measured law for Ti-6Al-4V (measured_absorptivity)")
     ap.add_argument("--v", type=float, default=1.5)
     ap.add_argument("--r0", type=float, default=38e-6)
     ap.add_argument("--depth", type=float, default=28e-6)
@@ -1200,6 +1210,9 @@ def main():
     ap.add_argument("--mech-only", action="store_true")
     ap.add_argument("--out", default="/content/gyroid_pb_10um")
     args = ap.parse_args()
+    if args.absorptivity == "auto":
+        args.absorptivity = measured_absorptivity(args.P, args.v, args.r0)
+        print(f"Absorbed share of the laser power from the measured law: {args.absorptivity:.2f}", flush=True)
     if args.rs_only:
         run_residual_stress_stage(args)
     elif args.mech_only:

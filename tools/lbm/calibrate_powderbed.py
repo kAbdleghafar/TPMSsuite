@@ -101,7 +101,8 @@ class SingleTrack:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--melt-spread", type=float, default=55e-6)
-    ap.add_argument("--absorptivity", type=float, default=0.68)
+    ap.add_argument("--absorptivity", type=lambda q: q if q == "auto" else float(q), default=0.68,
+                    help="a value, or 'auto': the measured law of the printer (0.66-0.70 on the 28 tracks)")
     ap.add_argument("--depth", type=float, default=60e-6)
     ap.add_argument("--track", type=float, nargs=3, metavar=("P", "V", "R0"), help="one track [W, m/s, m] instead")
     ap.add_argument("--cpu", action="store_true")
@@ -115,15 +116,20 @@ def main():
     else:
         import cupy as cp
     sim = SingleTrack(printer(), cp)
-    par = (args.melt_spread, args.absorptivity, args.depth)
+    law = printer().measured_absorptivity
+
+    def par(P, v, r0):
+        return args.melt_spread, law(P, v, r0) if args.absorptivity == "auto" else args.absorptivity, args.depth
+
     if args.track:
-        w, d = sim.run(*args.track, *par)
+        w, d = sim.run(*args.track, *par(*args.track))
         print(f"bead width {w:.0f} um, depth {d:.0f} um")
         return
     rows, fitted = load_tracks()
     ratio = {True: [], False: []}
     for r in rows:
-        w, d = sim.run(r["P_W"], r["v_mm_s"] * 1e-3, R0_WANG, *par)
+        laser = (r["P_W"], r["v_mm_s"] * 1e-3, R0_WANG)
+        w, d = sim.run(*laser, *par(*laser))
         fit = r["id"] in fitted
         ratio[fit].append((w / r["width_um"], d / r["depth_um"]))
         print(f"{r['id']:>4} {r['P_W']:4d} W {r['v_mm_s']:5d} mm/s  {'fit ' if fit else 'test'}  width {w:4.0f} ({r['width_um']:3d} "

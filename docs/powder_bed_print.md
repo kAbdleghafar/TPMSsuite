@@ -254,7 +254,7 @@ Three values bring the printer close to the measured tracks. They are options; t
 | Option | Default | Calibrated | Stands for |
 |---|---|---|---|
 | `--melt-spread` | 0 | 55e-6 | heat and melt carried sideways by the flow: a radius added in quadrature to `--r0` |
-| `--absorptivity` | 0.38 | 0.68 | reflections in the vapour cavity (the flow solver absorbs 0.62-0.72 on these tracks) |
+| `--absorptivity` | 0.38 | 0.68 (other lasers: `auto`, below) | reflections in the vapour cavity (the flow solver absorbs 0.62-0.72 on these tracks) |
 | `--depth` | 28e-6 | 60e-6 | the depth over which the laser is absorbed |
 
 The 28 tracks were sorted by energy per length. Every second one chose the values; the other 14 test them:
@@ -280,6 +280,29 @@ python tools/lbm/calibrate_powderbed.py --cpu --track 210 1.5 38e-6   # this pri
   A one-track wall is 108 um thick with the calibrated values. If the laser absorbs only 0.50 there, as in the
   flow-solver wall, it is 88 um.
 * It is a fit of the melt's size. The model still has no flow, keyhole pores or levelling.
+
+### How much the laser delivers at other settings (`--absorptivity auto`)
+
+Ye et al. ([LLNL-JRNL-763217](https://www.osti.gov/servlets/purl/1569671)) measured by calorimetry how much of the laser
+power stays in Ti-6Al-4V, at 0.5-1.5 m/s with beams of 57-107 um, and fitted (their eq. 6)
+
+`A = 0.70 (1 - exp(-0.66 x))`, `x = 0.26 P / (pi Hm v r0^2)`, `Hm` = 5233 J/cm^3, `r0` the 1/e^2 radius.
+
+`--absorptivity auto` uses it. Nothing in it was fitted to this work.
+
+| Laser | Measured law | Flow solver |
+|---|---|---|
+| Four measured tracks, 54 um beam (B8, A8, A12, B12) | 0.67, 0.67, 0.68, 0.68 | 0.64, 0.62, 0.69, 0.72 |
+| This printer: 210 W, 1.5 m/s, 76 um beam | **0.45** | 0.45 first layer, 0.49-0.52 after |
+| This printer at 1.2, 1.0, 0.8 m/s | 0.50, 0.55, 0.60 | not run |
+
+* **0.68 is right for the calibration tracks and too high for this printer.** On the 28 tracks the law gives 0.66-0.70, so
+  the calibration stands (test tracks: width 0.95 +- 0.10, rms error 15 um). At 1.5 m/s and 76 um the beam is too wide and too
+  fast for a deep vapour cavity, and less light is caught.
+* How sure: at 1.5 m/s and 200-300 W (57 um beam) the paper's points, read off its Figure 1, lie 0.06-0.08 below the
+  curve. The curve was measured on bare plate; with 50-100 um of powder the paper finds the same values at high power.
+* The melt spread (55 um) is still known only for tracks with a deep cavity. At 1.5 m/s the flow solver makes a much
+  thicker wall (151 um) from the same absorbed power, so the wall thickness there stays open; the absorbed share does not.
 
 ### Scan path for 1.2 mm cells
 
@@ -326,8 +349,8 @@ python tools/lbm/print_gyroid_powderbed.py --cell-size 1.2 --melt-spread 55e-6 -
 * **Right volume, softer part.** The walls within 30 degrees of vertical are 6-8 % thin, and those at 45-75 degrees
   10-13 % thick. 12 % of the solid is sintered powder, counted as dense metal.
 * **The absorbed share decides the result.** Between 0.68 and 0.50 the volume goes from 0.99 to 0.79 and the
-  stiffness from 0.88 to 0.60 of the design. Nothing measured says which holds at 210 W, 1.5 m/s and a 76 um beam, so the
-  scan path should not be tuned further on this model.
+  stiffness from 0.88 to 0.60 of the design. The measured law gives 0.45 at 210 W, 1.5 m/s and a 76 um beam, so
+  `gyroid_cal_a50` is the nearer of the two and `gyroid_cal` is too good.
 * To settle it: build a wall with one track per layer at these settings and measure its thickness (108 um with 0.68,
   88 um with 0.50; print plan and predictions: [test_walls](../test_walls/README.md)). Or print with settings inside the measured range (0.20 J/mm and up, 54 um beam).
 

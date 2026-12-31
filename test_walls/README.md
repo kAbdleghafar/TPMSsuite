@@ -31,6 +31,18 @@ folder's measurements, never simulated ones.
 
 ## Predictions (calibrated printer, 10 um cells)
 
+**With the measured absorption (added 31 December 2026, before any wall was printed; use these):**
+
+| Speed | Absorbed | Wall, solid / metal | Track, width / depth |
+|---|---|---|---|
+| 0.8 m/s | 0.60 | 134 / 127 um | 119 / 72 um |
+| 1.0 m/s | 0.55 | 117 / 111 um | 110 / 58 um |
+| 1.2 m/s | 0.50 | 103 / 92 um | 94 / 40 um |
+| 1.5 m/s | 0.45 | 80 / 63 um | 69 / 20 um |
+
+The absorbed share comes from published calorimetry
+([docs/powder_bed_print.md](../docs/powder_bed_print.md), `--absorptivity auto`). The first predictions, for two fixed shares:
+
 | Speed | J/mm | Wall, solid / metal, absorbing 0.68 | Wall, solid / metal, absorbing 0.50 | Track, width / depth, 0.68 | Track, width / depth, 0.50 |
 |---|---|---|---|---|---|
 | 0.8 m/s | 0.26 | 139 / 137 um | 125 / 118 um | 128 / 80 um | 113 / 60 um |

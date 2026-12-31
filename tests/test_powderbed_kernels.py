@@ -114,6 +114,15 @@ def test_hatched_powder_becomes_dense(tool, kernels):
     assert (inner == 2).mean() > 0.9
 
 
+def test_measured_absorptivity(tool):
+    """The law of Ye et al. against readings of their Figure 1 (57 um beam) and its high-energy limit."""
+    law = tool.measured_absorptivity
+    for P, v, seen in ((300.0, 0.5, 0.68), (200.0, 0.5, 0.65), (150.0, 1.0, 0.65), (200.0, 1.5, 0.50)):
+        assert law(P, v, 28.5e-6) == pytest.approx(seen, abs=0.08)
+    assert law(210.0, 1.5, 38e-6) == pytest.approx(0.446, abs=0.002)
+    assert law(1e4, 0.1, 27e-6) == pytest.approx(0.70)
+
+
 def test_calibrated_track_widths(tmp_path):
     """Two of the measured tracks that the calibration did not see: width within 25 %, and the old settings far off."""
     spec = importlib.util.spec_from_file_location("calibrate_powderbed", TOOL.with_name("calibrate_powderbed.py"))
@@ -143,10 +152,11 @@ def test_prints_a_small_part_from_start_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(tool, "generate_powder_tile_pool", lambda *a, **k: pool(*a, **{**k, "n_tiles": 1}))   # faster
     monkeypatch.setattr(sys, "argv", [
         "x", "--cell-size", "0.2", "--repeat", "1", "--density", "0.6", "--extra-layers", "1", "--cool", "3e-5",
-        "--depth-below", "1e-4", "--frames-per-layer", "0", "--print-only", "--melt-spread", "55e-6", "--absorptivity", "0.68",
+        "--depth-below", "1e-4", "--frames-per-layer", "0", "--print-only", "--melt-spread", "55e-6", "--absorptivity", "auto",
         "--depth", "60e-6", "--melt-width", "108e-6", "--out", str(tmp_path)])
     tool.main()
     with np.load(tmp_path / "gyroid_printed.npz") as d:
         assert d["solid_printed"].shape == (20, 20, 20) and d["solid_printed"].mean() > 0.2
     meta = json.loads((tmp_path / "print_meta.json").read_text())
     assert meta["process"]["melt_spread_um"] == pytest.approx(55.0)
+    assert meta["process"]["absorptivity"] == pytest.approx(0.446, abs=0.002)
