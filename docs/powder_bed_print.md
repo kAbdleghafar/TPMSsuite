@@ -329,7 +329,7 @@ python tools/lbm/print_gyroid_powderbed.py --cell-size 1.2 --melt-spread 55e-6 -
   stiffness from 0.88 to 0.60 of the design. Nothing measured says which holds at 210 W, 1.5 m/s and a 76 um beam, so the
   scan path should not be tuned further on this model.
 * To settle it: build a wall with one track per layer at these settings and measure its thickness (108 um with 0.68,
-  88 um with 0.50). Or print with settings inside the measured range (0.20 J/mm and up, 54 um beam).
+  88 um with 0.50; print plan and predictions: [test_walls](../test_walls/README.md)). Or print with settings inside the measured range (0.20 J/mm and up, 54 um beam).
 
 ## Limits
 
