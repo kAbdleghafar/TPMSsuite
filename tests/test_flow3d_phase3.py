@@ -118,7 +118,7 @@ def test_spread_powder_dem_flat_crater_and_recoat():
         d50=24e-6, d_min=15e-6, d_max=36e-6, seed=7,
     )
     assert len(bed) > 30
-    assert 0.20 <= bed.packing_density <= 0.65
+    assert 0.12 <= bed.packing_density <= 0.65       # a layer of 1.3 largest grains spreads thin
     C, R = bed.centres, bed.radii
     # blade levels particles at floor + layer
     assert float((C[:, 2] + R).max()) <= 50e-6 + 45e-6 + 0.06 * 24e-6
@@ -131,6 +131,13 @@ def test_spread_powder_dem_flat_crater_and_recoat():
             ov = (R[i] + R[i + 1:] - d) / np.minimum(R[i], R[i + 1:])
             max_ov = max(max_ov, float(ov.max()))
     assert max_ov < 0.08, f"excessive static overlap: {max_ov:.3f}"
+
+    # gravity is an input, not a numerical constant
+    other = spread_powder_dem((0.0, 200e-6, 0.0, 120e-6), floor=0.0, layer=45e-6, d50=24e-6, d_max=36e-6,
+                              seed=7, gravity=50.0, blade_speed=0.05)
+    same = spread_powder_dem((0.0, 200e-6, 0.0, 120e-6), floor=0.0, layer=45e-6, d50=24e-6, d_max=36e-6,
+                             seed=7, blade_speed=0.05)
+    assert len(other) != len(same) or not np.allclose(other.centres, same.centres)
 
     # crater topography: particles roll into the depression
     def crater(x, y):
@@ -194,13 +201,50 @@ def test_lbm_to_fem_residual_stress_and_pore_scf():
     assert rs.n_pores == 1
     assert rs.pore_voxels == 8
     assert rs.pore_max_vm_MPa is not None and rs.pore_scf is not None
-    assert rs.pore_scf > 1.05, f"expected pore SCF > 1.05, got {rs.pore_scf:.3f}"
+    assert 1.05 < rs.pore_scf < 4.0
+    # without a pore there is no concentration to report, although the stress still varies
+    whole = LBMResult(**{**lbm_res.__dict__, "fill": np.where(flag == WALL, 0.0, 1.0) * (np.arange(nz) < 11),
+                         "flag": np.where((flag == GAS) & (np.arange(nz) < 10), LIQUID, flag)})
+    r0 = solve_residual_stress(whole, mat, solver="auto")
+    assert r0.n_pores == 0 and r0.pore_scf is None and r0.max_vm_MPa > 1.2 * r0.fz_median_vm_MPa
 
     # coarsen=2 path works cleanly and preserves tensile/compressive physics
     rs2 = solve_residual_stress(lbm_res, mat, alpha_cte=9.5e-6, T_relax=800.0, T0=25.0, coarsen=2)
     assert rs2.step_info.converged
     assert rs2.fz_mean_sxx_MPa > 50.0
     assert rs2.sub_mean_sxx_MPa < 0.0
+
+
+def test_unmelted_powder_carries_no_load():
+    set_backend("numpy")
+    mat = _ti64_material()
+    md = FreeSurfaceMeltPool(mat, 10e-6, _small_plate((24, 20, 20), 8), dt=5e-8)
+    md.recoat(50e-6, d50=28e-6, d_min=20e-6, d_max=36e-6, seed=1)
+    laser = Laser(power=150.0, absorptivity=0.45, radius=30e-6, depth=10e-6)
+    res = md.run(laser, [ScanVector(110e-6, 100e-6, 130e-6, 100e-6, speed=2.0)])
+    assert res.powder.sum() > 200 and (md.powder_label >= 0).sum() == res.powder.sum()
+    rs = solve_residual_stress(res, mat, solver="auto")
+    assert not (rs.solid_mask & res.powder[1:-1, 1:-1, 1:-1]).any()
+
+
+def test_solute_balance_closes():
+    """Al in the metal plus the booked Al loss stays constant, with a depleted region stirred in."""
+    set_backend("numpy")
+    ev = _ti64_alloy_evap()
+    for mass_loss in (True, False):
+        md = FreeSurfaceMeltPool(_ti64_material(), 10e-6, _small_plate((18, 16, 18), 10), dt=5e-8, evaporation=ev,
+                                 dsigma_dT=-2.6e-4, emissivity=0.4, energy_transport="lbm",
+                                 track_composition=True, evap_mass_loss=mass_loss)
+        md.solute[:9] = 0.05
+        cell = md.rho0 * md.dx ** 3 / md._M_bar_over_M_vol
+        al = lambda: float((md.lbm.mass * md.solute)[md.metal()].sum()) * cell
+        a0 = al()
+        md.run(Laser(power=320.0, absorptivity=0.45, radius=30e-6, depth=10e-6),
+               [ScanVector(80e-6, 80e-6, 90e-6, 80e-6, speed=1.0)])
+        booked = md.solute_lost - (0.0 if mass_loss else md._sol_net / md._M_bar_over_M_vol)
+        assert booked > 1e-3 * a0 * 0.01
+        assert abs(al() - a0 + booked) < 1e-3 * booked
+        assert md.solute[md.metal()].min() >= 0.0 and md.solute.max() <= 0.1 + 1e-12
 
 
 # ====================================================================== 4. CUDA parity for solute step

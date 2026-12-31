@@ -6,8 +6,8 @@ import numpy as np
 from tpmsfem.backend import set_backend
 from tpmsfem.fem.materials import Material, TI6AL4V_LPBF, ThermalProperties
 from tpmsfem.geometry import TPMS
-from tpmsfem.process.freesurface import FreeSurfaceMeltPool, GAS, INTERFACE, LIQUID, WALL
-from tpmsfem.process.thermomech import depowder_mask, uniaxial_compression_test
+from tpmsfem.process.freesurface import FreeSurfaceMeltPool, GAS, WALL
+from tpmsfem.process.thermomech import _build_order, depowder_mask, uniaxial_compression_test
 
 
 def _ti64_thermal():
@@ -81,6 +81,19 @@ def test_depowder_and_j2_compression_on_gyroid():
         T_peak_grid=T_peak,
         solver="auto", tol=1e-5,
     )
-    assert res_rs.with_residual_stress
+    assert res_rs.with_residual_stress and res_rs.residual_vm_median_MPa > 50.0
+    # the printing stress brings yielding forward
+    assert res_rs.stresses_MPa[2] < 0.995 * res_cad.stresses_MPa[2]
     assert res_rs.E_eff_MPa > 10_000.0
     assert res_rs.sigma_02_MPa is not None
+
+
+def test_build_order_waits_for_support():
+    """An overhang joins the build only with the layer that connects it to the plate."""
+    m = np.zeros((6, 3, 8), bool)
+    m[0, :, :] = True                 # post
+    m[0:5, :, 6:] = True              # beam at the top
+    m[4, :, 2:6] = True               # hangs from the beam
+    o = _build_order(m, 2)
+    assert o[0, 0, 0] == 0 and o[0, 0, 3] == 1
+    assert (o[4, 0, 2:6] == 3).all() and (o[m] >= 0).all() and (o[~m] == -1).all()

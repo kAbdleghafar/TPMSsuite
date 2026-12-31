@@ -1,4 +1,4 @@
-"""Direct LBM -> FEM thermo-mechanical residual stress & pore stress-concentration handoff.
+"""Residual stress and compression of printed voxel geometry (melt-pool run -> FEM).
 
 Converts the solidified 3-D metal geometry and peak melt-pool thermal history from a
 :class:`tpmsfem.process.freesurface.FreeSurfaceMeltPool` run (:class:`LBMResult`) directly
@@ -6,23 +6,32 @@ into a conforming voxel finite-element mesh (:func:`tpmsfem.mesh.voxel.mask_to_m
 solves for the as-built residual stress field, distortion, and subsurface pore
 stress-concentration factor (SCF) using :class:`tpmsfem.fem.SolidModel`.
 
-Physics
--------
-* Solidified metal voxels (``fill >= fill_threshold`` and ``flag != WALL``) are optionally
-  coarsened by an integer factor ``coarsen`` and filtered with ``keep_connected(..., "largest")``
-  so detached spatter droplets cannot introduce singular rigid-body modes.
-* Melted-and-resolidified voxels (``T_peak >= T_melt``) receive an isotropic thermal
-  contraction eigenstrain ``eps_th = -alpha_cte * (min(T_peak, T_relax) - T0)`` representing
-  cooling from the stress-relaxation temperature ``T_relax`` down to ambient ``T0``.
-* The baseplate bottom face is clamped (``fix(..., comps=(0, 1, 2))``) and solved with
-  :class:`SolidModel` (supporting both linear elastic and J2 elastoplastic materials, on
-  CPU or GPU via matrix-free geometric multigrid ``gmg`` or ``pcg``).
-* Enclosed subsurface pores (void pockets disconnected from the exterior gas) are detected
-  automatically and the stress-concentration factor ``SCF = max(sigma_vm near pore) /
-  median(sigma_vm in fusion zone)`` is reported.
+Method
+------
+* Metal voxels (``fill >= fill_threshold``, no wall, no unmelted powder) are optionally
+  coarsened by an integer factor and reduced to the largest connected body. Powder that never
+  melted carries no load: it is left out when the result says where it is (``LBMResult.powder``).
+* **One step** (default, a melt track on a plate): the voxels that melted shrink by
+  ``-alpha_cte * (min(T_peak, T_relax) - T0)``, the rest is the cold plate that holds them.
+* **Layer by layer** (``layer_mm``, a printed part): super-layers are added stress-free and
+  shrink one after the other on what is already there (:class:`tpmsfem.residual.am.AMProcess`).
+  A part in which every voxel melted has no cold metal to pull against, so shrinking it in one
+  step gives stress only where it is clamped; the layers are what stresses it.
+* The bottom face is clamped; ``release=True`` cuts the part off afterwards.
+* The strain is a thermal-contraction estimate, not calibrated against a measurement.
+
+Pores
+-----
+``pore_scf`` compares two solutions: the peak von Mises stress in the voxels around a pore, over
+the mean stress the same place carries when the pore is filled with metal. The largest value over
+the pores of at least ``pore_min_voxels`` is reported. Voxel pores have stepped walls, so it is
+an estimate that depends on the voxel size. ``pore_peak_over_median`` (peak near the pores over
+the median of the fusion zone) needs no second solution, but is not a stress concentration: it is
+above 1 without any pore, because the stress varies through the part.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -60,8 +69,11 @@ class ResidualStressResult:
     n_pores: int
     pore_voxels: int
     pore_max_vm_MPa: Optional[float]
-    pore_scf: Optional[float]
+    pore_scf: Optional[float]           # peak near a pore / stress there with the pore filled
     step_info: StepInfo
+    pore_peak_over_median: Optional[float] = None    # not a stress concentration (see the module text)
+    layer_mm: Optional[float] = None    # super-layer height (None: one step)
+    released: bool = False              # cut off the plate
 
     def summary(self) -> dict:
         return dict(
@@ -80,6 +92,9 @@ class ResidualStressResult:
             pore_voxels=self.pore_voxels,
             pore_max_vm_MPa=self.pore_max_vm_MPa,
             pore_scf=self.pore_scf,
+            pore_peak_over_median=self.pore_peak_over_median,
+            layer_mm=self.layer_mm,
+            released=self.released,
             converged=bool(self.step_info.converged),
             seconds=float(self.step_info.seconds),
         )
@@ -142,6 +157,48 @@ def _von_mises(sig: np.ndarray) -> np.ndarray:
     ))
 
 
+def _build_order(solid: np.ndarray, n_per_layer: int) -> np.ndarray:
+    """Super-layer in which each solid voxel joins the build (-1: never, or no metal). Voxels that
+    hang free when their layer is built (the first voxels of an overhang) join with the layer that
+    connects them to the plate: before that nothing holds them."""
+    nz = solid.shape[2]
+    order = np.full(solid.shape, -1, np.int32)
+    n_layers = int(np.ceil(nz / n_per_layer))
+    z0 = int(np.flatnonzero(solid.any(axis=(0, 1)))[0])
+    for q in range(n_layers):
+        top = min((q + 1) * n_per_layer, nz)
+        if top <= z0:
+            continue
+        lab, _ = ndimage.label(solid[:, :, :top])
+        base = np.unique(lab[:, :, z0])
+        held = np.isin(lab, base[base > 0])
+        cur = order[:, :, :top]
+        cur[held & (cur < 0)] = q
+    return order
+
+
+def _build_layers(model, mesh, solid, eps6, layer_mm, h_mm, n_inc, solver, tol, verbose=False):
+    """Build ``mesh`` layer by layer with the shrinkage ``eps6`` (ne, 6) and return the process."""
+    from ..residual.am import AMProcess
+    per = max(1, int(round(float(layer_mm) / h_mm)))
+    ijk = mesh.cell_data["ijk"]
+    order = _build_order(solid, per)[ijk[:, 0], ijk[:, 1], ijk[:, 2]]
+    if (order < 0).any():
+        raise ValueError("part of the metal is not connected to the build plate")
+    am = AMProcess(model, layer_height=per * h_mm, inherent_strain=eps6, n_inc=n_inc, solver=solver, tol=tol)
+    am.layer_of_cell = order.astype(np.int64)
+    am.n_layers = int(order.max()) + 1
+    am.build(verbose=verbose)
+    return am
+
+
+def _contraction(T_peak, alpha_cte, T_relax, T0):
+    """Isotropic thermal contraction (n, 6) of voxels that cool from min(T_peak, T_relax) to T0."""
+    e = np.zeros((len(T_peak), 6))
+    e[:, :3] = (-float(alpha_cte) * np.maximum(np.minimum(T_peak, float(T_relax)) - float(T0), 0.0))[:, None]
+    return e
+
+
 def solve_residual_stress(
     lbm_res,
     material,
@@ -156,6 +213,10 @@ def solve_residual_stress(
     n_inc: int = 1,
     tol: float = 1e-6,
     verbose: bool = False,
+    layer_mm: Optional[float] = None,
+    release: bool = False,
+    pore_reference: bool = True,
+    pore_min_voxels: int = 8,
 ) -> ResidualStressResult:
     """Compute as-built thermo-mechanical residual stress, distortion, and subsurface pore
     stress-concentration factor directly from a :class:`FreeSurfaceMeltPool` :class:`LBMResult`.
@@ -186,6 +247,16 @@ def solve_residual_stress(
         Number of load increments (increase to e.g. 4-5 for J2 plasticity).
     tol : float
         Newton-Raphson relative residual tolerance.
+    layer_mm : float, optional
+        Build in super-layers of this height [mm]. Use it for a printed part; leave it out for a
+        melt track on a cold plate, which shrinks in one step.
+    release : bool
+        Cut the part off the plate after the build (statically determinate support).
+    pore_reference : bool
+        Solve again with the enclosed pores filled, for ``pore_scf`` (doubles the time; without
+        it ``pore_scf`` is None).
+    pore_min_voxels : int
+        Smallest pore whose stress concentration is evaluated.
     """
     if T_melt is None:
         th = getattr(material, "thermal", None)
@@ -193,39 +264,51 @@ def solve_residual_stress(
     else:
         T_melt = float(T_melt)
 
-    fill_g, Tp_g = _coarsen_fields(
-        np.asarray(lbm_res.fill, dtype=np.float64),
-        np.asarray(lbm_res.T_peak, dtype=np.float64),
-        np.asarray(lbm_res.flag, dtype=np.int8),
-        coarsen=coarsen,
-    )
+    fill = np.asarray(lbm_res.fill, dtype=np.float64)
+    powder = getattr(lbm_res, "powder", None)
+    if powder is not None:                                    # never melted: carries no load
+        fill = np.where(np.asarray(powder, bool), 0.0, fill)
+    fill_g, Tp_g = _coarsen_fields(fill, np.asarray(lbm_res.T_peak, dtype=np.float64),
+                                   np.asarray(lbm_res.flag, dtype=np.int8), coarsen=coarsen)
     solid = fill_g >= float(fill_threshold)
     solid = keep_connected(solid, keep="largest")
     if not np.any(solid):
         raise ValueError("no connected solid metal voxels found in lbm_res")
-
     h_mm = float(lbm_res.dx) * 1e3 * int(coarsen)
-    mesh = mask_to_mesh(solid, lo=(0.0, 0.0, 0.0), h=h_mm)
+
+    def _solve(mask, Tp):
+        mesh = mask_to_mesh(mask, lo=(0.0, 0.0, 0.0), h=h_mm)
+        ijk = mesh.cell_data["ijk"]
+        Te = Tp[ijk[:, 0], ijk[:, 1], ijk[:, 2]]
+        model = SolidModel(mesh, material)
+        if layer_mm is not None:
+            t0 = time.perf_counter()
+            eps6 = _contraction(Te, alpha_cte, T_relax, T0)
+            am = _build_layers(model, mesh, mask, eps6, layer_mm, h_mm, n_inc, solver, tol, verbose)
+            if release:
+                am.remove_from_plate(verbose=verbose)
+            info = StepInfo(True, len(am.records), [k for r in am.records for k in r.newton],
+                            krylov_iterations=sum(r.krylov for r in am.records),
+                            seconds=time.perf_counter() - t0, solver="layers")
+            return mesh, model, Te, info
+        z_min = float(mesh.points[:, 2].min())
+        bot = np.flatnonzero(mesh.points[:, 2] <= z_min + 0.1 * h_mm)
+        model.fix(bot, comps=(0, 1, 2), value=0.0)
+        m_idx = np.flatnonzero(Te >= T_melt)
+        if len(m_idx):
+            model.set_eigenstrain(m_idx, _contraction(Te[m_idx], alpha_cte, T_relax, T0), scale=1.0)
+        info = model.solve(n_inc=n_inc, tol=tol, solver=solver, verbose=verbose, name="residual_stress")
+        if release:
+            from ..residual.am import three_two_one
+            model.release(bot)
+            for node, comps in three_two_one(mesh.points, bot):
+                model.fix([node], comps, 0.0)
+            model.solve(solver=solver, tol=tol, name="removal")
+        return mesh, model, Te, info
+
+    mesh, model, Tp_elem, step_info = _solve(solid, Tp_g)
     ijk = mesh.cell_data["ijk"]
-    Tp_elem = Tp_g[ijk[:, 0], ijk[:, 1], ijk[:, 2]]
     melted_elem = Tp_elem >= T_melt
-
-    model = SolidModel(mesh, material)
-    z_min = float(mesh.points[:, 2].min())
-    bot_nodes = np.flatnonzero(mesh.points[:, 2] <= z_min + 0.1 * h_mm)
-    model.fix(bot_nodes, comps=(0, 1, 2), value=0.0)
-
-    if np.any(melted_elem):
-        m_idx = np.flatnonzero(melted_elem)
-        dT = np.maximum(np.minimum(Tp_elem[m_idx], float(T_relax)) - float(T0), 0.0)
-        eps_iso = -float(alpha_cte) * dT
-        eps6 = np.zeros((len(m_idx), 6), dtype=np.float64)
-        eps6[:, 0] = eps_iso
-        eps6[:, 1] = eps_iso
-        eps6[:, 2] = eps_iso
-        model.set_eigenstrain(m_idx, eps6, scale=1.0)
-
-    step_info = model.solve(n_inc=n_inc, tol=tol, solver=solver, verbose=verbose, name="residual_stress")
 
     disp = model.displacement()
     sig_e = model.stress().mean(axis=1)                       # (ne, 6) [MPa]
@@ -258,16 +341,15 @@ def solve_residual_stress(
 
     pore_mask, n_pores = _detect_buried_pores(solid)
     pore_voxels = int(pore_mask.sum())
-    pore_max_vm = None
-    pore_scf = None
+    pore_max_vm = pore_scf = pore_ratio = None
     if pore_voxels > 0:
-        shell = ndimage.binary_dilation(pore_mask, structure=ndimage.generate_binary_structure(3, 2)) & solid
-        shell_vals = sigma_vm[shell]
-        shell_vals = shell_vals[np.isfinite(shell_vals)]
-        if shell_vals.size > 0:
-            pore_max_vm = float(shell_vals.max())
-            if fz_med_vm > 1e-6:
-                pore_scf = float(pore_max_vm / fz_med_vm)
+        st26 = ndimage.generate_binary_structure(3, 2)
+        shell = ndimage.binary_dilation(pore_mask, structure=st26) & solid
+        pore_max_vm = float(np.nanmax(sigma_vm[shell]))
+        if fz_med_vm > 1e-6:
+            pore_ratio = float(pore_max_vm / fz_med_vm)
+        if pore_reference:
+            pore_scf = _pore_concentration(solid, pore_mask, sigma_vm, Tp_g, _solve, int(pore_min_voxels))
 
     return ResidualStressResult(
         h_mm=h_mm,
@@ -293,7 +375,35 @@ def solve_residual_stress(
         pore_max_vm_MPa=pore_max_vm,
         pore_scf=pore_scf,
         step_info=step_info,
+        pore_peak_over_median=pore_ratio,
+        layer_mm=None if layer_mm is None else float(layer_mm),
+        released=bool(release),
     )
+
+
+def _pore_concentration(solid, pore_mask, sigma_vm, Tp, solve, min_voxels):
+    """Largest ratio, over the pores of at least ``min_voxels``, of the peak von Mises stress
+    next to the pore to the mean stress in its place when all pores are filled (None if no pore
+    is large enough)."""
+    lab, n = ndimage.label(pore_mask)
+    ids = np.arange(1, n + 1)
+    size = ndimage.sum(pore_mask, lab, ids)
+    ids = ids[size >= min_voxels]
+    if ids.size == 0:
+        return None
+    # the metal that fills a pore has the thermal history of the metal around it
+    near = ndimage.distance_transform_edt(~solid, return_distances=False, return_indices=True)
+    Tf = np.where(pore_mask, Tp[tuple(near)], Tp)
+    mesh, model, _, _ = solve(solid | pore_mask, Tf)
+    ijk = mesh.cell_data["ijk"]
+    ref = np.zeros(solid.shape)
+    ref[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = _von_mises(model.stress().mean(axis=1))
+    st26 = ndimage.generate_binary_structure(3, 2)
+    around = np.where(solid, ndimage.grey_dilation(lab, footprint=st26), 0)
+    peak = np.atleast_1d(ndimage.maximum(np.nan_to_num(sigma_vm), around, ids))
+    nominal = np.atleast_1d(ndimage.mean(ref, lab, ids))
+    ok = nominal > 1e-6 * max(float(ref.max()), 1e-30)
+    return float((peak[ok] / nominal[ok]).max()) if ok.any() else None
 
 
 def depowder_mask(
@@ -342,6 +452,7 @@ class CompressionTestResult:
     displacement_mm: np.ndarray         # (n_nodes, 3) [mm]
     with_residual_stress: bool
     seconds: float
+    residual_vm_median_MPa: float = 0.0  # median von Mises stress before loading [MPa]
 
     def summary(self) -> dict:
         return dict(
@@ -355,6 +466,7 @@ class CompressionTestResult:
             sigma_02_MPa=self.sigma_02_MPa,
             sigma_peak_MPa=self.sigma_peak_MPa,
             with_residual_stress=self.with_residual_stress,
+            residual_vm_median_MPa=self.residual_vm_median_MPa,
             max_strain=float(self.strains[-1]),
             seconds=self.seconds,
         )
@@ -382,7 +494,7 @@ def uniaxial_compression_test(
     *,
     strain_steps=(0.002, 0.005, 0.010, 0.015, 0.020, 0.025, 0.030),
     T_peak_grid: Optional[np.ndarray] = None,
-    T_solidus: float = 1605.0,
+    layer_mm: float = 0.2,
     alpha_cte: float = 9.5e-6,
     T_relax: float = 800.0,
     T0: float = 25.0,
@@ -396,10 +508,13 @@ def uniaxial_compression_test(
 
     Applies frictionless platen BCs on z_min (uz = 0 + minimal 3-DOF lateral pin to prevent
     rigid-body drift without artificial Poisson confinement) and steps prescribed compressive
-    displacement ``uz = -eps * H`` on z_max. When ``T_peak_grid`` is provided, solves a
-    self-equilibrated as-built thermal residual stress pre-step before mechanical loading."""
-    import time as _time
-    t_start = _time.perf_counter()
+    displacement ``uz = -eps * H`` on z_max.
+
+    With ``T_peak_grid`` the part starts with its printing stress: it is built on a rigid plate
+    in super-layers of ``layer_mm``, each shrinking from ``T_relax`` to ``T0``, cut off the
+    plate, and compressed from that state. The platens then follow the distorted end faces, so
+    they add no load of their own at zero strain."""
+    t_start = time.perf_counter()
 
     solid = keep_connected(np.asarray(solid_mask, dtype=bool), keep="largest")
     if not np.any(solid):
@@ -427,29 +542,22 @@ def uniaxial_compression_test(
     p1 = bot_nodes[p1_i]
 
     model = SolidModel(mesh, material)
-    model.fix(bot_nodes, comps=(2,), value=0.0)
-    model.fix([p0], comps=(0, 1), value=0.0)
-    if p1 != p0:
-        model.fix([p1], comps=(1,), value=0.0)
-
     has_rs = T_peak_grid is not None
+    sig_rs = 0.0
     if has_rs:
-        Tp_g = np.asarray(T_peak_grid, dtype=np.float64)
         ijk = mesh.cell_data["ijk"]
-        Tp_e = Tp_g[ijk[:, 0], ijk[:, 1], ijk[:, 2]]
-        m_idx = np.flatnonzero(Tp_e >= float(T_solidus))
-        if len(m_idx) > 0:
-            dT = np.maximum(np.minimum(Tp_e[m_idx], float(T_relax)) - float(T0), 0.0)
-            eps_iso = -float(alpha_cte) * dT
-            eps6 = np.zeros((len(m_idx), 6), dtype=np.float64)
-            eps6[:, 0] = eps6[:, 1] = eps6[:, 2] = eps_iso
-            model.set_eigenstrain(m_idx, eps6, scale=1.0)
-            model.solve(n_inc=2 if model.plastic else 1, tol=tol, solver=solver,
-                        verbose=verbose, name="residual_stress_pre")
-
-    # Record baseline top z after optional residual-stress pre-step
-    u_pre = model.displacement()
-    uz_top_ref = u_pre[top_nodes, 2].copy()
+        Tp_e = np.asarray(T_peak_grid, dtype=np.float64)[ijk[:, 0], ijk[:, 1], ijk[:, 2]]
+        am = _build_layers(model, mesh, solid, _contraction(Tp_e, alpha_cte, T_relax, T0), layer_mm, h_mm,
+                           2 if model.plastic else 1, solver, tol, verbose)
+        am.remove_from_plate(verbose=verbose)
+        sig_rs = float(np.median(_von_mises(model.stress().mean(axis=1))))
+        model.release(am.plate_nodes)
+    u0 = model.displacement()
+    model.fix(bot_nodes, comps=(2,), value=u0[bot_nodes, 2])
+    model.fix([p0], comps=(0, 1), value=u0[p0, :2] if has_rs else 0.0)
+    if p1 != p0:
+        model.fix([p1], comps=(1,), value=float(u0[p1, 1]))
+    uz_top_ref = u0[top_nodes, 2].copy()
 
     strains = [0.0]
     stresses = [0.0]
@@ -507,5 +615,6 @@ def uniaxial_compression_test(
         eps_p_final=ep_grid,
         displacement_mm=model.displacement(),
         with_residual_stress=has_rs,
-        seconds=_time.perf_counter() - t_start,
+        seconds=time.perf_counter() - t_start,
+        residual_vm_median_MPa=sig_rs,
     )
