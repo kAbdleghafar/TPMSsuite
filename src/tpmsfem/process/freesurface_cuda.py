@@ -1386,6 +1386,7 @@ __global__ void fs_solute_step(
             dx_evap = -(dt * delta / (rho0 * dx * cap)) * net_rate;
             if (mdot_vol > 0.0) {
                 atomicAdd(sol_lost_out, (mdot_vol * delta * dt) * (dx * dx));
+                atomicAdd(sol_lost_out + 1, (x_loc * mdot_tot * delta * dt) * (dx * dx));
             }
         }
     }
@@ -1855,7 +1856,7 @@ def solute_step(md, n_arr):
     sh = md.shape
     N = int(np.prod(sh))
     x_out = cp.empty(sh, dtype=d)
-    sol_lost = cp.zeros(1, dtype=cp.float64)
+    sol_lost = cp.zeros(2, dtype=cp.float64)
     _module(d)["fs_solute_step"](*_grid(N), (
         cp.ascontiguousarray(md.lbm.flag, dtype=cp.int8),
         cp.ascontiguousarray(md.lbm.mass, dtype=d),
@@ -1871,7 +1872,9 @@ def solute_step(md, n_arr):
         np.int32(sh[0]), np.int32(sh[1]), np.int32(sh[2]),
     ))
     md.solute = x_out
-    md.solute_lost += float(sol_lost.get()[0])
+    lost, net = sol_lost.get()
+    md.solute_lost += float(lost)
+    md._sol_net += float(net)
     return True
 
 

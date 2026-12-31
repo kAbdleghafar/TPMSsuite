@@ -166,7 +166,7 @@ def _make_dem_kernel():
     def _dem_advance(pos, vel, rad, mass, active, H_grid, hx0, hy0, hdx, hdy,
                      x0, x1, y0, y1, floor_z, z_blade, blade_w,
                      x_blade_start, v_blade, g_eff, omega_n, zeta, mu_f,
-                     dt, n_steps, cell, nbx, nby, x_grid_min):
+                     dt, n_steps, cell, nbx, nby, x_grid_min, mu_gas):
         n = pos.shape[0]
         hnx, hny = H_grid.shape[0], H_grid.shape[1]
         head = np.empty(nbx * nby, np.int32)
@@ -405,7 +405,7 @@ def _make_dem_kernel():
                         fy[i] += fty_b
                         fz[i] += fn_b * bnz + ftz_b
 
-                drag = 0.04 * c_w
+                drag = 6.0 * np.pi * mu_gas * ri              # Stokes drag of the process gas
                 fx[i] -= drag * vx
                 fy[i] -= drag * vy
                 fz[i] -= drag * vz
@@ -434,7 +434,7 @@ def _get_dem_kernel():
 
 def spread_powder_dem(extent, floor, layer, *, d50=30e-6, sigma_ln=0.25, d_min=15e-6, d_max=45e-6,
                       seed=0, floor_height=None, blade_speed=0.10, friction=0.25, restitution=0.25,
-                      density=4430.0, supply_factor=2.0, gravity=9.81):
+                      density=4430.0, supply_factor=2.0, gravity=9.81, gas_viscosity=2.2e-5):
     """Spread a powder layer over ``extent = (x0, x1, y0, y1)`` [m] using a 3-D soft-sphere
     Discrete Element Method (DEM) recoater blade sweep.
 
@@ -442,7 +442,12 @@ def spread_powder_dem(extent, floor, layer, *, d50=30e-6, sigma_ln=0.25, d_min=1
     rigid recoater blade at clearance ``floor + layer`` sweeps in ``+x`` at ``blade_speed``
     [m/s] over the actual floor topography ``floor_height(x, y)`` (bilinearly interpolated with
     surface-normal contact and Coulomb friction). Surplus particles spill past ``x1`` and the
-    remaining layer relaxes to static equilibrium. Returns a :class:`PowderBed`."""
+    remaining layer relaxes to static equilibrium. Returns a :class:`PowderBed`.
+
+    ``gravity`` [m/s^2] and ``gas_viscosity`` [Pa s] (Stokes drag; argon at room temperature) are
+    used as given. The contact stiffness is softened to keep the time step affordable: overlaps
+    stay below about a tenth of a radius. Not modelled: cohesion, which makes real powder below
+    about 40 um spread worse, and rolling resistance."""
     rng = np.random.default_rng(seed)
     x0, x1, y0, y1 = [float(v) for v in extent]
     floor = float(floor)
@@ -519,8 +524,12 @@ def spread_powder_dem(extent, floor, layer, *, d50=30e-6, sigma_ln=0.25, d_min=1
     v_b = max(float(blade_speed), 0.02)
     r_ref = 0.5 * d50
     ov_target = 0.06 * r_ref
-    g_eff = max(float(gravity), 18.0 * v_b ** 2 / max(layer, d50))
-    omega_n = max(v_b / ov_target, np.sqrt(25.0 * g_eff / max(ov_target, 1e-9)))
+    g_eff = float(gravity)
+    if g_eff <= 0.0:
+        raise ValueError("gravity must be positive")
+    drop = max(float(top - H_grid.min()), layer) + 2.0 * d_max
+    v_max = max(v_b, np.sqrt(2.0 * g_eff * drop))              # fastest contact: blade or falling grain
+    omega_n = max(v_max / ov_target, np.sqrt(25.0 * g_eff / ov_target))
     dt = float(min(0.24 / omega_n, 0.20 * d_min / v_b))
     e = float(np.clip(restitution, 0.05, 0.95))
     zeta = float(-np.log(e) / np.sqrt(np.pi ** 2 + np.log(e) ** 2))
@@ -535,13 +544,25 @@ def spread_powder_dem(extent, floor, layer, *, d50=30e-6, sigma_ln=0.25, d_min=1
         return rain_powder(extent, floor, layer, d50=d50, sigma_ln=sigma_ln, d_min=d_min, d_max=d_max,
                            seed=seed, floor_height=floor_height)
 
+    def settle(x_blade, damping, height):
+        """Run without blade motion until the grains rest (or ten free-fall times pass)."""
+        t_fall = np.sqrt(2.0 * height / g_eff)
+        drag_rate = 4.5 * float(gas_viscosity) / (float(density) * (0.5 * d_min) ** 2)
+        t_max = 10.0 * t_fall + 3.0 * height * drag_rate / g_eff
+        chunk = max(200, int(np.ceil(0.25 * t_fall / dt)))
+        rest = 0.05 * np.sqrt(g_eff * r_ref)
+        for _ in range(max(2, int(np.ceil(t_max / (chunk * dt))))):
+            kernel(pos, vel, rad, mass, active, H_grid, x0, y0, hdx, hdy,
+                   x0, x1, y0, y1, floor, top, blade_w,
+                   x_blade, 0.0, g_eff, omega_n, damping, float(friction),
+                   dt, chunk, cell, nbx, nby, x_grid_min, float(gas_viscosity))
+            on = active == 1
+            if not on.any() or np.quantile(np.linalg.norm(vel[on], axis=1), 0.98) < rest:
+                break
+
     # Phase 1: settle dispensed powder onto floor / topography under gravity
     fall_h = max(nz_lat * sp + (z_base_init - float(H_grid.min())), 2.0 * layer)
-    n_settle = max(120, min(600, int(np.ceil(1.5 * np.sqrt(2.0 * fall_h / g_eff) / dt))))
-    kernel(pos, vel, rad, mass, active, H_grid, x0, y0, hdx, hdy,
-           x0, x1, y0, y1, floor, top, blade_w,
-           x_grid_min, 0.0, g_eff, omega_n, max(zeta, 0.50), float(friction),
-           dt, n_settle, cell, nbx, nby, x_grid_min)
+    settle(x_grid_min, max(zeta, 0.50), fall_h)
 
     # Phase 2: sweep rigid recoater blade from x_disp_lo across x1 + d_max to shear & level the layer
     x_blade_start = x_disp_lo - 0.5 * d_max
@@ -550,14 +571,10 @@ def spread_powder_dem(extent, floor, layer, *, d50=30e-6, sigma_ln=0.25, d_min=1
     kernel(pos, vel, rad, mass, active, H_grid, x0, y0, hdx, hdy,
            x0, x1, y0, y1, floor, top, blade_w,
            x_blade_start, v_b, g_eff, omega_n, zeta, float(friction),
-           dt, n_sweep, cell, nbx, nby, x_grid_min)
+           dt, n_sweep, cell, nbx, nby, x_grid_min, float(gas_viscosity))
 
     # Phase 3: critically-damped static relaxation after blade exits
-    n_relax = max(120, min(350, n_settle))
-    kernel(pos, vel, rad, mass, active, H_grid, x0, y0, hdx, hdy,
-           x0, x1, y0, y1, floor, top, blade_w,
-           x1 + 4.0 * blade_w, 0.0, g_eff, omega_n, 0.80, float(friction),
-           dt, n_relax, cell, nbx, nby, x_grid_min)
+    settle(x1 + 4.0 * blade_w, 0.80, 2.0 * layer)
 
     # collect particles resting inside the build area below blade clearance
     keep = ((active == 1)

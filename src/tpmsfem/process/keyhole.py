@@ -359,6 +359,8 @@ class RayTracer:
             n, k = index_from_absorptivity(A0, k_over_n)
         if profile not in ("gaussian", "tophat", "ring"):
             raise ValueError(f"unknown beam profile {profile!r}")
+        if profile == "tophat" and ring_fraction > 0.0:
+            raise ValueError("ring_fraction needs the gaussian or the ring profile")
         self.n, self.k = float(n), float(k)
         self.spacing, self.cutoff = float(spacing), float(cutoff)
         self.max_bounces, self.min_power, self.step = int(max_bounces), float(min_power), float(step)
@@ -373,6 +375,14 @@ class RayTracer:
     @property
     def A0(self):
         return float(fresnel_absorptivity(1.0, self.n, self.k))
+
+    def spread(self, height):
+        """Beam radius over the waist radius, at most ``height`` [m] from the surface (1 for a
+        collimated beam or a focus within the Rayleigh length)."""
+        if self.rayleigh <= 0.0:
+            return 1.0
+        far = (abs(self.defocus) + float(height)) / self.rayleigh
+        return max(1.0, math.sqrt(1.0 + far * far) / 1.5)
 
     def _weights(self, r2, radius):
         """Unnormalised ray power weights for radial squared distances ``r2`` [cells^2]."""
@@ -403,13 +413,18 @@ class RayTracer:
         powers ``ps`` [W], applying defocus/divergence and galvo tilt when configured."""
         z_ref_c = (z0 - 2.0) if z_ref is None else float(z_ref)
         w_launch = float(radius)
-        alpha = 0.0
+        swirl = alpha = 0.0
         if dx is not None and self.rayleigh > 0.0:
             zR_c = self.rayleigh / dx
             z_foc = z_ref_c + self.defocus / dx
             dz_f = z0 - z_foc
             w_launch = radius * math.sqrt(1.0 + (dz_f / zR_c) ** 2)
+            # rays of a Gaussian beam are skew lines, not lines through the axis: each keeps its
+            # distance r0 from the axis at the waist and passes it at the slope r0 / z_R, so
+            # r(z)^2 = r0^2 (1 + (z/z_R)^2) at every height. Rays aimed at the axis would cross
+            # there and focus tighter than the waist w0.
             alpha = dz_f / (zR_c * zR_c + dz_f * dz_f)
+            swirl = zR_c / (zR_c * zR_c + dz_f * dz_f)
 
         tx, ty = self.tilt
         ax_x, ax_y, ax_z = math.tan(tx), math.tan(ty), -1.0
@@ -420,8 +435,10 @@ class RayTracer:
         xs, ys, ps = self.rays(xc_l, yc_l, power, w_launch)
         rx = xs - xc_l
         ry = ys - yc_l
-        vx = ax_x - alpha * rx
-        vy = ax_y - alpha * ry
+        # neighbouring rays turn opposite ways, so the bundle carries no net rotation
+        turn = np.where((np.floor(rx / self.spacing) + np.floor(ry / self.spacing)) % 2 == 0, swirl, -swirl)
+        vx = ax_x - alpha * rx - turn * ry
+        vy = ax_y - alpha * ry + turn * rx
         vz = np.full_like(xs, ax_z)
         inv = 1.0 / np.sqrt(vx * vx + vy * vy + vz * vz)
         return (xs.astype(np.float64), ys.astype(np.float64),

@@ -10,6 +10,7 @@ import math
 import numpy as np
 import pytest
 
+from tpmsfem.backend import set_backend
 from tpmsfem.fem.materials import Material, ThermalProperties
 from tpmsfem.process import AlloyEvaporation, Evaporation, Laser, ScanVector, Vapour
 from tpmsfem.process.freesurface import (
@@ -332,3 +333,49 @@ def test_phase1_integrated_window_and_checkpoint(tmp_path):
     assert np.isclose(md2.evap_mass_lost, md.evap_mass_lost)
     assert np.isclose(md2.evap_energy_lost, md.evap_energy_lost)
 
+
+def test_defocused_beam_keeps_its_waist():
+    """The ray bundle follows the Gaussian radius w0 sqrt(1 + (z/z_R)^2) at every height, focus included."""
+    w0, zR, dx = 30e-6, 200e-6, 5e-6
+    for q in (0.5, 2.0):
+        rt = RayTracer(n=3.5, k=4.0, rayleigh=zR, defocus=-q * zR, cutoff=2.5)
+        zs = 300.0
+        xs, ys, ux, uy, uz, ps = rt.ray_bundle(0.0, 0.0, 1.0, w0 / dx, zs + 2.0, z_ref=zs, dx=dx)
+        assert abs((ps * (xs * uy - ys * ux)).sum()) < 1e-9          # no net rotation
+        got = []
+        for z in (zs, zs - q * zR / dx):
+            s = (zs + 2.0 - z) / -uz
+            got.append(2.0 * np.sqrt((ps * ((xs + s * ux) ** 2 + (ys + s * uy) ** 2)).sum() / ps.sum()) * dx)
+        # 2 sqrt(<r^2>/1) = sqrt(2) w for a full Gaussian, less by the cut-off: compare the ratio
+        assert np.isclose(got[0] / got[1], np.sqrt(1.0 + q * q), rtol=1e-3)
+
+
+def test_solidification_record_survives_a_checkpoint(tmp_path):
+    set_backend("numpy")
+    mat = _ti64_material()
+    metal = np.zeros((20, 14, 14), bool)
+    metal[1:-1, 1:-1, 1:8] = True
+    laser = Laser(power=150.0, absorptivity=0.45, radius=30e-6, depth=10e-6)
+    path = [ScanVector(60e-6, 70e-6, 90e-6, 70e-6, speed=2.0)]
+
+    def model():
+        return FreeSurfaceMeltPool(mat, 10e-6, metal, dt=1e-7, record_solidification=True)
+
+    class Stop(Exception):
+        pass
+
+    def save(m, t, x, y):
+        m.save_state(tmp_path / "ck.npz")
+        raise Stop
+
+    full = model().run(laser, path, t_extra=2.5e-5)
+    n = int(np.isfinite(full.solidification.t_solid).sum())
+    assert n > 5
+    try:
+        model().run(laser, path, t_extra=2.5e-5, callback=save, callback_every=int(0.8 * full.steps))
+    except Stop:
+        pass
+    m = model()
+    m.load_state(tmp_path / "ck.npz")
+    again = m.run(laser, path, t_extra=2.5e-5)
+    assert np.array_equal(again.solidification.t_solid, full.solidification.t_solid, equal_nan=True)

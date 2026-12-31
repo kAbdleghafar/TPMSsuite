@@ -955,6 +955,7 @@ class LBMResult:
     energy_residual: float = 0.0   # part of the energy error booked by the bounded transport (relative)
     solidification: object = None  # optional MeltPoolResult-compatible G/R thermal history
     solute: object = None          # optional volatile-element mole fraction field (nx, ny, nz)
+    powder: object = None          # bool, cells of powder particles that have not melted (nx, ny, nz)
 
 
 class FreeSurfaceMeltPool:
@@ -1118,6 +1119,7 @@ class FreeSurfaceMeltPool:
         # solidification G-R history recording: when True, run() tracks liquidus crossings and
         # populates res.solidification (compatible with tpmsfem.process.solidification)
         self.record_solidification = bool(record_solidification)
+        self._sol_rec = self._resume_sol = None
         self.solidification_every = 1      # steps between liquidus-crossing checks (1: every step)
         self._delta_cache = None           # (lbm step, surface area per interface cell) outside the box
         # heat-capacity floor of nearly empty interface cells: low enough to hold their heat,
@@ -1134,6 +1136,10 @@ class FreeSurfaceMeltPool:
         self.solute_x0 = 0.0
         self._M_bar_over_M_vol = 1.0
         self.solute_lost = 0.0
+        self._sol_net = 0.0               # kg, volatile element carried by the vapour at the melt's own fraction
+        self._sol_deficit = None          # lattice mass times (x0 - x), summed over the metal (None: read the field)
+        self._sol_booked = (0.0, 0.0, 0.0)
+        self.solute_fix_every = 10        # steps between the balance corrections of _balance_solute
         if track_composition:
             from .meltpool import AlloyEvaporation
             if not isinstance(evaporation, AlloyEvaporation) or not evaporation.components:
@@ -1857,7 +1863,9 @@ class FreeSurfaceMeltPool:
 
     def _solute_step(self):
         """Advance volatile-element mole fraction ``self.solute`` in molten metal (T >= Ts):
-        conservative upwind advection + liquid diffusion + selective HKL vaporization sink."""
+        upwind advection + liquid diffusion + selective HKL vaporization sink. The advection is a
+        weighted mean of the neighbours, so the fraction never leaves the range around it, but it
+        does not conserve the element by itself: :meth:`_balance_solute` closes the balance."""
         if self.solute is None or self.solute_index < 0 or self.evaporation is None:
             return
         n_arr, _ = self.lbm.normal_curvature(1)
@@ -1904,8 +1912,44 @@ class FreeSurfaceMeltPool:
         dx_evap = -(dt * delta / (self.rho0 * dx * cap)) * net_rate
         self.solute_lost += float(xp.sum(xp.where((delta > 0.0) & (mdot_vol > 0.0),
                                                   mdot_vol * delta * dt * (dx * dx), 0.0), dtype=np.float64))
+        self._sol_net += float(xp.sum(x_loc * mdot_tot * delta, dtype=np.float64)) * dt * dx * dx
         xn = xp.clip(x + adv_diff + dx_evap, 0.0, 1.0)
         self.solute = xp.where(molten, xn, x).astype(self.dtype, copy=False)
+
+    def _solute_deficits(self):
+        """Lattice mass times (x0 - x), summed over the solid and over the molten metal."""
+        xp = self.xp
+        d = xp.where(self.metal(), self.lbm.mass * (self.solute_x0 - self.solute), 0.0)
+        hot = self.T >= self.Ts
+        tot = float(xp.sum(d, dtype=np.float64))
+        mol = float(xp.sum(xp.where(hot, d, 0.0), dtype=np.float64))
+        return tot - mol, mol
+
+    def _balance_solute(self):
+        """Close the balance of the volatile element. What is missing from the metal compared with
+        the starting fraction ``x0`` may change only by what evaporated, which is booked. The
+        depletion of the molten cells is scaled so that its total matches the bookings: the
+        pattern stays, and undepleted metal is untouched."""
+        if self.solute is None or self.solute_index < 0 or self.evaporation is None:
+            return
+        cell = self.rho0 * self.dx ** 3
+        if self._sol_deficit is None:
+            self._sol_deficit = sum(self._solute_deficits())
+            self._sol_booked = (self.solute_lost, self._sol_net, self.evap_mass_lost)
+            return
+        g0, n0, m0 = self._sol_booked
+        self._sol_booked = (self.solute_lost, self._sol_net, self.evap_mass_lost)
+        gain = self._M_bar_over_M_vol * (self.solute_lost - g0) / cell
+        # the vapour also takes metal away: at x0 this leaves the deficit as it is
+        gain -= self.solute_x0 * (self.evap_mass_lost - m0) if self.evap_mass_loss else (self._sol_net - n0) / cell
+        self._sol_deficit += gain
+        solid, molten = self._solute_deficits()
+        want = self._sol_deficit - solid
+        if molten <= 1e-12 or want <= 0.0:
+            return                        # nothing depleted to scale: the difference stays booked
+        xp = self.xp
+        x = xp.clip(self.solute_x0 - (want / molten) * (self.solute_x0 - self.solute), 0.0, 1.0)
+        self.solute = xp.where(self.metal() & (self.T >= self.Ts), x, self.solute).astype(self.dtype, copy=False)
 
     def _surface_terms(self):
         """Marangoni force and recoil pressure for the lattice, and the surface heat loss
@@ -2068,7 +2112,8 @@ class FreeSurfaceMeltPool:
         xp, dx = self.xp, self.dx
         nx, ny, nz = self.shape
         rc = radius / dx
-        half = int(np.ceil(self.rays.box * rc)) + 4
+        # a defocused beam is wider at the surface than at its waist
+        half = int(np.ceil(self.rays.box * rc * self.rays.spread(self.shape[2] * dx))) + 4
         ic, jc = int(x_l / dx), int(y_l / dx)
         i0, i1 = max(ic - half, 0), min(ic + half + 1, nx)
         j0, j1 = max(jc - half, 0), min(jc + half + 1, ny)
@@ -2137,7 +2182,7 @@ class FreeSurfaceMeltPool:
         arr = {f"lbm_{k}": asnumpy(getattr(self.lbm, k)) for k in self._STATE_LBM}
         arr.update(H=asnumpy(self.H), T=asnumpy(self.T))
         if self.powder_label is not None:                 # melted particles have left the powder
-            arr.update(powder_label=asnumpy(self.powder_label))
+            arr.update(powder_label=asnumpy(self.powder_label), powder_contact=np.float64(self.powder_contact))
         if self.solute is not None:
             arr.update(solute=asnumpy(self.solute))
         meta = dict(t=self.t, lost=self.lost, lbm_steps=self.lbm.steps, lbm_lost_mass=self.lbm.lost_mass,
@@ -2147,6 +2192,9 @@ class FreeSurfaceMeltPool:
         if getattr(self, "_acc", None) is not None:      # saved during run(): its running balances
             meta["run_acc"] = dict(self._acc, h_residual=self.lbm.h_residual)
             arr.update(run_T_peak=asnumpy(self._T_peak))
+            if self._sol_rec is not None:
+                arr.update({f"sol_{k}": asnumpy(v) if hasattr(v, "shape") else np.float64(v)
+                            for k, v in self._sol_rec.items()})
         bub = None
         if self.bubbles is not None:
             b = self.bubbles
@@ -2171,8 +2219,10 @@ class FreeSurfaceMeltPool:
         for k in self._STATE_LBM:
             setattr(self.lbm, k, xp.asarray(d[f"lbm_{k}"]))
         self.H, self.T = xp.asarray(d["H"]), xp.asarray(d["T"])
-        if "powder_label" in d.files and self.powder_label is not None:
+        if "powder_label" in d.files:       # also into a model that has not been recoated itself
             self.powder_label = xp.asarray(d["powder_label"])
+            if "powder_contact" in d.files:
+                self.powder_contact = float(d["powder_contact"])
         if "solute" in d.files and self.solute is not None:
             self.solute = xp.asarray(d["solute"], dtype=self.dtype)
         m = pickle.loads(d["meta"].tobytes())
@@ -2189,6 +2239,8 @@ class FreeSurfaceMeltPool:
         acc = m["meta"].get("run_acc")       # the next run() continues these balances
         self._resume_acc = None if acc is None else dict(
             acc, T_peak=xp.asarray(d["run_T_peak"]) if "run_T_peak" in d.files else None)
+        self._resume_sol = {k[4:]: xp.asarray(d[k]) for k in d.files if k.startswith("sol_")} or None
+        self._sol_deficit = None
         if m["bubbles"] is not None and self.bubbles is not None:
             b, s = self.bubbles, m["bubbles"]
             b.ids = None if s["ids"] is None else xp.asarray(s["ids"])
@@ -2255,6 +2307,8 @@ class FreeSurfaceMeltPool:
             T_peak = acc["T_peak"] if acc["T_peak"] is not None else self.T.copy()
         self._acc = dict(m0=m0, E0=E0, absorbed=absorbed, n=n)
         self._T_peak = T_peak
+        self._sol_deficit = None
+        self._balance_solute()
         rec_sol = bool(self.record_solidification)
         sol_every = max(1, int(getattr(self, "solidification_every", 1)))
         if rec_sol:
@@ -2267,6 +2321,12 @@ class FreeSurfaceMeltPool:
             T_prev = xp.ascontiguousarray(self.T.copy(), dtype=self.dtype)
             m_prev = xp.ascontiguousarray(self.metal(), dtype=np.uint8) if self.lbm.kernel == "cuda" else self.metal()
             t_prev_sol = self.t
+            back, self._resume_sol = self._resume_sol, None
+            if acc is not None and back is not None:       # resumed: go on with the saved record
+                n_melt, t_melt, t_sol = back["n_melt"], back["t_melt"], back["t_sol"]
+                cr, G_arr, gdir = back["cr"], back["G"], back["gdir"]
+                T_prev, m_prev = back["T_prev"].astype(T_prev.dtype), back["m_prev"].astype(m_prev.dtype)
+                t_prev_sol = float(back["t_prev"])
         t_start = time.perf_counter()
         n0 = n
         snaps = []
@@ -2328,6 +2388,8 @@ class FreeSurfaceMeltPool:
             e_in, e_out = self._heat_step(q if q is not None else 0.0, loss)
             if self.solute is not None:
                 self._solute_step()
+                if (n + 1) % self.solute_fix_every == 0 or self.t + dt >= t_end - 1e-15:
+                    self._balance_solute()
             absorbed += e_in
             self.lost += e_out
             m_now = self.metal()
@@ -2364,6 +2426,9 @@ class FreeSurfaceMeltPool:
                     m_prev = m_now
                     t_prev_sol = self.t
             self._acc["absorbed"], self._acc["n"], self._T_peak = absorbed, n, T_peak
+            if rec_sol:
+                self._sol_rec = dict(n_melt=n_melt, t_melt=t_melt, t_sol=t_sol, cr=cr, G=G_arr, gdir=gdir,
+                                     T_prev=T_prev, m_prev=m_prev, t_prev=t_prev_sol)
             if callback is not None and callback_every and n % callback_every == 0:
                 callback(self, self.t, xl, yl)
             if snapshot_every and n % snapshot_every == 0:
@@ -2395,6 +2460,7 @@ class FreeSurfaceMeltPool:
                         asnumpy(self.surface_height()), um, (self.lbm.total_mass() + self.evap_mass_lost - m0) / m0,
                         ebal, absorbed, n, secs,
                         (n - n0) * np.prod(self.shape) / secs / 1e6,
-                        self.lbm.h_residual * dx ** 3 / max(absorbed, 1e-30), sol_res, solute_np)
+                        self.lbm.h_residual * dx ** 3 / max(absorbed, 1e-30), sol_res, solute_np,
+                        None if self.powder_label is None else asnumpy(self.powder_label >= 0))
         res.snapshots = snaps
         return res
