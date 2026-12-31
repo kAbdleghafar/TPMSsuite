@@ -124,7 +124,7 @@ One 1 mm gyroid cell at 30 % (CPU; the `--contour` row is the 2x2x2 T4 run), at 
 | melt width 80, z-comp 30 | 0.85 | 0.72 | 0.70 | 0.07 |
 
 * With 70 and 30 um the cell has the stiffness of the design (9.0 against 9.1 GPa for one cell, 20 um mesh; 11.1 GPa
-  without `--z-comp`). It is one piece, and 0.2 % of the middle surface of the wall is missing.
+  without `--z-comp`). It is one piece, and 3.0 % of the middle surface of the wall is missing.
 * The melt width was read from an upright wall built with one track per layer (71 um). Both values belong to these
   laser settings, layer height and powder: 210 W, 1.5 m/s, 50 um. Measure them again for others.
 * Two values cannot suit every tilt. The flat wall at 60 degrees came out thin; the gyroid below did not.
@@ -145,7 +145,7 @@ One 1 mm gyroid cell at 30 % (CPU; the `--contour` row is the 2x2x2 T4 run), at 
 | Stress at 3 % strain, with printing stress | 128 MPa | 150 MPa | 129 MPa |
 
 * Solid over design is 1.00-1.06 for wall tilts of 0-75 degrees and 1.13 for the flattest walls. The part is one piece;
-  0.06 % of the middle surface of the wall is missing.
+  3.3 % of the middle surface of the wall is missing (share of the 10 um cells along it that are not solid).
 * The printing stress lowers the 0.2 % yield strength by 17 % (12 % in the heavier print) and the stress at 3 % strain by
   1 %.
 * The match of volume and stiffness is that of two values tuned on this model. It is not a validation. With melt
@@ -295,16 +295,41 @@ cell printed with the calibrated values (CPU, 10 um), at the best alignment:
 
 * With 108 and 40 um the solid over the design is 0.90-0.92 for walls within 30 degrees of vertical, 1.00 at 30-45 degrees,
   1.13 at 45-75 and 0.96 for the flattest.
-* Every cell is one piece. More of the middle of the wall is missing than in `gyroid_comp` (0.06 %), so expect small
-  gaps in the wall; `--z-comp 20e-6` leaves fewer and a part that is 6 % too heavy.
+* Every cell is one piece. The middle of the wall has small gaps, about as many as in `gyroid_comp` (3.3 %).
+  `--z-comp 20e-6` leaves fewer and a part that is 6 % too heavy.
 * The path belongs to a 108 um track. The second command below shows how the same path prints if the laser absorbs less.
 
-The 2x2x2 print on a GPU (not yet run):
+The 2x2x2 prints on a GPU:
 
 ```bash
 python tools/lbm/print_gyroid_powderbed.py --cell-size 1.2 --melt-spread 55e-6 --absorptivity 0.68 --depth 60e-6 --melt-width 108e-6 --z-comp 40e-6 --out gyroid_cal
 python tools/lbm/print_gyroid_powderbed.py --cell-size 1.2 --melt-spread 55e-6 --absorptivity 0.50 --depth 60e-6 --melt-width 108e-6 --z-comp 40e-6 --print-only --out gyroid_cal_a50
 ```
+
+### The calibrated 2x2x2 prints (`gyroid_cal/`, `gyroid_cal_a50/`, Tesla T4)
+
+![Design, print absorbing 0.68 and print absorbing 0.50: distance of the surface from the design](img/gyroid_cal_print.png)
+
+*ParaView, surfaces smoothed from the 10 um voxels. The cut faces are blue because they lie inside the design.*
+
+| Printed / design | `gyroid_comp`, not calibrated, 1 mm | `gyroid_cal`, absorbing 0.68 | `gyroid_cal_a50`, absorbing 0.50 |
+|---|---|---|---|
+| Solid volume | 1.02 | 0.99 | 0.79 |
+| Overlap with the design | 0.79 | 0.78 | 0.70 |
+| Middle surface missing | 3.3 % | 2.6 % | 5.5 % |
+| Stiffness | 1.01 | 0.88 | 0.60 (one cell, CPU) |
+| 0.2 % yield, no printing stress | 1.04 | 0.90 | |
+| 0.2 % yield, with printing stress | 0.87 | 0.73 | |
+| Stress at 3 % strain, with printing stress | 1.01 | 0.88 | |
+
+* `gyroid_cal` against its design: stiffness 9.6 of 11.0 GPa, yield 96 of 106 MPa and 78 MPa with the printing stress.
+* **Right volume, softer part.** The walls within 30 degrees of vertical are 6-8 % thin, and those at 45-75 degrees
+  10-13 % thick. 12 % of the solid is sintered powder, counted as dense metal.
+* **The absorbed share decides the result.** Between 0.68 and 0.50 the volume goes from 0.99 to 0.79 and the
+  stiffness from 0.88 to 0.60 of the design. Nothing measured says which holds at 210 W, 1.5 m/s and a 76 um beam, so the
+  scan path should not be tuned further on this model.
+* To settle it: build a wall with one track per layer at these settings and measure its thickness (108 um with 0.68,
+  88 um with 0.50). Or print with settings inside the measured range (0.20 J/mm and up, 54 um beam).
 
 ## Limits
 
