@@ -35,6 +35,7 @@ def test_wall_measure(tool):
     fill[5:-5, 13:27, npl:60], T[5:-5, 13:27, npl:60] = 1.0, 2000.0        # 70 um thick, 250 um high
     fill[5:-5, 27, npl:60], T[5:-5, 27, npl:60], pow_[5:-5, 27, npl:60] = 1.0, 1400.0, True   # sintered skin
     fill[20:40, 32:38, 12:30], pow_[20:40, 32:38, 12:30] = 1.0, True       # loose powder
+    fill[20:24, 13:15, 60:75], T[20:24, 13:15, 60:75] = 1.0, 2000.0        # a droplet above the wall's edge
     fill[28:30, 19:21, 35:37] = 0.0                                        # a closed pore
     r = tool.measure_wall(fill, T, pow_, dx, npl, nl, 10, 1604.0, 1350.0)
     assert r["height_um"] == pytest.approx(250.0)

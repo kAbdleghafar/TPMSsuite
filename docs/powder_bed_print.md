@@ -7,7 +7,7 @@ contains, what was checked, and what it cannot tell you.
 ```bash
 python tools/lbm/print_gyroid_powderbed.py --out gyroid_10um            # 2x2x2 cells of 1 mm, dx = 10 um
 python tools/lbm/print_gyroid_powderbed.py --contour --out gyroid_c     # with an outline scan
-# tracks set in by the melt they make (recommended for thin walls)
+# tracks set in by the melt they make (the 70 um hold in this heat-only model; see "Checking the melt width")
 python tools/lbm/print_gyroid_powderbed.py --melt-width 70e-6 --z-comp 30e-6 --out gyroid_comp
 python tools/lbm/print_gyroid_powderbed.py --rs-only --pore-scf --out gyroid_10um
 ```
@@ -148,15 +148,16 @@ One 1 mm gyroid cell at 30 % (CPU; the `--contour` row is the 2x2x2 T4 run), at 
   0.06 % of the middle surface of the wall is missing.
 * The printing stress lowers the 0.2 % yield strength by 17 % (12 % in the heavier print) and the stress at 3 % strain by
   1 %.
-* The match of volume and stiffness is that of two values tuned on this model. It is not a validation.
+* The match of volume and stiffness is that of two values tuned on this model. It is not a validation. With melt
+  flow a single track builds a wall about twice as thick ([below](#checking-the-melt-width-with-the-flow-solver)).
 * 11 % of the solid is sintered powder that counts as dense metal, and 18 % of the design volume is not metal. The
   stiffness agrees because solid outside the design makes up for it.
 
 ## Checking the melt width with the flow solver
 
-The 70 um track width comes from the heat-only model. Flow draws powder into the melt and rounds it, so the real
-track can differ. `tools/lbm/wall_lbm.py` builds one thin wall with the free-surface flow solver, with the laser,
-layer and powder of this printer, and measures it in the same way:
+The 70 um track width comes from the heat-only model, and **it is probably too small**. With melt flow, one track per
+layer builds a wall of about 150 um, and measured tracks are 101 um wide or more. `tools/lbm/wall_lbm.py` builds that wall with the free-surface flow solver, with the
+laser, layer and powder of this printer:
 
 ```bash
 python tools/lbm/wall_lbm.py --out wall_lbm                              # one track per layer, 6 layers, dx = 5 um
@@ -167,10 +168,70 @@ python tools/lbm/wall_lbm.py --lines 2 --spacing 27e-6 --out wall_lbm_2  # the t
   recoil, evaporation, Marangoni flow, bubbles, `dt = dx / (250 m/s)`. The absorbed share is a result, not an input.
 * The part is set back to room temperature between layers.
 * The same command goes on after the last finished layer if a run stops.
-* Compare `thickness_solid_um` in `wall.json` with 71 um (one track) and 103 um (two tracks).
-* `remelt_depth_um` is the depth to weigh `--z-comp` against.
-* Not yet run on a GPU. A trial on the CPU with 10 um cells, a 160 um track and 3 layers gave a wall of 125 um. The
-  cells are too coarse and the box too narrow for that to count as a result.
+
+### The wall (`wall_lbm/`, Tesla T4, 5 um cells, 51 minutes)
+
+![The wall cut open with the outline of a 97 um design wall; melt pool and powder in the sixth layer](img/wall_lbm.png)
+
+| One track per layer, 210 W, 1.5 m/s | Thickness, powder grains included | Melted metal | Absorbed share |
+|---|---|---|---|
+| Heat only (this printer) | 71 um | 66 um | 0.38 (set) |
+| Heat only, absorbing 0.50 | 77 um | 74 um | 0.50 (set) |
+| Heat only, absorbing 0.60 | 81 um | 78 um | 0.60 (set) |
+| **With melt flow** | **151 um** | **144 um** | **0.45-0.52 (result)** |
+
+* The extra absorption explains 6 of the 80 um. The rest comes with the flow, which the heat-only model leaves out.
+* The metal that is melted along the whole wall is 100-125 um wide, so roughness is not the reason either.
+* The wall is dense: 3 closed pores, under 0.01 %. The last track leaves a trough with raised rims.
+* 151 um is measured from 50 to 175 um above the plate. The `result` block in the pushed `wall.json` says 141 um: the
+  first version of the tool counted the ragged rim at the top as wall. The tool now ends the wall where its mean
+  thickness falls to half.
+* The heat in the metal is 3-6 % more than was absorbed less what was lost: too small to explain a doubled width. In a
+  small CPU run the error (5 %) equals the residual the bounded heat transport books; `energy_residual` now records it.
+* One run, one powder bed, one cell size. The box is 300 um wide and the track 400 um long, about as long as the melt
+  pool.
+
+### Both models against measured tracks
+
+Wang et al. ([LLNL-JRNL-737675](https://www.osti.gov/servlets/purl/1491650), Table 1) cut and measured 28 single
+tracks of Ti-6Al-4V: 50 um of powder on a plate, 100-400 W, 0.2-1.6 m/s, beam diameter (D4 sigma) 54 um. The numbers are in
+`benchmarks/literature/data/wang2017_ti64_tracks.json`. None is narrower than 101 um.
+
+* **Heat-only model, all 28** (10 um cells, absorbing 0.38): width 5 % too small on average (0.69-1.32 of the
+  measured one), depth 38 % too small. For the nine tracks with the least energy per length (0.20-0.25 J/mm), the
+  nearest to this printer's 0.14 J/mm, the width is 17 % too small.
+* **Flow solver, three of them** (10 um cells on the CPU):
+
+| Track | Measured width / depth | Flow solver | Heat only |
+|---|---|---|---|
+| B8: 250 W, 1.2 m/s | 144 / 84 um | 138 / 74 um | 100 / 51 um |
+| A8: 300 W, 1.3 m/s | 117 / 128 um | 146 / 85 um | 100 / 53 um |
+| A12: 200 W, 0.8 m/s | 125 / 70 um | 156 / 83 um | 103 / 57 um |
+| This printer: 210 W, 1.5 m/s, 76 um beam | not measured | 116 / 25 um | 79 / 32 um |
+
+* The flow solver comes out 4 % under to 25 % over, the heat-only model 15-31 % under. The real width probably lies
+  between the two, so the 151 um wall may be too thick.
+* The flow solver's width is that of the melted metal in the first cells above the plate; the heat-only width is that
+  in the uppermost cells of the plate. Ten-micrometre cells are coarse for a 54 um beam.
+* This printer's energy per length is below that of every measured track, with a wider beam. The comparison is
+  the nearest available, not a check of these settings.
+
+The same tracks with 5 um cells on a GPU (`surface_width_um` and `remelt_depth_um` in each `wall.json`):
+
+```bash
+for t in "B8 250 1.2" "A8 300 1.3" "A12 200 0.8" "B12 150 0.6"; do set -- $t
+  python tools/lbm/wall_lbm.py --layers 1 --r0 27e-6 --d-min 10e-6 --d-max 45e-6 --P $2 --v $3 --out wall_lbm_tracks/$1
+done
+```
+
+### What follows for the gyroid
+
+* `gyroid_comp` matches the design in the heat-only model only. A real print at 210 W and 1.5 m/s should be expected to
+  come out thicker, heavier and stiffer.
+* If the track is wider than the 97 um design wall, no offset can correct it: one track per wall is the least the scan
+  path can do.
+* The ways out are a thicker design wall (at 30 % relative density, larger cells: the wall grows in proportion,
+  to 150 um at about 1.5 mm), or laser settings with a narrower track.
 
 ## Limits
 

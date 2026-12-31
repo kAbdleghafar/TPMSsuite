@@ -49,15 +49,17 @@ def track_path(L, lines, spacing, x0, x1, yc, v, jump):
 
 def measure_wall(fill, T_peak, powder, dx, n_plate, nl, ends, Ts, T_sinter):
     """Thickness and pores of the wall above the plate (the first ``n_plate`` cells), ``ends`` cells away
-    from the ends of the tracks. The first layer and the uppermost one are left out. Thickness is
-    volume over side area, as measured for the walls of the heat-only printer."""
+    from the ends of the tracks. The top of the wall is where its melted thickness, averaged along
+    it, falls below half of its largest value (droplets stick to the sides higher up). The first layer
+    and the uppermost one are left out. Thickness is volume over side area, as measured for the
+    walls of the heat-only printer."""
     solid = depowder_mask(fill, T_peak, T_solidus=Ts, T_sinter=T_sinter)
     metal = solid & (T_peak >= Ts) & ~powder
     m, s = metal[ends:-ends, :, n_plate:], solid[ends:-ends, :, n_plate:]
-    anyz = m.any(axis=1)
-    top = np.where(anyz.any(axis=1), anyz.shape[1] - np.argmax(anyz[:, ::-1], axis=1), 0)
-    k1 = int(np.median(top)) - nl
-    out = dict(height_um=float(np.mean(top) * dx * 1e6), height_sd_um=float(np.std(top) * dx * 1e6))
+    prof = m.sum(axis=1).mean(axis=0)
+    top = int(np.flatnonzero(prof >= 0.5 * prof.max())[-1]) + 1
+    k1 = top - nl
+    out = dict(height_um=float(top * dx * 1e6))
     if k1 <= nl:
         return dict(out, note="too few layers to measure the thickness")
     lay = slice(nl, k1)
@@ -184,12 +186,16 @@ def build(args):
         w = now.any(axis=2).sum(axis=1) * dx * 1e6
         k = np.arange(nz)
         deep = np.where(now, base[e:-e][:, :, None] - k, 0).max(axis=(1, 2)) * dx * 1e6
+        # its width at the surface of the metal below the powder, as in a cross-section of a single track
+        top = np.take_along_axis(now, (base[e:-e] - 1).clip(0)[:, :, None], axis=2)[:, :, 0]
         lg = np.array(log) if log else np.full((1, 4), np.nan)
         row = dict(layer=L, packing=float(bed.packing_density), melted_width_um=float(w.mean()),
+                   surface_width_um=float(top.sum(axis=1).mean() * dx * 1e6),
                    remelt_depth_um=float(deep.mean()), remelt_depth_max_um=float(deep.max()),
                    pool_width_um=float(lg[:, 2].mean()), pool_length_um=float(lg[:, 3].mean()),
                    T_max_C=float(lg[:, 0].max()), absorbed=float(lg[:, 1].mean()), u_max=float(res.u_max),
-                   mass_error=float(mass), energy_error=float(energy), still_molten=left,
+                   mass_error=float(mass), energy_error=float(energy), energy_residual=float(res.energy_residual),
+                   still_molten=left,
                    recoil_clipped=int(md.recoil_clipped),
                    limited=int(md.lbm.limited), steps=int(steps), seconds=time.perf_counter() - t0)
         rows.append(row)
