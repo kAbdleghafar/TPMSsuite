@@ -3,6 +3,11 @@
 Settles how wide one track is at this printer's settings, which decides the shape and stiffness of the predicted
 gyroid ([docs/powder_bed_print.md](../docs/powder_bed_print.md)). Predictions were written down before the print.
 
+![Print and cutting guide](print_and_cut_guide.png)
+
+One page to print out: [print_and_cut_guide.pdf](print_and_cut_guide.pdf). Put only photographs and numbers from real walls into this
+folder's measurements, never simulated ones.
+
 ## Print
 
 * Ti-6Al-4V powder, 50 um layers, 210 W, the beam used so far (76 um, 1/e^2 diameter). Write down the real values if
