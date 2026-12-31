@@ -156,7 +156,7 @@ One 1 mm gyroid cell at 30 % (CPU; the `--contour` row is the 2x2x2 T4 run), at 
 ## Checking the melt width with the flow solver
 
 The 70 um track width comes from the heat-only model, and **it is probably too small**. With melt flow, one track per
-layer builds a wall of about 150 um, and measured tracks are 101 um wide or more. `tools/lbm/wall_lbm.py` builds that wall with the free-surface flow solver, with the
+layer builds a wall of about 150 um; corrected with measured tracks, about 110-130 um. `tools/lbm/wall_lbm.py` builds that wall with the free-surface flow solver, with the
 laser, layer and powder of this printer:
 
 ```bash
@@ -191,32 +191,41 @@ python tools/lbm/wall_lbm.py --lines 2 --spacing 27e-6 --out wall_lbm_2  # the t
 * One run, one powder bed, one cell size. The box is 300 um wide and the track 400 um long, about as long as the melt
   pool.
 
-### Both models against measured tracks
+### Both models against measured tracks (`wall_lbm_tracks/`, Tesla T4, 5 um cells)
 
 Wang et al. ([LLNL-JRNL-737675](https://www.osti.gov/servlets/purl/1491650), Table 1) cut and measured 28 single
 tracks of Ti-6Al-4V: 50 um of powder on a plate, 100-400 W, 0.2-1.6 m/s, beam diameter (D4 sigma) 54 um. The numbers are in
-`benchmarks/literature/data/wang2017_ti64_tracks.json`. None is narrower than 101 um.
+`benchmarks/literature/data/wang2017_ti64_tracks.json`. Their width is that of the bead at the plate surface (their
+Figure 1b). None is narrower than 101 um.
 
-* **Heat-only model, all 28** (10 um cells, absorbing 0.38): width 5 % too small on average (0.69-1.32 of the
-  measured one), depth 38 % too small. For the nine tracks with the least energy per length (0.20-0.25 J/mm), the
-  nearest to this printer's 0.14 J/mm, the width is 17 % too small.
-* **Flow solver, three of them** (10 um cells on the CPU):
+| Track | Bead width: measured | Flow solver | Heat only | Depth: measured | Flow solver | Heat only |
+|---|---|---|---|---|---|---|
+| B8: 250 W, 1.2 m/s | 144 um | 152 um | 68 um | 84 um | 93 um | 51 um |
+| A8: 300 W, 1.3 m/s | 117 um | 153 um | 68 um | 128 um | 103 um | 53 um |
+| A12: 200 W, 0.8 m/s | 125 um | 169 um | 68 um | 70 um | 111 um | 57 um |
+| B12: 150 W, 0.6 m/s | 116 um | 176 um | 68 um | 47 um | 108 um | 54 um |
+| Mean model / measured | | 1.31 | 0.55 | | 1.45 | 0.75 |
 
-| Track | Measured width / depth | Flow solver | Heat only |
-|---|---|---|---|
-| B8: 250 W, 1.2 m/s | 144 / 84 um | 138 / 74 um | 100 / 51 um |
-| A8: 300 W, 1.3 m/s | 117 / 128 um | 146 / 85 um | 100 / 53 um |
-| A12: 200 W, 0.8 m/s | 125 / 70 um | 156 / 83 um | 103 / 57 um |
-| This printer: 210 W, 1.5 m/s, 76 um beam | not measured | 116 / 25 um | 79 / 32 um |
+* **The flow solver makes the bead 5-52 % too wide**, 31 % on average, and too flat (height 0.67 of the measured one). It
+  is worst for the slow tracks, where it also melts up to 2.3 times too deep. It absorbs 0.62-0.72 of the laser there.
+* **The heat-only model makes it about half as wide as measured**, and the same for all of these tracks: only powder
+  under the beam melts, since loose powder hardly conducts and nothing draws it in. (10 um cells on the CPU.)
+* Over all 28 tracks the heat-only depth is 38 % too small.
+* The bead width here is that of the melted metal in the first cells above the plate (from `wall.npz`).
+  `surface_width_um` in `wall.json` is the width melted into the plate, which is narrower: 128, 130, 144 and 148 um.
 
-* The flow solver comes out 4 % under to 25 % over, the heat-only model 15-31 % under. The real width probably lies
-  between the two, so the 151 um wall may be too thick.
-* The flow solver's width is that of the melted metal in the first cells above the plate; the heat-only width is that
-  in the uppermost cells of the plate. Ten-micrometre cells are coarse for a 54 um beam.
-* This printer's energy per length is below that of every measured track, with a wider beam. The comparison is
-  the nearest available, not a check of these settings.
+**Estimate of the real one-track wall at 210 W, 1.5 m/s: about 110-130 um.** Three rough ways to it:
 
-The same tracks with 5 um cells on a GPU (`surface_width_um` and `remelt_depth_um` in each `wall.json`):
+| From | Wall or bead |
+|---|---|
+| Flow-solver wall (151 um) divided by its mean error, 1.31 | 115 um (99-144 with the smallest and largest error) |
+| Heat-only wall (71 um) divided by its mean error, 0.55 | 129 um |
+| Power law fitted to the 28 measured widths | 111 um (95 % range 82-151; the fit explains only 19 % of the scatter) |
+
+This printer's energy per length (0.14 J/mm) is below that of every measured track (0.20 and up) and its beam is
+wider (76 um), and a wall is not a track on a plate. Only a printed wall can settle the number.
+
+The runs:
 
 ```bash
 for t in "B8 250 1.2" "A8 300 1.3" "A12 200 0.8" "B12 150 0.6"; do set -- $t
@@ -230,8 +239,9 @@ done
   come out thicker, heavier and stiffer.
 * If the track is wider than the 97 um design wall, no offset can correct it: one track per wall is the least the scan
   path can do.
-* The ways out are a thicker design wall (at 30 % relative density, larger cells: the wall grows in proportion,
-  to 150 um at about 1.5 mm), or laser settings with a narrower track.
+* The ways out are a thicker design wall (at 30 % relative density the wall grows with the cell: 116 um at 1.2 mm,
+  126 um at 1.3 mm), or laser settings with a narrower track. The narrowest of the 28 measured tracks is 101 um.
+* The heat-only printer has to be calibrated to measured tracks before its shape can be used to choose offsets.
 
 ## Limits
 
