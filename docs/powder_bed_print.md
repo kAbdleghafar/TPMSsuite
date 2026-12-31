@@ -354,6 +354,32 @@ python tools/lbm/print_gyroid_powderbed.py --cell-size 1.2 --melt-spread 55e-6 -
 * To settle it: build a wall with one track per layer at these settings and measure its thickness (108 um with 0.68,
   88 um with 0.50; print plan and predictions: [test_walls](../test_walls/README.md)). Or print with settings inside the measured range (0.20 J/mm and up, 54 um beam).
 
+### Which laser speed suits this design (`--absorptivity auto`)
+
+One 1.2 mm cell at 210 W and a 76 um beam, with the absorbed share from the measured law and the path set in for the track
+that each speed makes (CPU, 10 um; spread 55 um, depth 60 um):
+
+| Speed | Absorbed | `--melt-width`, `--z-comp` | Solid / design | Overlap | Design that is metal | Solid outside | Middle surface missing | Stiffness / design |
+|---|---|---|---|---|---|---|---|---|
+| 1.5 m/s | 0.45 | 108, 40 um | 0.70 | 0.64 | 0.54 | 0.04 | 7.8 % | 0.49 |
+| **1.0 m/s** | **0.55** | **117, 40 um** | **1.08** | **0.79** | **0.86** | **0.17** | **2.0 %** | **1.03** |
+| 0.8 m/s | 0.60 | 134, 40 um | 1.25 | 0.75 | 0.95 | 0.28 | 1.1 % | 1.31 |
+| 0.8 m/s | 0.60 | 134, 20 um | 1.30 | 0.73 | 0.96 | 0.33 | 0.6 % | 1.42 |
+
+* **1.0 m/s is the best of the three.** Its track (117 um) is as wide as the design wall (116 um). The part is 8 % too heavy,
+  and the flattest walls (over 60 degrees from vertical) still miss 8-10 % of their middle surface.
+* At 1.5 m/s the walls are thin and full of gaps; at 0.8 m/s they are closed but too thick. Speeds between 1.0 and 1.5 m/s
+  were not run.
+* Every cell is one piece. Stiffness is of the single cell (design 9.1 GPa), with sintered powder counted as dense metal.
+* These are heat-only results. The flow solver makes wider tracks than this printer, so if it is right at these settings,
+  1.0 m/s gives walls that are too thick and a faster scan is better. Only a printed wall can tell.
+
+The 2x2x2 print at 1.0 m/s on a GPU (not run yet):
+
+```bash
+python tools/lbm/print_gyroid_powderbed.py --cell-size 1.2 --v 1.0 --absorptivity auto --melt-spread 55e-6 --depth 60e-6 --melt-width 117e-6 --z-comp 40e-6 --out gyroid_v10
+```
+
 ## Limits
 
 * The melt settles vertically only. Capillary levelling between columns is missing, so surfaces come out
