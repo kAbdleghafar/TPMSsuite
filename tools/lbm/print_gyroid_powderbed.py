@@ -1,21 +1,27 @@
-"""Fused-CUDA 40-layer discrete-powder-bed LPBF printer & J2 elastoplastic compression bench
-for a 2x2x2 (1.0 mm unit cell = 2.0 x 2.0 x 2.0 mm) Ti-6Al-4V Gyroid sheet at dx = 10 um.
+"""Layer-by-layer LPBF print of a Ti-6Al-4V gyroid sheet from a discrete powder bed, then its
+residual stress and compression (GPU). Default: 2x2x2 cells of 1 mm at dx = 10 um.
 
-Physics
--------
-* Discrete spherical Ti-6Al-4V powder particles (d50 = 28 um, 50 um layer) voxelised into
-  every layer (loose powder conductivity k_powder = 0.02 k_solid; interstitial argon gas
-  k_gas = 0.001 k_solid).
-* Moving GPU z-slab (200 x 200 x 24) tracks temperature-dependent k(T), cp(T), latent heat
-  of fusion (T_solidus = 1605 C, T_liquidus = 1655 C), Beer-Lambert Gaussian laser heating
-  along 67-deg rotated slice_scan_path vectors, and Ti-6Al-4V alloy evaporative + radiative
-  surface heat loss.
-* Melted cells (T >= T_solidus) irreversibly consolidate from loose powder into dense solid
-  metal (k = k_solid), while overhanging skins resting on low-conductivity loose powder
-  naturally exhibit dross / burn-through and partially sintered surface satellites.
-* Saves per-layer 3-D build snapshots for ParaView printing movies and runs 3-D GPU J2
-  elastoplastic uniaxial compression tests comparing Nominal CAD vs. As-Built Printed
-  (stress-relieved and with locked-in thermal residual stress).
+This is a heat-conduction model with a settling rule for the melt. It has **no melt flow**: no
+Marangoni flow, recoil or keyhole, and so no keyhole pores and no balling
+(``print_gyroid_lattice.py`` uses the free-surface flow solver).
+
+Model
+-----
+* Spherical powder (d50 = 28 um) voxelised into every layer; loose powder conducts
+  ``--powder-k``, the gas between the grains ``--gas-k`` of the solid.
+* Moving slab with k(T), cp(T), latent heat, a Gaussian beam absorbed over ``--depth`` along
+  67-degree rotated hatches, and evaporation and radiation at the surface.
+* A powder cell becomes metal when it melts. Molten metal then sinks into the gas below it, one
+  cell per ``dx / --v-settle``, and the gas rises to the surface (``pb_settle``). Metal and heat
+  move with the cell, so no metal is created: a melted powder layer sinks to about its packing
+  fraction, and the next recoat fills the hollow up to the blade. Gas that the melt freezes over
+  stays as a pore. The settling is vertical only: capillary levelling between columns is not
+  modelled, so surfaces are rougher than a flow model gives.
+* ``--extra-layers`` are printed above the part and cut off, because the top of a build always
+  lies below the blade.
+* The slab is set to a uniform preheat between layers; heat does not build up over the part.
+* The residual stress is a layer-by-layer thermal contraction (not calibrated), and the
+  compression test starts from it after the part is cut off the plate.
 """
 from __future__ import annotations
 
@@ -205,18 +211,7 @@ __global__ void pb_heat_step(
     if (H_new < H_ref) H_new = H_ref;
     float T_new = lookup_monotone(HH, tt, H_new, ntab);
 
-    // Irreversible powder-to-dense consolidation upon melting, plus capillary consolidation of
-    // interstitial powder voids engulfed by molten metal (leaving unengulfed voids as LOF pores)
-    if (st == 1 && T_new >= Ts) {
-        state[idx] = 2;
-    } else if (st == 0 && T_new >= Ts) {
-        bool nb_melt = (i > 0 && state[idx - ny * nz] == 2) ||
-                       (i + 1 < nx && state[idx + ny * nz] == 2) ||
-                       (j > 0 && state[idx - nz] == 2) ||
-                       (j + 1 < ny && state[idx + nz] == 2) ||
-                       (k > 0 && state[idx - 1] == 2);
-        if (nb_melt) state[idx] = 2;
-    }
+    if (st == 1 && T_new >= Ts) state[idx] = 2;       // melted powder is metal from now on
 
     H_out[idx] = H_new;
     T_out[idx] = T_new;
@@ -404,20 +399,33 @@ __global__ void pb_rkl2_finalize(
         }
     }
 
-    if (st == 1 && Tc >= Ts) {
-        state[idx] = 2;
-    } else if (st == 0 && Tc >= Ts) {
-        bool nb_melt = (i > 0 && state[idx - ny * nz] == 2) ||
-                       (i + 1 < nx && state[idx + ny * nz] == 2) ||
-                       (j > 0 && state[idx - nz] == 2) ||
-                       (j + 1 < ny && state[idx + nz] == 2) ||
-                       (k > 0 && state[idx - 1] == 2);
-        if (nb_melt) state[idx] = 2;
-    }
+    if (st == 1 && Tc >= Ts) state[idx] = 2;          // melted powder is metal from now on
 
     H[idx] = Hc;
     T_out[idx] = Tc;
     if (Tc > T_peak[idx]) T_peak[idx] = Tc;
+}
+
+// Molten metal sinks by one cell into the gas below it; the gas moves up. One thread per column.
+// The cell moves with its enthalpy, temperature and peak temperature: metal and heat are conserved.
+__global__ void pb_settle(
+    signed char* __restrict__ state, float* __restrict__ H, float* __restrict__ T,
+    float* __restrict__ T_peak, const float Ts, const int k_top_active,
+    const int nx, const int ny, const int nz)
+{
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+    if (col >= nx * ny) return;
+    int base = col * nz;
+    for (int k = 1; k < k_top_active; ++k) {
+        int a = base + k, b = a + 1;
+        if (state[a] == 0 && state[b] == 2 && T[b] >= Ts) {
+            float t;
+            state[a] = 2; state[b] = 0;
+            t = H[a]; H[a] = H[b]; H[b] = t;
+            t = T[a]; T[a] = T[b]; T[b] = t;
+            t = T_peak[a]; T_peak[a] = T_peak[b]; T_peak[b] = t;
+        }
+    }
 }
 
 } // extern "C"
@@ -434,8 +442,8 @@ def make_ti64_thermal():
 
 def generate_powder_tile_pool(tile_m: float, layer_m: float, dx: float, *,
                               d50=28e-6, d_min=16e-6, d_max=40e-6, n_tiles=4):
-    """Pre-generate ``n_tiles`` realistic spherical powder bed tiles of size ``tile_m x tile_m``
-    and voxelise each to boolean (nt, nt, nz_layer) in ~1 s total (vs ~4 min/layer for 10,000 spheres)."""
+    """``n_tiles`` powder beds of ``tile_m x tile_m`` and depth ``layer_m``, voxelised to boolean
+    (nt, nt, nz): tiling them is far cheaper than spreading every layer grain by grain."""
     nt = int(round(tile_m / dx))
     nz_l = int(round(layer_m / dx))
     tiles = []
@@ -471,14 +479,26 @@ def assemble_powder_layer(tiles, nx: int, ny: int, seed: int) -> np.ndarray:
     return out
 
 
+def recoat_state(state, bed, k_top: int):
+    """Cells of ``state`` (0 gas, 1 powder, 2 metal) that a fresh layer fills with powder: every
+    ``bed`` cell with open gas above it, up to the blade at ``k_top`` (exclusive). ``bed`` covers
+    the top ``bed.shape[2]`` cells below the blade. Gas enclosed under metal or powder is not
+    reached. The powder ends where it meets the surface, so grains there are cut."""
+    n = bed.shape[2]
+    top = state[:, :, k_top - n:k_top]
+    open_ = (top[:, :, ::-1] != 0).cumsum(axis=2)[:, :, ::-1] == 0
+    return open_ & bed
+
+
 def build_layer_scanpath(gyr, z_mm: float, L_xy_mm: float, margin_mm: float, layer_idx: int,
                          hatch_mm: float, hatch_offset_mm: float, speed_mm_s: float,
-                         jump_speed_mm_s: float = 15000.0, rotation_deg: float = 67.0):
+                         jump_speed_mm_s: float = 15000.0, rotation_deg: float = 67.0,
+                         contour: bool = False, contour_offset_mm: float = 0.03):
     ang = (layer_idx * rotation_deg) % 180.0
     vecs_mm, st = slice_scan_path(
         gyr, z_mm, (0.0, L_xy_mm, 0.0, L_xy_mm),
         hatch=hatch_mm, speed=speed_mm_s, angle_deg=ang,
-        contour=False, contour_offset=0.0, hatch_offset=hatch_offset_mm,
+        contour=contour, contour_offset=contour_offset_mm, hatch_offset=hatch_offset_mm,
         jump_speed=jump_speed_mm_s, h=0.005, min_vector=0.02,
     )
     vecs = [
@@ -504,7 +524,8 @@ def run_print_and_test(args):
     layer_m = nz_layer * dx
     L_xy_mm = args.cell_size * args.repeat
     L_z_mm = args.cell_size * args.repeat
-    n_layers = int(round((L_z_mm * 1e-3) / layer_m))
+    n_part_layers = int(round((L_z_mm * 1e-3) / layer_m))
+    n_layers = n_part_layers + max(0, int(args.extra_layers))
     margin_cells = max(6, int(round(40e-6 / dx)))
     margin_m = margin_cells * dx
     margin_mm = margin_m * 1e3
@@ -512,7 +533,8 @@ def run_print_and_test(args):
     nx_part = int(round((L_xy_mm * 1e-3) / dx))
     nx = nx_part + 2 * margin_cells
     ny = nx
-    n_sub = max(16, int(round(120e-6 / dx)))  # >= 120 um active solid/powder substrate below new layer
+    # depth kept below the new layer: the hollow left by the melted layer and the metal under it
+    n_sub = max(16, int(round(args.depth_below / dx)))
     nz_slab = n_sub + nz_layer + 2
     k_top_active = n_sub + nz_layer - 1
 
@@ -584,6 +606,7 @@ def run_print_and_test(args):
     k_rkl0 = mod.get_function("pb_rkl2_stage0")
     k_rklJ = mod.get_function("pb_rkl2_stageJ")
     k_rklF = mod.get_function("pb_rkl2_finalize")
+    k_settle = mod.get_function("pb_settle")
 
     dev = cp.cuda.runtime.getDeviceProperties(0)
     gpu_name = dev["name"].decode() if isinstance(dev["name"], bytes) else str(dev["name"])
@@ -594,8 +617,9 @@ def run_print_and_test(args):
           f"slab=({nx},{ny},{nz_slab}) ({nx*ny*nz_slab/1e6:.2f} M cells)", flush=True)
 
     t_p0 = time.perf_counter()
-    tile_m = 0.25e-3 if dx <= 6e-6 else 0.50e-3
-    tiles, mean_pack = generate_powder_tile_pool(tile_m, layer_m, dx, d50=28e-6, d_min=16e-6, d_max=40e-6, n_tiles=4)
+    tile_m = 0.25e-3
+    n_bed = min(3 * nz_layer, n_sub + nz_layer - 1)              # a recoat fills hollows up to this depth
+    tiles, mean_pack = generate_powder_tile_pool(tile_m, n_bed * dx, dx, d50=28e-6, d_min=16e-6, d_max=40e-6, n_tiles=4)
     print(f"Powder tile pool ready in {time.perf_counter() - t_p0:.2f}s (packing={mean_pack:.3f})", flush=True)
 
     # Full 3-D build archive (crop lateral margins right away -> exact nx_part x nx_part x n_layers*nz_layer)
@@ -607,6 +631,8 @@ def run_print_and_test(args):
     N = nx * ny * nz_slab
     block = 256
     grid = ((N + block - 1) // block,)
+    grid_col = ((nx * ny + block - 1) // block,)
+    settle_every = max(1, int(round(dx / (args.v_settle * dt)))) if args.v_settle > 0.0 else 0
     tt_d = cp.asarray(tt_f32)
     HH_d = cp.asarray(HH_si)
     kT_d = cp.asarray(kT_f32)
@@ -656,12 +682,17 @@ def run_print_and_test(args):
     for L in range(n_layers):
         t_L0 = time.perf_counter()
         # 1. Recoat fresh discrete spherical powder layer into [n_sub : n_sub + nz_layer]
-        pow_mask = assemble_powder_layer(tiles, nx, ny, seed=1000 + L)
-        state[:, :, n_sub:n_sub + nz_layer] = cp.asarray(pow_mask.astype(np.int8))
-        state[:, :, n_sub + nz_layer:] = 0
+        # and into the hollows the melted layers left below it
+        state[:, :, n_sub:] = 0
         T_cur[:, :, n_sub:] = args.T0
         H_cur[:, :, n_sub:] = H_ref
         T_pk[:, :, n_sub:] = args.T0
+        k_blade = n_sub + nz_layer
+        bed = cp.asarray(assemble_powder_layer(tiles, nx, ny, seed=1000 + L))
+        new = recoat_state(state, bed, k_blade)
+        sl_bed = (slice(None), slice(None), slice(k_blade - n_bed, k_blade))
+        for arr, val in ((state, 1), (T_cur, args.T0), (H_cur, H_ref), (T_pk, args.T0)):
+            arr[sl_bed] = cp.where(new, cp.asarray(val, dtype=arr.dtype), arr[sl_bed])
 
         # 2. Slice Gyroid sheet at layer mid-height
         z_mm = (L + 0.5) * layer_m * 1e3
@@ -669,6 +700,7 @@ def run_print_and_test(args):
             gyr, z_mm, L_xy_mm, margin_mm, L,
             hatch_mm=args.hatch * 1e3, hatch_offset_mm=args.hatch_offset * 1e3,
             speed_mm_s=args.v * 1e3, jump_speed_mm_s=15000.0, rotation_deg=67.0,
+            contour=args.contour, contour_offset_mm=args.contour_offset * 1e3,
         )
 
         # Precompute segment timeline
@@ -762,6 +794,9 @@ def run_print_and_test(args):
                 T_cur, T_nxt = T_nxt, T_cur
                 H_cur, H_nxt = H_nxt, H_cur
 
+            if settle_every and step % settle_every == 0:
+                k_settle(grid_col, (block,), (state, H_cur, T_cur, T_pk, Ts_f32, k_top_i32, nx_i32, ny_i32, nz_i32))
+
             if f_idx < len(f_targets) and step >= f_targets[f_idx]:
                 # Save compact live hot frame for ParaView movie!
                 st_snap = asnumpy(state[sl_part[0], sl_part[1], n_sub:n_sub + nz_layer])
@@ -786,8 +821,9 @@ def run_print_and_test(args):
         if k_prev_ov > 0:
             s_ov = slice(n_sub - k_prev_ov, n_sub)
             g_ov = slice(k_glob_start - k_prev_ov, k_glob_start)
-            build_state[:, :, g_ov] = np.maximum(build_state[:, :, g_ov], st_host[:, :, s_ov])
-            build_Tpeak[:, :, g_ov] = np.maximum(build_Tpeak[:, :, g_ov], tp_host[:, :, s_ov].astype(np.float16))
+            # the slab holds the current state of these cells: metal has moved down since
+            build_state[:, :, g_ov] = st_host[:, :, s_ov]
+            build_Tpeak[:, :, g_ov] = tp_host[:, :, s_ov].astype(np.float16)
         build_state[:, :, k_glob_start:k_glob_start + nz_layer] = st_host[:, :, n_sub:n_sub + nz_layer]
         build_Tpeak[:, :, k_glob_start:k_glob_start + nz_layer] = tp_host[:, :, n_sub:n_sub + nz_layer].astype(np.float16)
 
@@ -807,15 +843,28 @@ def run_print_and_test(args):
 
         dt_L = time.perf_counter() - t_L0
         fused_frac = float((build_state[:, :, k_glob_start:k_glob_start + nz_layer] == 2).mean())
+        # share of metal two layers down, in the cells the design fills (its own layer still sinks)
+        k_chk = k_glob_start - 2 * nz_layer
+        dens = np.nan
+        if k_chk >= 0:
+            zc = (k_chk + 0.5 * nz_layer) * dx * 1e3
+            xc = (np.arange(nx_part) + 0.5) * dx * 1e3
+            des = np.asarray(gyr(xc[:, None], xc[None, :], np.full((1, 1), zc))) < 0.0
+            dens = float((build_state[:, :, k_chk:k_chk + nz_layer] == 2)[des].mean())
         row = dict(layer=L, z_mm=z_mm, vectors=st_scan["hatch_vectors"],
-                   scan_ms=st_scan["scan_time_s"] * 1e3, fused_frac=fused_frac, seconds=dt_L)
+                   scan_ms=st_scan["scan_time_s"] * 1e3, fused_frac=fused_frac, metal_in_design=dens if dens == dens else None, seconds=dt_L)
         layer_logs.append(row)
         if L % 4 == 0 or L == n_layers - 1:
             print(f"  Layer {L + 1:02d}/{n_layers} (z={z_mm:.3f}mm): "
-                  f"{st_scan['hatch_vectors']} vecs, fused={fused_frac*100:.1f}%, {dt_L:.2f}s", flush=True)
+                  f"{st_scan['hatch_vectors']} vecs, fused={fused_frac*100:.1f}%, "
+                  f"metal in design two layers down={dens*100:.1f}%, {dt_L:.2f}s", flush=True)
 
     t_print = time.perf_counter() - t_build0
     print(f"ALL {n_layers} LAYERS PRINTED in {t_print:.1f}s! Archiving full {nx_part}x{nx_part}x{nz_part} volume...", flush=True)
+
+    # cut off the extra layers
+    nz_part = n_part_layers * nz_layer
+    build_state, build_Tpeak = build_state[:, :, :nz_part], build_Tpeak[:, :, :nz_part]
 
     # Depowder printed 2x2x2 Gyroid sheet (fused metal state==2 + sintered satellites T_peak >= T_sinter)
     fill_for_dep = (build_state >= 1).astype(np.float32)
@@ -857,7 +906,8 @@ def run_print_and_test(args):
         process=dict(
             P_W=args.P, absorptivity=args.absorptivity, v_m_s=args.v, r0_um=args.r0 * 1e6,
             hatch_um=args.hatch * 1e6, powder_k=args.powder_k, powder_packing=mean_pack,
-            T_sinter=args.T_sinter, print_seconds=t_print, dt_us=dt * 1e6,
+            T_sinter=args.T_sinter, v_settle_m_s=args.v_settle, extra_layers=n_layers - n_part_layers,
+            metal_in_design=float(np.mean((build_state == 2)[solid_cad])), print_seconds=t_print, dt_us=dt * 1e6,
             rkl2_stages=rkl_s, layers=layer_logs,
         ),
     )
@@ -928,8 +978,10 @@ def run_residual_stress_stage(args):
         T_melt=1605.0,
         fill_threshold=0.5,
         coarsen=1,
+        layer_mm=args.rs_layer * 1e3,
+        pore_reference=args.pore_scf,
         solver="gmg",
-        n_inc=3,
+        n_inc=2,
         tol=args.fem_tol,
         verbose=False,
     )
@@ -1035,7 +1087,7 @@ def run_mech_stage(args):
 
     res_ab_rs = uniaxial_compression_test(
         s_ab_m, h_fem, TI6AL4V_LPBF, strain_steps=strains, T_peak_grid=tp_m,
-        T_solidus=1605.0, alpha_cte=9.5e-6, T_relax=800.0, T0=args.T0,
+        layer_mm=args.rs_layer * 1e3, alpha_cte=9.5e-6, T_relax=800.0, T0=args.T0,
         solver="gmg", tol=args.fem_tol, verbose=False,
     )
     print(f"[AS-BUILT+RS] rho={res_ab_rs.relative_density:.3f} | E={res_ab_rs.E_eff_MPa/1e3:.2f} GPa | "
@@ -1090,6 +1142,15 @@ def main():
     ap.add_argument("--depth", type=float, default=28e-6)
     ap.add_argument("--hatch", type=float, default=70e-6)
     ap.add_argument("--hatch-offset", type=float, default=18e-6)
+    ap.add_argument("--v-settle", type=float, default=2.0,
+                    help="speed [m/s] at which melt sinks into gas below it (0: off, melted powder stays porous)")
+    ap.add_argument("--extra-layers", type=int, default=3, help="layers printed above the part and cut off")
+    ap.add_argument("--depth-below", type=float, default=200e-6, help="slab depth kept below the new layer [m]")
+    ap.add_argument("--rs-layer", type=float, default=200e-6, help="super-layer height of the residual-stress build [m]")
+    ap.add_argument("--pore-scf", action="store_true",
+                    help="stress concentration of the pores (a second residual-stress build with the pores filled)")
+    ap.add_argument("--contour", action="store_true", help="scan the outline of each slice before the hatches")
+    ap.add_argument("--contour-offset", type=float, default=30e-6, help="inward offset of the outline scan [m]")
     ap.add_argument("--cool", type=float, default=300e-6)
     ap.add_argument("--powder-k", type=float, default=0.02)
     ap.add_argument("--gas-k", type=float, default=0.001)

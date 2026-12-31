@@ -1,0 +1,105 @@
+"""The kernels of tools/lbm/print_gyroid_powderbed.py, compiled for the CPU (see cuda_on_cpu.py)."""
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+
+import numpy as np
+import pytest
+
+import cuda_on_cpu
+from tpmsfem.process.powder import rain_powder, voxelise
+
+pytestmark = pytest.mark.skipif(not cuda_on_cpu.have_compiler(), reason="needs g++")
+TOOL = pathlib.Path(__file__).parents[1] / "tools" / "lbm" / "print_gyroid_powderbed.py"
+
+
+@pytest.fixture(scope="module")
+def tool():
+    spec = importlib.util.spec_from_file_location("print_gyroid_powderbed", TOOL)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture(scope="module")
+def kernels(tool, tmp_path_factory):
+    return cuda_on_cpu.Module(tool._CUDA_SRC, tmp_path_factory.mktemp("k"))
+
+
+def test_settling_moves_metal_and_heat_without_loss(kernels):
+    rng = np.random.default_rng(1)
+    st = rng.choice([0, 1, 2], size=(9, 7, 20), p=[0.4, 0.1, 0.5]).astype(np.int8)
+    st[:, :, 0] = 2
+    T = rng.uniform(20.0, 3000.0, st.shape).astype(np.float32)
+    H, Tp = 3.0 * T, T + 5.0
+    frozen = (st == 2) & (T < 1605.0)
+    s0, H0, T0 = st.copy(), H.copy(), T.copy()
+    for _ in range(30):
+        kernels.get_function("pb_settle")((9 * 7,), (1,), (st, H, T, Tp, np.float32(1605.0), 19, 9, 7, 20))
+    assert np.array_equal(np.sort(H.ravel()), np.sort(H0.ravel()))
+    assert np.allclose(H, 3.0 * T) and np.allclose(Tp, T + 5.0)          # a cell moves as a whole
+    assert [(st == q).sum() for q in range(3)] == [(s0 == q).sum() for q in range(3)]
+    assert np.array_equal(st[frozen], s0[frozen]) and np.array_equal(T[frozen], T0[frozen])
+    melt = (st == 2) & (T >= 1605.0)
+    assert not (melt[:, :, 1:] & (st[:, :, :-1] == 0)).any()             # no melt left above gas
+
+
+def test_recoat_fills_open_hollows_only(tool):
+    st = np.zeros((3, 1, 10), np.int8)
+    st[:, :, :3] = 2
+    st[1, 0, 5] = 2                       # roof over an enclosed gap
+    st[2, 0, 3:6] = 1                     # powder left from the last layer
+    new = tool.recoat_state(st, np.ones((3, 1, 6), bool), 9)              # cells 3..8
+    assert new[0, 0].tolist() == [True] * 6
+    assert new[1, 0].tolist() == [False] * 3 + [True] * 3
+    assert new[2, 0].tolist() == [False] * 3 + [True] * 3
+
+
+def test_hatched_powder_becomes_dense(tool, kernels):
+    """Hatched layers end up nearly dense, and only the powder that was spread becomes metal."""
+    th = tool.make_ti64_thermal().thermal
+    tt, HH = th.enthalpy_table(T_lo=-25.0, T_hi=8000.0, dT=1.0)
+    Hs, t32, kT = (HH * 1e6).astype(np.float32), tt.astype(np.float32), th.conductivity(tt).astype(np.float32)
+    f, dx = np.float32, 10e-6
+    rc = th.rho * 1e12 * np.interp(tt, th.T, th.cp) * 1e-6
+    dt = 0.8 * dx * dx / (6.0 * float((th.conductivity(tt) / rc).max()))
+    nx = ny = 30
+    ns, nl, nb = 16, 5, 15
+    nz, k_top = ns + nl + 2, ns + nl - 1
+    H25 = float(np.interp(25.0, tt, HH * 1e6))
+    st = np.zeros((nx, ny, nz), np.int8)
+    st[:, :, :ns] = 2
+    T = np.full(st.shape, 25.0, f)
+    H, Tp = np.full(st.shape, H25, f), T.copy()
+    bed = rain_powder((0.0, nx * dx, 0.0, ny * dx), floor=0.0, layer=nb * dx, d50=28e-6, d_min=16e-6, d_max=40e-6,
+                      seed=3, patience=60)
+    bed = voxelise(bed, dx, (nx, ny, nb), sub=2) >= 0.45
+    k_calc, k_step, settle = (kernels.get_function(k) for k in ("pb_calc_k", "pb_heat_step", "pb_settle"))
+    N, r0, P = st.size, 38e-6, 80.0
+    for L in range(4):
+        new = tool.recoat_state(st, np.rot90(bed, L), k_top + 1)
+        top = np.s_[:, :, k_top + 1 - nb:k_top + 1]
+        st[top][new], T[top][new], H[top][new], Tp[top][new] = 1, 25.0, H25, 25.0
+        n0 = int((st > 0).sum())
+        H2, T2, kc = H.copy(), T.copy(), T.copy()
+        for h in range(4):
+            c, n = 45e-6 + 70e-6 * h, int(300e-6 / 1.5 / dt)
+            for q in range(n + (120 if h == 3 else 10)):
+                s = 1.5 * (q + 0.5) * dt
+                xl, yl = (s, c) if L % 2 == 0 else (c, s)
+                k_calc((N,), (1,), (T, st, kT, f(t32[0]), f(1.0), len(t32), f(0.02), f(0.001), kc, N))
+                k_step((N,), (1,), (T, H, kc, st, Hs, t32, len(t32), f(dx), f(dt), f(1605.0), f(H25), f(xl), f(yl),
+                                    f(P if q < n else 0.0), f(1.0 / r0 ** 2), f(2.0 / (np.pi * r0 * r0)),
+                                    f(1.0 / 28e-6), k_top, f(0.0), f(25.0), *[f(0.0)] * 8, H2, T2, Tp, nx, ny, nz))
+                T, T2, H, H2 = T2, T, H2, H
+                if q % 4 == 0:
+                    settle((nx * ny,), (1,), (st, H, T, Tp, f(1605.0), k_top, nx, ny, nz))
+        assert int((st > 0).sum()) == n0
+        if L < 3:                                    # lower the slab by a layer
+            for a, v in ((st, 0), (T, 25.0), (H, H25), (Tp, 25.0)):
+                a[:, :, :ns] = a[:, :, nl:ns + nl].copy()
+                a[:, :, ns:] = v
+            T[:], H[:] = 25.0, H25
+    inner = st[6:-6, 6:-6, ns - 2 * nl:ns]           # two layers down and one layer down
+    assert (inner == 2).mean() > 0.9

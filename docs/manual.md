@@ -1007,6 +1007,8 @@ print(f"u_max {out.u_max:.2f} m/s, mass error {out.mass_error:.1e}, energy resid
   * `keyhole_ti64.py` and `keyhole_overhang.py` do this by default (`--powder-k 0.02`; `0` for
     the old behaviour; results go to `*_k2*` files).
 * **Status and limits.** See [freesurface_lbm.md](freesurface_lbm.md).
+* **Printing a whole gyroid** from powder, with its residual stress and compression:
+  [powder_bed_print.md](powder_bed_print.md).
 
 **Keyholes**: the ray-traced laser, bubbles and pores, and the closed-keyhole tools are in
 Section 20.
