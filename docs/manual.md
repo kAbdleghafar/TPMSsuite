@@ -705,7 +705,8 @@ path, stats = slice_scan_path(gyroid, z=1.3, bounds=(0.0, 2.0, 0.0, 2.0), hatch=
 * Hatches start half a hatch inside the outline.
 * A wall narrower than `melt_width` still comes out `melt_width` wide.
 * `melt_width` belongs to the laser settings and the powder. Take it from a real thin wall built with one track per
-  layer. The heat-only model gives tracks that are too narrow ([powder_bed_print.md](powder_bed_print.md)).
+  layer. The heat-only printer gives tracks that are half as wide as measured unless it is calibrated
+  ([powder_bed_print.md](powder_bed_print.md#calibrating-the-heat-only-printer)).
 
 ---
 

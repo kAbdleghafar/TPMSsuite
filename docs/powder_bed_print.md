@@ -156,8 +156,11 @@ One 1 mm gyroid cell at 30 % (CPU; the `--contour` row is the 2x2x2 T4 run), at 
 ## Checking the melt width with the flow solver
 
 The 70 um track width comes from the heat-only model, and **it is probably too small**. With melt flow, one track per
-layer builds a wall of about 150 um; corrected with measured tracks, about 110-130 um. `tools/lbm/wall_lbm.py` builds that wall with the free-surface flow solver, with the
-laser, layer and powder of this printer:
+layer builds a wall of about 150 um; corrected with measured tracks, about 110-130 um.
+[Calibrated to the tracks](#calibrating-the-heat-only-printer), this printer gives 108 um.
+
+`tools/lbm/wall_lbm.py` builds the wall with the free-surface flow solver, with the laser, layer and powder of this
+printer:
 
 ```bash
 python tools/lbm/wall_lbm.py --out wall_lbm                              # one track per layer, 6 layers, dx = 5 um
@@ -241,7 +244,42 @@ done
   path can do.
 * The ways out are a thicker design wall (at 30 % relative density the wall grows with the cell: 116 um at 1.2 mm,
   126 um at 1.3 mm), or laser settings with a narrower track. The narrowest of the 28 measured tracks is 101 um.
-* The heat-only printer has to be calibrated to measured tracks before its shape can be used to choose offsets.
+* The heat-only printer has to be calibrated to measured tracks before its shape can be used to choose offsets. The
+  next section does that.
+
+## Calibrating the heat-only printer
+
+Three values bring the printer close to the measured tracks. They are options; the defaults are unchanged.
+
+| Option | Default | Calibrated | Stands for |
+|---|---|---|---|
+| `--melt-spread` | 0 | 55e-6 | heat and melt carried sideways by the flow: a radius added in quadrature to `--r0` |
+| `--absorptivity` | 0.38 | 0.68 | reflections in the vapour cavity (the flow solver absorbs 0.62-0.72 on these tracks) |
+| `--depth` | 28e-6 | 60e-6 | the depth over which the laser is absorbed |
+
+The 28 tracks were sorted by energy per length. Every second one chose the values; the other 14 test them:
+
+```bash
+python tools/lbm/calibrate_powderbed.py --cpu                         # the 28 tracks, one or two minutes with g++
+python tools/lbm/calibrate_powderbed.py --cpu --track 210 1.5 38e-6   # this printer: 96 um wide, 49 um deep
+```
+
+| The 14 test tracks, model / measured | Before | Calibrated |
+|---|---|---|
+| Bead width, mean and spread | 0.48 +- 0.04 | 0.95 +- 0.10 |
+| Width within 20 % | 0 of 14 | 12 of 14 (worst: 22 % off) |
+| Width, rms error | 71 um | 15 um |
+| Depth, mean and spread | 0.56 +- 0.21 | 0.86 +- 0.30 |
+| Depth, rms error | 84 um | 56 um |
+
+* **What it can do.** The mean width is right, and wider tracks come out wider. The measured widths differ little from
+  each other, though: guessing the mean of the fitted half for every track is off by 18 um.
+* **What it cannot.** Depth: deep keyholes come out about half as deep as measured and shallow ones up to twice as
+  deep. The error is as large as that of guessing the mean depth.
+* **This printer's settings are outside the measured range** (0.14 J/mm against 0.20 and up, 76 um beam against 54 um).
+  A one-track wall is 108 um thick with the calibrated values. If the laser absorbs only 0.50 there, as in the
+  flow-solver wall, it is 88 um.
+* It is a fit of the melt's size. The model still has no flow, keyhole pores or levelling.
 
 ## Limits
 

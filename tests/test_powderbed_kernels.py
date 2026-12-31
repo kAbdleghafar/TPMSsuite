@@ -110,3 +110,20 @@ def test_hatched_powder_becomes_dense(tool, kernels):
             T[:], H[:] = 25.0, H25
     inner = st[6:-6, 6:-6, ns - 2 * nl:ns]           # two layers down and one layer down
     assert (inner == 2).mean() > 0.9
+
+
+def test_calibrated_track_widths(tmp_path):
+    """Two of the measured tracks that the calibration did not see: width within 25 %, and the old settings far off."""
+    spec = importlib.util.spec_from_file_location("calibrate_powderbed", TOOL.with_name("calibrate_powderbed.py"))
+    cal = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cal)
+    sim = cal.SingleTrack(cal.printer(), cuda_on_cpu.fake_cupy(tmp_path))
+    rows, fitted = cal.load_tracks()
+    assert len(rows) == 28 and len(fitted) == 14
+    for r in rows:
+        if r["id"] in ("B4", "B8"):
+            assert r["id"] not in fitted
+            w, d = sim.run(r["P_W"], r["v_mm_s"] * 1e-3, cal.R0_WANG, 55e-6, 0.68, 60e-6)
+            old, _ = sim.run(r["P_W"], r["v_mm_s"] * 1e-3, cal.R0_WANG, 0.0, 0.38, 28e-6)
+            assert abs(w / r["width_um"] - 1.0) < 0.25 and d > 50.0
+            assert old < 0.6 * r["width_um"]

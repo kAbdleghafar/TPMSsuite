@@ -440,6 +440,21 @@ def make_ti64_thermal():
     return Material(name="Ti-6Al-4V", E=110_000.0, nu=0.32, yield_stress=950.0, hardening=1_000.0, thermal=th)
 
 
+def evaporation_constants():
+    """Ti and Al (the dominant vapours of Ti-6Al-4V): for each its pressure factor, H_vap / R, 1 / T_boil and flux
+    factor, in the order the kernels take them."""
+    R_GAS = 8.314462618
+    ev = AlloyEvaporation(components=(
+        Vapour("Ti", x=0.864, T_boil=3287.0, H_vap=425000.0, M=0.04787),
+        Vapour("Al", x=0.100, T_boil=2470.0, H_vap=294000.0, M=0.02698),
+    ))
+    out = []
+    for c in ev.components:
+        out += [c.x * c.gamma * ev.p0, c.H_vap / R_GAS, 1.0 / (c.T_boil + 273.15),
+                (1.0 - ev.beta_r) * np.sqrt(c.M / (2.0 * np.pi * R_GAS)) * (c.H_vap / c.M)]
+    return tuple(np.float32(q) for q in out)
+
+
 def generate_powder_tile_pool(tile_m: float, layer_m: float, dx: float, *,
                               d50=28e-6, d_min=16e-6, d_max=40e-6, n_tiles=4):
     """``n_tiles`` powder beds of ``tile_m x tile_m`` and depth ``layer_m``, voxelised to boolean
@@ -606,87 +621,7 @@ def run_print_and_test(args):
                 np.float32(dt * mu_tj), np.float32(dt * gamma_tj),
             ))
 
-    # Ti and Al evaporation parameters (dominant Ti-6Al-4V vapour components)
-    R_GAS = 8.314462618
-    ev = AlloyEvaporation(components=(
-        Vapour("Ti", x=0.864, T_boil=3287.0, H_vap=425000.0, M=0.04787),
-        Vapour("Al", x=0.100, T_boil=2470.0, H_vap=294000.0, M=0.02698),
-    ))
-    c0, c1 = ev.components
-    ev_pref0 = np.float32(c0.x * c0.gamma * ev.p0)
-    ev_B0 = np.float32(c0.H_vap / R_GAS)
-    ev_invTb0 = np.float32(1.0 / (c0.T_boil + 273.15))
-    ev_mLv0 = np.float32((1.0 - ev.beta_r) * np.sqrt(c0.M / (2.0 * np.pi * R_GAS)) * (c0.H_vap / c0.M))
-    ev_pref1 = np.float32(c1.x * c1.gamma * ev.p0)
-    ev_B1 = np.float32(c1.H_vap / R_GAS)
-    ev_invTb1 = np.float32(1.0 / (c1.T_boil + 273.15))
-    ev_mLv1 = np.float32((1.0 - ev.beta_r) * np.sqrt(c1.M / (2.0 * np.pi * R_GAS)) * (c1.H_vap / c1.M))
-
-    mod = cp.RawModule(code=_CUDA_SRC)
-    k_calc = mod.get_function("pb_calc_k")
-    k_step = mod.get_function("pb_heat_step")
-    k_rkl0 = mod.get_function("pb_rkl2_stage0")
-    k_rklJ = mod.get_function("pb_rkl2_stageJ")
-    k_rklF = mod.get_function("pb_rkl2_finalize")
-    k_settle = mod.get_function("pb_settle")
-
-    dev = cp.cuda.runtime.getDeviceProperties(0)
-    gpu_name = dev["name"].decode() if isinstance(dev["name"], bytes) else str(dev["name"])
-    scheme_str = f"RKL2(s={rkl_s})" if rkl_s >= 2 else "Explicit"
-    print(f"GPU: {gpu_name}", flush=True)
-    print(f"Printing {args.repeat}x{args.repeat}x{args.repeat} Gyroid sheet ({L_xy_mm:.2f}x{L_xy_mm:.2f}x{L_z_mm:.2f} mm, rho={args.density}): "
-          f"dx={dx*1e6:.1f} um, layer={layer_m*1e6:.0f} um ({n_layers} layers), {scheme_str} dt={dt*1e6:.2f} us, "
-          f"slab=({nx},{ny},{nz_slab}) ({nx*ny*nz_slab/1e6:.2f} M cells)", flush=True)
-
-    t_p0 = time.perf_counter()
-    tile_m = 0.25e-3
-    n_bed = min(3 * nz_layer, n_sub + nz_layer - 1)              # a recoat fills hollows up to this depth
-    tiles, mean_pack = generate_powder_tile_pool(tile_m, n_bed * dx, dx, d50=28e-6, d_min=16e-6, d_max=40e-6, n_tiles=4)
-    print(f"Powder tile pool ready in {time.perf_counter() - t_p0:.2f}s (packing={mean_pack:.3f})", flush=True)
-
-    # Full 3-D build archive (crop lateral margins right away -> exact nx_part x nx_part x n_layers*nz_layer)
-    nz_part = n_layers * nz_layer
-    build_state = np.zeros((nx_part, nx_part, nz_part), dtype=np.int8)      # 0=gas, 1=unmelted powder, 2=fused solid
-    build_Tpeak = np.full((nx_part, nx_part, nz_part), args.T0, dtype=np.float16)
-
-    # GPU slab buffers
-    N = nx * ny * nz_slab
-    block = 256
-    grid = ((N + block - 1) // block,)
-    grid_col = ((nx * ny + block - 1) // block,)
-    settle_every = max(1, int(round(dx / (args.v_settle * dt)))) if args.v_settle > 0.0 else 0
-    tt_d = cp.asarray(tt_f32)
-    HH_d = cp.asarray(HH_si)
-    kT_d = cp.asarray(kT_f32)
-    T_of_H_d = cp.asarray(T_of_H_f32)
-    k_of_H_d = cp.asarray(k_of_H_f32)
-    ntab = np.int32(len(tt_f32))
-    nhtab_i32 = np.int32(nhtab)
-    H_min_f32 = np.float32(H_min)
-    t0_tab = np.float32(tt_f32[0])
-    inv_dt_tab = np.float32(1.0 / (tt_f32[1] - tt_f32[0]))
-
-    T_cur = cp.full((nx, ny, nz_slab), args.T0, dtype=cp.float32)
-    T_nxt = cp.empty_like(T_cur)
-    H_cur = cp.full((nx, ny, nz_slab), H_ref, dtype=cp.float32)
-    H_nxt = cp.empty_like(H_cur)
-    T_pk = cp.full((nx, ny, nz_slab), args.T0, dtype=cp.float32)
-    kc = cp.empty_like(T_cur) if rkl_s < 2 else None
-    if rkl_s >= 2:
-        L0_d = cp.empty_like(H_cur)
-        Y_a = cp.empty_like(H_cur)
-        Y_b = cp.empty_like(H_cur)
-        Y_c = cp.empty_like(H_cur)
-    state = cp.zeros((nx, ny, nz_slab), dtype=cp.int8)
-    # Initial dense baseplate in [0 : n_sub]
-    state[:, :, :n_sub] = 2
-
-    gyr = TPMS("gyroid", cell_size=args.cell_size, kind="sheet", density=args.density)
-    inv_r2 = np.float32(1.0 / (args.r0 * args.r0))
-    laser_norm = np.float32(2.0 / (np.pi * args.r0 * args.r0))
-    depth_inv = np.float32(1.0 / args.depth)
-    P_abs_nom = float(args.P * args.absorptivity)
-    dx_f32 = np.float32(dx)
+    (ev_pref0, ev_B0, ev_invTb0, ev_mLv0, ev_pref1, ev_B1, ev_invTb1, ev_mLv1) = evaporation_constants()
     dt_f32 = np.float32(dt)
     Ts_f32 = np.float32(th.T_solidus)
     H_ref_f32 = np.float32(H_ref)
@@ -926,7 +861,7 @@ def run_print_and_test(args):
             part_low_um=shape["low_cells"] * dx * 1e6, aligned=al, as_scanned=raw,
         ),
         process=dict(
-            P_W=args.P, absorptivity=args.absorptivity, v_m_s=args.v, r0_um=args.r0 * 1e6,
+            P_W=args.P, absorptivity=args.absorptivity, v_m_s=args.v, r0_um=args.r0 * 1e6, melt_spread_um=args.melt_spread * 1e6,
             hatch_um=args.hatch * 1e6, contour=bool(args.contour or args.melt_width),
             melt_width_um=args.melt_width * 1e6, z_comp_um=args.z_comp * 1e6,
             powder_k=args.powder_k, powder_packing=mean_pack,
@@ -1164,6 +1099,9 @@ def main():
     ap.add_argument("--v", type=float, default=1.5)
     ap.add_argument("--r0", type=float, default=38e-6)
     ap.add_argument("--depth", type=float, default=28e-6)
+    ap.add_argument("--melt-spread", type=float, default=0.0,
+                    help="radius added in quadrature to --r0 for the sideways transport of the melt flow [m]; "
+                         "calibrated on measured Ti-6Al-4V tracks: 55e-6 with --absorptivity 0.68 --depth 60e-6")
     ap.add_argument("--hatch", type=float, default=70e-6)
     ap.add_argument("--hatch-offset", type=float, default=18e-6)
     ap.add_argument("--v-settle", type=float, default=2.0,
