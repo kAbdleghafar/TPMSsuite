@@ -513,13 +513,15 @@ def compare_with_design(solid, metal, design_at, max_low):
 def build_layer_scanpath(gyr, z_mm: float, L_xy_mm: float, margin_mm: float, layer_idx: int,
                          hatch_mm: float, hatch_offset_mm: float, speed_mm_s: float,
                          jump_speed_mm_s: float = 15000.0, rotation_deg: float = 67.0,
-                         contour: bool = False, contour_offset_mm: float = 0.03):
+                         contour: bool = False, contour_offset_mm: float = 0.03,
+                         melt_width_mm: float | None = None, z_comp_mm: float = 0.0):
     ang = (layer_idx * rotation_deg) % 180.0
     vecs_mm, st = slice_scan_path(
         gyr, z_mm, (0.0, L_xy_mm, 0.0, L_xy_mm),
         hatch=hatch_mm, speed=speed_mm_s, angle_deg=ang,
         contour=contour, contour_offset=contour_offset_mm, hatch_offset=hatch_offset_mm,
-        jump_speed=jump_speed_mm_s, h=0.005, min_vector=0.02,
+        jump_speed=jump_speed_mm_s, h=0.0025 if melt_width_mm else 0.005, min_vector=0.02,
+        melt_width=melt_width_mm, z_comp=z_comp_mm,
     )
     vecs = [
         (
@@ -632,7 +634,7 @@ def run_print_and_test(args):
     gpu_name = dev["name"].decode() if isinstance(dev["name"], bytes) else str(dev["name"])
     scheme_str = f"RKL2(s={rkl_s})" if rkl_s >= 2 else "Explicit"
     print(f"GPU: {gpu_name}", flush=True)
-    print(f"Printing 2x2x2 Gyroid sheet ({L_xy_mm:.2f}x{L_xy_mm:.2f}x{L_z_mm:.2f} mm, rho={args.density}): "
+    print(f"Printing {args.repeat}x{args.repeat}x{args.repeat} Gyroid sheet ({L_xy_mm:.2f}x{L_xy_mm:.2f}x{L_z_mm:.2f} mm, rho={args.density}): "
           f"dx={dx*1e6:.1f} um, layer={layer_m*1e6:.0f} um ({n_layers} layers), {scheme_str} dt={dt*1e6:.2f} us, "
           f"slab=({nx},{ny},{nz_slab}) ({nx*ny*nz_slab/1e6:.2f} M cells)", flush=True)
 
@@ -721,6 +723,7 @@ def run_print_and_test(args):
             hatch_mm=args.hatch * 1e3, hatch_offset_mm=args.hatch_offset * 1e3,
             speed_mm_s=args.v * 1e3, jump_speed_mm_s=15000.0, rotation_deg=67.0,
             contour=args.contour, contour_offset_mm=args.contour_offset * 1e3,
+            melt_width_mm=args.melt_width * 1e3 or None, z_comp_mm=args.z_comp * 1e3,
         )
 
         # Precompute segment timeline
@@ -924,7 +927,9 @@ def run_print_and_test(args):
         ),
         process=dict(
             P_W=args.P, absorptivity=args.absorptivity, v_m_s=args.v, r0_um=args.r0 * 1e6,
-            hatch_um=args.hatch * 1e6, powder_k=args.powder_k, powder_packing=mean_pack,
+            hatch_um=args.hatch * 1e6, contour=bool(args.contour or args.melt_width),
+            melt_width_um=args.melt_width * 1e6, z_comp_um=args.z_comp * 1e6,
+            powder_k=args.powder_k, powder_packing=mean_pack,
             T_sinter=args.T_sinter, v_settle_m_s=args.v_settle, extra_layers=n_layers - n_part_layers,
             print_seconds=t_print, dt_us=dt * 1e6,
             rkl2_stages=rkl_s, layers=layer_logs,
@@ -1170,6 +1175,11 @@ def main():
                     help="stress concentration of the pores (a second residual-stress build with the pores filled)")
     ap.add_argument("--contour", action="store_true", help="scan the outline of each slice before the hatches")
     ap.add_argument("--contour-offset", type=float, default=30e-6, help="inward offset of the outline scan [m]")
+    ap.add_argument("--melt-width", type=float, default=0.0,
+                    help="width melted by one track [m]: outline scan half of it inside the edge of the slice, one "
+                         "centre line where two do not fit (replaces --contour and both offsets; 0: off)")
+    ap.add_argument("--z-comp", type=float, default=0.0,
+                    help="height left out at the underside of every overhang, which the melt reaches from above [m]")
     ap.add_argument("--cool", type=float, default=300e-6)
     ap.add_argument("--powder-k", type=float, default=0.02)
     ap.add_argument("--gas-k", type=float, default=0.001)

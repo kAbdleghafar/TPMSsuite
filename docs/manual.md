@@ -692,6 +692,21 @@ path, stats = slice_scan_path(gyroid, z=1.3, bounds=(0.0, 2.0, 0.0, 2.0), hatch=
 print(stats)
 ```
 
+`contour_offset` and `hatch_offset` are values of the field: a distance along the wall normal at best, and fixed for
+the whole slice. To make the melt end at the edge of the slice, pass the width one track melts instead:
+
+```python
+path, stats = slice_scan_path(gyroid, z=1.3, bounds=(0.0, 2.0, 0.0, 2.0), hatch=0.085, speed=750.0,
+                              melt_width=0.07)
+```
+
+* The outline runs half a melt width inside the edge, measured in the slice.
+* Where two such lines do not fit, one track follows the centre line of the wall.
+* Hatches start half a hatch inside the outline.
+* A wall narrower than `melt_width` still comes out `melt_width` wide.
+* `melt_width` belongs to the laser settings and the powder. Take it from a thin wall built with one track per
+  layer (example: [powder_bed_print.md](powder_bed_print.md)).
+
 ---
 
 **ParaView.** `PV.export_scan_path(vectors, "layer.vtu", z=z_layer)`: lines with `speed`, `power`, `t_start`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
