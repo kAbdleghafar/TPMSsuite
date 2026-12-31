@@ -127,7 +127,50 @@ One 1 mm gyroid cell at 30 % (CPU; the `--contour` row is the 2x2x2 T4 run), at 
   without `--z-comp`). It is one piece, and 0.2 % of the middle surface of the wall is missing.
 * The melt width was read from an upright wall built with one track per layer (71 um). Both values belong to these
   laser settings, layer height and powder: 210 W, 1.5 m/s, 50 um. Measure them again for others.
-* Two values cannot suit every tilt. Walls beyond about 50 degrees from vertical come out thin.
+* Two values cannot suit every tilt. The flat wall at 60 degrees came out thin; the gyroid below did not.
+
+### The corrected 2x2x2 print (`gyroid_comp/`, Tesla T4)
+
+![Outline scan and corrected scan: distance from the design; stress of the corrected print](img/gyroid_comp_print.png)
+
+| | Design | `--contour` | melt width 70, z-comp 30 |
+|---|---|---|---|
+| Solid / design (10 um voxels) | 1 | 1.18 | 1.025 |
+| Overlap with the design | 1 | 0.76 | 0.79 |
+| Design that is metal | 1 | 0.89 | 0.82 |
+| Solid outside, share of the design | 0 | 0.24 | 0.13 |
+| Stiffness | 10.8 GPa | 13.4 GPa | 11.0 GPa |
+| 0.2 % yield, no printing stress | 106 MPa | 119 MPa | 110 MPa |
+| 0.2 % yield, with printing stress | | 105 MPa | 92 MPa |
+| Stress at 3 % strain, with printing stress | 128 MPa | 150 MPa | 129 MPa |
+
+* Solid over design is 1.00-1.06 for wall tilts of 0-75 degrees and 1.13 for the flattest walls. The part is one piece;
+  0.06 % of the middle surface of the wall is missing.
+* The printing stress lowers the 0.2 % yield strength by 17 % (12 % in the heavier print) and the stress at 3 % strain by
+  1 %.
+* The match of volume and stiffness is that of two values tuned on this model. It is not a validation.
+* 11 % of the solid is sintered powder that counts as dense metal, and 18 % of the design volume is not metal. The
+  stiffness agrees because solid outside the design makes up for it.
+
+## Checking the melt width with the flow solver
+
+The 70 um track width comes from the heat-only model. Flow draws powder into the melt and rounds it, so the real
+track can differ. `tools/lbm/wall_lbm.py` builds one thin wall with the free-surface flow solver, with the laser,
+layer and powder of this printer, and measures it in the same way:
+
+```bash
+python tools/lbm/wall_lbm.py --out wall_lbm                              # one track per layer, 6 layers, dx = 5 um
+python tools/lbm/wall_lbm.py --lines 2 --spacing 27e-6 --out wall_lbm_2  # the two tracks of a 97 um wall
+```
+
+* Physics of the X-ray-checked keyhole runs ([keyhole.md](keyhole.md)): ray-traced absorption (0.26 on the flat melt),
+  recoil, evaporation, Marangoni flow, bubbles, `dt = dx / (250 m/s)`. The absorbed share is a result, not an input.
+* The part is set back to room temperature between layers.
+* The same command goes on after the last finished layer if a run stops.
+* Compare `thickness_solid_um` in `wall.json` with 71 um (one track) and 103 um (two tracks).
+* `remelt_depth_um` is the depth to weigh `--z-comp` against.
+* Not yet run on a GPU. A trial on the CPU with 10 um cells, a 160 um track and 3 layers gave a wall of 125 um. The
+  cells are too coarse and the box too narrow for that to count as a result.
 
 ## Limits
 
