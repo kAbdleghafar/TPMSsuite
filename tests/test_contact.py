@@ -47,8 +47,9 @@ def test_blocks_that_do_not_line_up():
         c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
         M.u[up, 0] = c * x[:, 0] - s * x[:, 1] - x[:, 0] + shift * H
         M.u[up, 1] = s * x[:, 0] + c * x[:, 1] - x[:, 1]
-        M.u[up, 2] = -1.02 * H                                 # 2 % of a voxel into the lower one
-        M.contact.update()
+        for down in (-0.99, -1.02):                            # from just apart to 2 % of a voxel into the lower one
+            M.u[up, 2] = down * H
+            M.contact.update()
         f = M.contact.force
         assert np.abs(f.sum(axis=0)).max() < 1e-9 * np.abs(f).sum()
         loads.append(f[up, 2].sum())
@@ -57,20 +58,23 @@ def test_blocks_that_do_not_line_up():
 
 
 def test_a_broken_layer_carries_pressure_but_no_tension():
-    """All elements of one layer break at the start: pressed, the column is as strong as before; pulled, it carries nothing."""
+    """All elements of one layer break at the start: pressed, the column is as strong as one without
+    that layer, which does not get thinner; pulled, it carries nothing. Pressing adds no motion."""
     whole = np.ones((4, 4, 9), bool)
 
-    def run(to, contact, cut=True):
+    def run(to, contact):
         first = []
 
         def watch(M):
-            if cut and not first:
+            if not first:
                 first.append(M.deactivate(np.flatnonzero(np.abs(M.mesh.points[M.mesh.cells].mean(axis=1)[:, 2] - 0.45) < 0.01)))
         return press(whole, to, contact=contact, watch=watch)
 
-    solid = run(-0.15, False, cut=False)
+    solid = press(np.ones((4, 4, 8), bool), -0.2)
     pressed, gap = run(-0.15, True), run(-0.06, False)
-    assert at(pressed, 0.10) == pytest.approx(at(solid, 0.10), rel=0.05)
+    for e in (0.05, 0.10):
+        assert at(pressed, e) == pytest.approx(at(solid, e * 9 / 8), rel=0.05)
+    assert pressed["kinetic_share"][-1] < 1e-3
     assert at(gap, 0.05) < 5.0
     assert at(run(0.05, True), 0.04) < 5.0
 

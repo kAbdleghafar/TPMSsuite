@@ -3,14 +3,16 @@
 Broken elements
     A crack has no width, but taking an element out leaves a gap of one element. So a broken element stays and keeps its resistance
     to losing volume, and nothing else: no tension, no shear, no friction. Its pressure acts on the faces that have metal or
-    another broken element behind them; on a free side there is nothing that could hold it. Face forces are exact integrals,
+    another broken element behind them; on a free side there is nothing that could hold it. The volume counted is the one swept by these faces, so the
+    pressure gives back no more work than was put in. Face forces are exact integrals,
     finite however the element is distorted. A weak drag between its corners keeps loose ones from flying off; it vanishes when
     the part is pressed slowly. When it has been smeared out to several times its first
     face area it is dropped.
 Walls
     The outer faces of whole elements press on each other when they face each other and overlap. Force: overlap times a stiffness,
     shared with the faces opposite by a weight that fades with the sideways distance, so that faces need not line up. It acts on
-    both faces alike, so momentum is kept. No friction.
+    both faces alike, so momentum is kept. Faces that overlap already when they come to face each other are not pushed apart, only
+    kept from sinking deeper; otherwise such a meeting would add energy. No friction.
 Plates
     Nodes cannot move past the two end planes.
 
@@ -69,9 +71,20 @@ def _kernels():
                 worst[e] = np.inf
                 fe[e] = 0.0
                 continue
-            l = np.log(J)
-            p = min(K * l / J + (visc * (l - lnJ[e]) / dt if dt > 0 else 0.0), 0.0) if l < 0 else 0.0
-            p = max(p, -most)
+            swept = 0.0                          # volume change made by the held faces alone, so that p dV is the work done on them
+            for a in range(8):
+                for i in range(3):
+                    swept += push[a, i] * v[cells[e, a], i] * dt
+            before = np.exp(lnJ[e])
+            l = np.log(max(before + swept / h ** 3, 0.5 * before))
+            p = 0.0
+            if l < 0.0:
+                p = K * l / np.exp(l)
+                if p < -most:                    # crushed for good
+                    l = -most / K
+                    p = -most
+                elif dt > 0:
+                    p = min(max(p + visc * swept / h ** 3 / dt, -most), 0.0)
             lnJ[e] = l
             g2 = 0.0
             mean_v = np.zeros(3)
@@ -82,7 +95,7 @@ def _kernels():
                 for i in range(3):
                     fe[e, a, i] = p * push[a, i] + drag * (v[cells[e, a], i] - mean_v[i])
                     g2 += full[a, i] ** 2
-            worst[e] = g2 / (1.5 * h ** 4 * J) if J < 1.05 else 1.0
+            worst[e] = g2 / (1.5 * h ** 4) if l < 0.05 else 1.0
 
     @nb.njit(cache=True, parallel=True)
     def geometry(faces, X, u, centre, normal, area):
@@ -100,8 +113,9 @@ def _kernels():
             normal[f, 0], normal[f, 1], normal[f, 2] = n0 / s, n1 / s, n2 / s
 
     @nb.njit(cache=True)
-    def press(pairs, faces, centre, normal, area, v, h, k, c, most, deepest, out):
-        """Adds the contact forces to ``out`` (nn, 3). Returns the number of touching pairs and the largest overlap."""
+    def press(pairs, rest, faces, centre, normal, area, v, h, k, c, most, deepest, out):
+        """Adds the contact forces to ``out`` (nn, 3). ``rest``: overlap a pair had when it met, nan if it does not face each other now.
+        Returns the number of touching pairs and the largest overlap."""
         count, worst = 0, 0.0
         for m in range(len(pairs)):
             a, b = pairs[m]
@@ -109,14 +123,19 @@ def _kernels():
             n0, n1, n2 = normal[a, 0] - normal[b, 0], normal[a, 1] - normal[b, 1], normal[a, 2] - normal[b, 2]
             s = np.sqrt(n0 * n0 + n1 * n1 + n2 * n2)
             if s < 1.7320508:                    # normals less than 120 degrees apart
+                rest[m] = np.nan
                 continue
             n0, n1, n2 = n0 / s, n1 / s, n2 / s
             gap = d0 * n0 + d1 * n1 + d2 * n2
-            if gap >= 0.0 or gap < -deepest:
-                continue
             A = min(0.5 * (area[a] + area[b]), 4.0 * h * h)
             r = np.sqrt(max(d0 * d0 + d1 * d1 + d2 * d2 - gap * gap, 0.0) / A)
-            if r >= 1.0:
+            if r >= 1.0 or gap < -deepest:
+                rest[m] = np.nan
+                continue
+            if rest[m] != rest[m] or gap > rest[m]:
+                rest[m] = min(gap, 0.0)          # only further overlap is resisted
+            gap -= rest[m]
+            if gap >= 0.0:
                 continue
             fa, fb = faces[a], faces[b]
             rate = 0.0                           # of the gap
@@ -202,10 +221,12 @@ class Contact:
         self.push = np.zeros(2)                                              # of the part on the two plates
         self._margin = 0.5 * model.h
         self._old, self._next = None, 0
+        self._keys, self.rest = np.zeros(0, np.int64), np.zeros(0)
         self.renew()
 
     def renew(self):
         """Call when elements have broken: other faces are outside now."""
+        self._remember()
         M = self.model
         live = M.active_host
         self.broken = np.flatnonzero(M.broken)
@@ -217,19 +238,32 @@ class Contact:
         out = live[:, None] & ~((self._behind >= 0) & live[self._behind])
         self.faces = M._cells[np.nonzero(out)[0][:, None], self._local[np.nonzero(out)[1]]]
         self.owner = np.nonzero(out)[0]
+        self.label = np.flatnonzero(out.ravel())                             # number of the face, the same for the whole run
         n = len(self.faces)
         self._geo = np.zeros((n, 3)), np.zeros((n, 3)), np.zeros(n)
         self._old = None
 
+    def _remember(self):
+        order = np.argsort(self._keys)
+        self._known = self._keys[order], self.rest[order]
+
     def _search(self):
+        self._remember()
         centre, normal, _ = self._geo
-        h = self.model.h
+        M, h = self.model, self.model.h
         pairs = cKDTree(centre).query_pairs(2.05 * h + self._margin, output_type="ndarray") if len(centre) else np.zeros((0, 2), np.int64)
         a, b = pairs[:, 0], pairs[:, 1]
         keep = ((normal[a] * normal[b]).sum(axis=1) < -0.3) & (self.owner[a] != self.owner[b])
         gap = ((centre[b] - centre[a]) * (normal[a] - normal[b])).sum(axis=1) / 2.0
         self.pairs = pairs[keep & (gap < 1.5 * self._margin) & (gap > -self.deepest - 1.5 * self._margin)].astype(np.int64)
-        self._old = self.model.u.copy()
+        rest = np.full(len(self.pairs), np.nan)
+        key = np.sort(self.label[self.pairs], axis=1) @ np.array([6 * M.ne, 1])
+        if len(self._known[0]) and len(key):                                 # pairs that met before keep their rest overlap
+            at = np.minimum(np.searchsorted(self._known[0], key), len(self._known[0]) - 1)
+            old = self._known[0][at] == key
+            rest[old] = self._known[1][at[old]]
+        self._keys, self.rest = key, rest
+        self._old = M.u.copy()
         self.searches += 1
 
     def pressures(self, dt):
@@ -249,7 +283,7 @@ class Contact:
             self._search()
             self._next = M.steps + 20
         self.force[:] = 0.0
-        self.touching, overlap = kern.press(self.pairs, self.faces, *self._geo, M.v, M.h, self.k, self.c, self.most, self.deepest, self.force)
+        self.touching, overlap = kern.press(self.pairs, self.rest, self.faces, *self._geo, M.v, M.h, self.k, self.c, self.most, self.deepest, self.force)
         self.overlap = max(self.overlap, overlap / M.h)
         a = M.axis
         low, high = np.flatnonzero(M.ends == 1)[:1], np.flatnonzero(M.ends == 2)[:1]
