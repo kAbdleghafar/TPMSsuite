@@ -94,3 +94,18 @@ def test_no_contact_no_change():
     block = np.ones((4, 4, 6), bool)
     a, b = press(block, -0.1, contact=True), press(block, -0.1)
     assert a["stress"] == pytest.approx(b["stress"], rel=1e-9)
+
+
+def test_a_broken_corner_does_not_push_without_a_partner():
+    """Broken elements in an odd pattern, squeezed: their forces add up to zero."""
+    block = np.ones((3, 3, 3), bool)
+    M = LargeStrainModel(mask_to_mesh(block, (0.0, 0.0, 0.0), H), METAL, contact=True)
+    M.deactivate([0, 1, 4, 13, 22])
+    M.deactivate([1], keep=False)
+    rng = np.random.default_rng(1)
+    M.v[:] = -M.mesh.points * 1e5 + rng.normal(0.0, 1e3, M.v.shape)
+    M.u[:] = M.v * 1e-7
+    M._evaluate(1e-7, False)
+    f = M._fe[M.broken]
+    assert np.abs(f).max() > 1.0
+    assert np.abs(f.sum(axis=(0, 1))).max() < 1e-9 * np.abs(f).sum()

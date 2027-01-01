@@ -120,9 +120,11 @@ lies between them, as it should. The difference is 3 % at 2 % squeeze already.
 `uniaxial_test(..., contact=True)`, code in `fem/contact.py`; no friction. Written without looking at the other solver's contact.
 
 * **Crack faces.** A crack has no width, but a voxel taken out leaves a slot. So a broken voxel stays and keeps its resistance to losing
-  volume, nothing else. Its pressure acts only on faces with something behind them, and it counts only the volume these faces sweep:
-  counting the free sides too created energy, and the pressed cylinder burst at 27 % squeeze. A column with one fully broken
-  layer is as strong under pressure as the column without that layer (within 5 %), and carries nothing when pulled.
+  volume, nothing else. It pushes on pairs of opposite faces, with equal and opposite forces, and only where both are held by metal
+  or an end plane, directly or through other broken voxels. It counts only the volume these faces sweep. Simpler rules failed: counting
+  the free sides too created energy and the pressed cylinder burst at 27 % squeeze; pushing on single faces left the loads of the two
+  ends 23 % apart. A column with one fully broken layer is as strong under pressure as the column without that layer (within 5 %), and
+  carries nothing when pulled.
 * **Walls and end planes.** Outer voxel faces that overlap resist further overlap.
 * **Pressures stop at the hardness**, three times the largest flow stress.
 

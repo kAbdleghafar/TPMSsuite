@@ -2,8 +2,8 @@
 
 Broken elements
     A crack has no width, but taking an element out leaves a gap of one element. So a broken element stays and keeps its resistance
-    to losing volume, and nothing else: no tension, no shear, no friction. Its pressure acts on the faces that have metal or
-    another broken element behind them; on a free side there is nothing that could hold it. The volume counted is the one swept by these faces, so the
+    to losing volume, and nothing else: no tension, no shear, no friction. Its pressure acts on pairs of opposite faces
+    with equal and opposite forces, and only if both are held: by metal, an end plane or a row of broken elements that ends at one. The volume counted is the one swept by these faces, so the
     pressure gives back no more work than was put in. Face forces are exact integrals,
     finite however the element is distorted. A weak drag between its corners keeps loose ones from flying off; it vanishes when
     the part is pressed slowly. When it has been smeared out to several times its first
@@ -46,7 +46,8 @@ def _kernels():
                 for a in range(8):
                     x[a, i] -= mean
             full = np.zeros((8, 3))              # dV/dx = integral of N n dA over the faces
-            push = np.zeros((8, 3))              # of the held faces alone
+            push = np.zeros((8, 3))              # of pairs of opposite held faces
+            side = np.zeros((6, 3))              # area vectors of the faces
             V = 0.0
             for s in range(6):
                 a, b, c, d = local[s]
@@ -60,12 +61,17 @@ def _kernels():
                         T[i] = (0.5 - r) * (x[d, i] - x[a, i]) + (0.5 + r) * (x[c, i] - x[b, i])
                     n = (0.25 * (R[1] * T[2] - R[2] * T[1]), 0.25 * (R[2] * T[0] - R[0] * T[2]), 0.25 * (R[0] * T[1] - R[1] * T[0]))
                     V += (y[0] * n[0] + y[1] * n[1] + y[2] * n[2]) / 3.0
-                    for k in range(4):
-                        o = local[s, k]
-                        for i in range(3):
-                            full[o, i] += N[k] * n[i]
-                            if held[e, s]:
-                                push[o, i] += N[k] * n[i]
+                    for i in range(3):
+                        side[s, i] += n[i]
+                        for k in range(4):
+                            full[local[s, k], i] += N[k] * n[i]
+            for s in range(0, 6, 2):             # the two faces of a pair get equal and opposite forces
+                if held[e, s // 2]:
+                    for i in range(3):
+                        n_i = 0.125 * (side[s, i] - side[s + 1, i])
+                        for k in range(4):
+                            push[local[s, k], i] += n_i
+                            push[local[s + 1, k], i] -= n_i
             J = V / h ** 3
             if not J > 0.05:
                 worst[e] = np.inf
@@ -231,10 +237,19 @@ class Contact:
         live = M.active_host
         self.broken = np.flatnonzero(M.broken)
         if len(self.broken):
-            there, b = live | M.broken, self._behind[self.broken]
-            held = np.zeros((M.ne, 6), bool)
-            held[self.broken] = ((b >= 0) & there[b]) | (M.ends[M._cells[self.broken][:, self._local]] > 0).all(axis=2)
-            self._held = held
+            b = self._behind[self.broken].reshape(-1, 3, 2)                  # the two neighbours along each axis
+            firm = ((b >= 0) & live[b]) | (M.ends[M._cells[self.broken][:, self._local]] > 0).all(axis=2).reshape(-1, 3, 2)
+            number = np.full(M.ne + 1, -1)
+            number[self.broken] = np.arange(len(self.broken))
+            b = number[b]
+            held = (firm | (b >= 0)).all(axis=2)
+            while True:                                                      # a broken neighbour holds only if it is held itself
+                new = held & (firm | ((b >= 0) & held[b, np.arange(3)[None, :, None]])).all(axis=2)
+                if (new == held).all():
+                    break
+                held = new
+            self._held = np.zeros((M.ne, 3), bool)
+            self._held[self.broken] = held
         out = live[:, None] & ~((self._behind >= 0) & live[self._behind])
         self.faces = M._cells[np.nonzero(out)[0][:, None], self._local[np.nonzero(out)[1]]]
         self.owner = np.nonzero(out)[0]
