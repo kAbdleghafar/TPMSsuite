@@ -123,6 +123,20 @@ def test_measured_absorptivity(tool):
     assert law(1e4, 0.1, 27e-6) == pytest.approx(0.70)
 
 
+def test_316l_tracks(tmp_path, tool):
+    """316L with the values fitted on Ti-6Al-4V: depth of the two fast 260 W tracks of PMC10890519 within 15 %."""
+    spec = importlib.util.spec_from_file_location("calibrate_powderbed", TOOL.with_name("calibrate_powderbed.py"))
+    cal = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cal)
+    with open(cal.DATA_316L) as fh:
+        tracks = {t["id"]: t for t in json.load(fh)["tracks"]}
+    sim = cal.SingleTrack(tool, cuda_on_cpu.fake_cupy(tmp_path), material="316L", powder=False)
+    for i in ("N04", "N05"):
+        t = tracks[i]
+        assert sim.run(t["P_W"], t["v_m_s"], 50e-6, 55e-6, 0.68, 60e-6)[1] == pytest.approx(t["depth_um"], rel=0.15)
+    assert tool.measured_absorptivity(260.0, 1.47, 50e-6, "316L") == pytest.approx(0.28)      # the floor of the law
+
+
 def test_calibrated_track_widths(tmp_path):
     """Two of the measured tracks that the calibration did not see: width within 25 %, and the old settings far off."""
     spec = importlib.util.spec_from_file_location("calibrate_powderbed", TOOL.with_name("calibrate_powderbed.py"))
@@ -140,7 +154,8 @@ def test_calibrated_track_widths(tmp_path):
             assert old < 0.6 * r["width_um"]
 
 
-def test_prints_a_small_part_from_start_to_end(tmp_path, monkeypatch):
+@pytest.mark.parametrize("material, speed, absorbed", (("Ti-6Al-4V", "1.5", "auto"), ("316L", "0.8", "0.68")))
+def test_prints_a_small_part_from_start_to_end(tmp_path, monkeypatch, material, speed, absorbed):
     """The whole print stage of the tool, with the calibrated melt size, on a small gyroid."""
     monkeypatch.setitem(sys.modules, "cupy", cuda_on_cpu.fake_cupy(tmp_path))
     spec = importlib.util.spec_from_file_location("print_gyroid_powderbed_run", TOOL)
@@ -152,11 +167,12 @@ def test_prints_a_small_part_from_start_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(tool, "generate_powder_tile_pool", lambda *a, **k: pool(*a, **{**k, "n_tiles": 1}))   # faster
     monkeypatch.setattr(sys, "argv", [
         "x", "--cell-size", "0.2", "--repeat", "1", "--density", "0.6", "--extra-layers", "1", "--cool", "3e-5",
-        "--depth-below", "1e-4", "--frames-per-layer", "0", "--print-only", "--melt-spread", "55e-6", "--absorptivity", "auto",
-        "--depth", "60e-6", "--melt-width", "108e-6", "--out", str(tmp_path)])
+        "--depth-below", "1e-4", "--frames-per-layer", "0", "--print-only", "--melt-spread", "55e-6", "--absorptivity", absorbed,
+        "--material", material, "--v", speed, "--depth", "60e-6", "--melt-width", "108e-6", "--out", str(tmp_path)])
     tool.main()
     with np.load(tmp_path / "gyroid_printed.npz") as d:
         assert d["solid_printed"].shape == (20, 20, 20) and d["solid_printed"].mean() > 0.2
     meta = json.loads((tmp_path / "print_meta.json").read_text())
     assert meta["process"]["melt_spread_um"] == pytest.approx(55.0)
-    assert meta["process"]["absorptivity"] == pytest.approx(0.446, abs=0.002)
+    assert meta["process"]["absorptivity"] == pytest.approx(0.446 if absorbed == "auto" else float(absorbed), abs=0.002)
+    assert meta["process"]["material"] == material

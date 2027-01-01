@@ -7,6 +7,10 @@ Half of the tracks (every second one by energy per length) choose the three valu
     python tools/lbm/calibrate_powderbed.py --cpu                              # the calibrated values
     python tools/lbm/calibrate_powderbed.py --cpu --melt-spread 0 --absorptivity 0.38 --depth 28e-6   # the old ones
     python tools/lbm/calibrate_powderbed.py --cpu --track 210 1.5 38e-6        # another laser setting
+    python tools/lbm/calibrate_powderbed.py --cpu --material 316L --absorptivity auto   # 316L, nothing fitted
+
+``--material 316L`` runs the four 316L tracks without powder of PMC10890519 (Table 3, 100 um spot) with the values
+fitted on Ti-6Al-4V: a blind test of the change of alloy.
 
 ``--cpu`` compiles the kernels with g++ (about 1-6 s per track); without it they run on CuPy.
 """
@@ -26,6 +30,7 @@ from tpmsfem.process.powder import rain_powder, voxelise
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 DATA = os.path.join(ROOT, "benchmarks", "literature", "data", "wang2017_ti64_tracks.json")
+DATA_316L = os.path.join(ROOT, "benchmarks", "literature", "data", "ss316l_bare_tracks.json")
 R0_WANG = 27e-6
 
 
@@ -47,29 +52,32 @@ def load_tracks():
 class SingleTrack:
     """One track through one layer of powder on a plate, with the kernels of the printer."""
 
-    def __init__(self, tool, cp, dx=10e-6, layer=50e-6, length=300e-6, seed=3):
+    def __init__(self, tool, cp, dx=10e-6, layer=50e-6, length=300e-6, seed=3, material="Ti-6Al-4V", powder=True):
         self.cp, self.dx, self.length = cp, dx, length
         mod = cp.RawModule(code=tool._CUDA_SRC)
         self.k_calc, self.k_step, self.k_settle = (mod.get_function(k) for k in ("pb_calc_k", "pb_heat_step", "pb_settle"))
-        th = tool.make_ti64_thermal().thermal
+        th = tool.ALLOYS[material]["thermal"]().thermal
         tt, H = th.enthalpy_table(T_lo=-25.0, T_hi=8000.0, dT=1.0)
         self.tab = tuple(cp.asarray(np.asarray(a, np.float32)) for a in (H * 1e6, tt, th.conductivity(tt)))
         self.t0, self.ntab, self.Ts = float(tt[0]), len(tt), float(th.T_solidus)
         self.H25 = float(np.interp(25.0, tt, H * 1e6))
         rho_cp = th.rho * 1e12 * np.interp(tt, th.T, th.cp) * 1e-6
         self.dt = 0.8 * dx * dx / (6.0 * float((th.conductivity(tt) / rho_cp).max()))
-        self.ev = tool.evaporation_constants()
+        self.ev = tool.evaporation_constants(material)
         self.nl, self.ns = round(layer / dx), round(220e-6 / dx)
         self.nx, self.ny = round((length + 100e-6) / dx), round(300e-6 / dx)
         self.nz = self.ns + self.nl + 2
         spheres = rain_powder((0, self.nx * dx, 0, self.ny * dx), floor=0.0, layer=self.nl * dx, d50=28e-6, d_min=10e-6,
                               d_max=45e-6, seed=seed, patience=80)
         self.bed = voxelise(spheres, dx, (self.nx, self.ny, self.nl), sub=2) >= 0.45
+        self.top = self.nl if powder else 0
+        if not powder:
+            self.bed[:] = False
 
     def run(self, P, v, r0, melt_spread, absorptivity, depth, powder_k=0.02, gas_k=0.001):
         """Bead width at the plate surface and melted depth [um], averaged along the middle of the track."""
         cp, f, dx, nx, ny, nz = self.cp, np.float32, self.dx, self.nx, self.ny, self.nz
-        N, k_top = nx * ny * nz, self.ns + self.nl - 1
+        N, k_top = nx * ny * nz, self.ns + self.top - 1
         state = np.zeros((nx, ny, nz), np.int8)
         state[:, :, :self.ns] = 2
         state[:, :, self.ns:self.ns + self.nl][self.bed] = 1
@@ -94,7 +102,7 @@ class SingleTrack:
         melted = (Tp >= self.Ts) & (state == 2)
         mid = slice(round(140e-6 / dx), round(300e-6 / dx))
         m = np.asarray(melted.get() if hasattr(melted, "get") else melted)[mid]
-        return (float(m[:, :, self.ns].sum(axis=1).mean() * dx * 1e6),
+        return (float(m[:, :, self.ns if self.top else self.ns - 1].sum(axis=1).mean() * dx * 1e6),
                 float(m[:, :, :self.ns].sum(axis=2).max(axis=1).mean() * dx * 1e6))
 
 
@@ -105,6 +113,7 @@ def main():
                     help="a value, or 'auto': the measured law of the printer (0.66-0.70 on the 28 tracks)")
     ap.add_argument("--depth", type=float, default=60e-6)
     ap.add_argument("--track", type=float, nargs=3, metavar=("P", "V", "R0"), help="one track [W, m/s, m] instead")
+    ap.add_argument("--material", choices=("Ti-6Al-4V", "316L"), default="Ti-6Al-4V")
     ap.add_argument("--cpu", action="store_true")
     args = ap.parse_args()
     if args.cpu:
@@ -115,15 +124,25 @@ def main():
         cp = fake_cupy(pathlib.Path(tempfile.mkdtemp()))
     else:
         import cupy as cp
-    sim = SingleTrack(printer(), cp)
+    steel = args.material == "316L"
+    sim = SingleTrack(printer(), cp, material=args.material, powder=not steel or bool(args.track))
     law = printer().measured_absorptivity
 
     def par(P, v, r0):
-        return args.melt_spread, law(P, v, r0) if args.absorptivity == "auto" else args.absorptivity, args.depth
+        return args.melt_spread, law(P, v, r0, args.material) if args.absorptivity == "auto" else args.absorptivity, args.depth
 
     if args.track:
         w, d = sim.run(*args.track, *par(*args.track))
         print(f"bead width {w:.0f} um, depth {d:.0f} um")
+        return
+    if steel:
+        with open(DATA_316L) as fh:
+            data = json.load(fh)
+        for t in data["tracks"]:
+            laser = (t["P_W"], t["v_m_s"], 0.5e-6 * data["spot_um"])
+            w, d = sim.run(*laser, *par(*laser))
+            print(f"{t['id']:>4} {t['P_W']:4d} W {t['v_m_s']:5.2f} m/s  absorbed {par(*laser)[1]:.2f}  width {w:4.0f} "
+                  f"({t['width_um']:3d} measured)  depth {d:4.0f} ({t['depth_um']:3d} measured) um", flush=True)
         return
     rows, fitted = load_tracks()
     ratio = {True: [], False: []}

@@ -34,7 +34,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from tpmsfem.backend import asnumpy, set_backend
-from tpmsfem.fem.materials import Material, TI6AL4V_LPBF, ThermalProperties
+from tpmsfem.fem.materials import Material, SS316L, TI6AL4V_LPBF, ThermalProperties
 from tpmsfem.geometry import TPMS
 from tpmsfem.process.meltpool import AlloyEvaporation, Vapour
 from tpmsfem.process.powder import rain_powder, voxelise
@@ -440,23 +440,47 @@ def make_ti64_thermal():
     return Material(name="Ti-6Al-4V", E=110_000.0, nu=0.32, yield_stress=950.0, hardening=1_000.0, thermal=th)
 
 
-def measured_absorptivity(P, v, r0):
-    """Share of the laser power Ti-6Al-4V absorbs, from the calorimetry of Ye et al. (LLNL-JRNL-763217, eq. 6):
-    0.70 (1 - exp(-0.66 x)) with x = Am P / (pi Hm v r0^2), Am = 0.26, Hm = 5233 J/cm^3 (their Table 1). ``P`` [W],
+def make_316l_thermal():
+    """Solid 9.23 + 0.0139 T and liquid 5.5 + 0.0133 T W/m/K, solid 415 + 0.1838 T and liquid 830 J/kg/K (T in K), latent
+    heat 2.6e5 J/kg, 7950 kg/m^3, 1658-1723 K: the 316L values listed with the tracks of ``--material 316L`` in
+    ``calibrate_powderbed.py`` (PMC10890519, Table 2)."""
+    T = np.array([25.0, 1385.0, 1450.0, 2817.0, 6000.0])
+    k = np.array([13.4, 32.3, 28.4, 46.6, 46.6])
+    cp_arr = np.array([470.0, 720.0, 830.0, 830.0, 830.0])
+    th = ThermalProperties.from_si(T, k, cp_arr, 7950.0, 2.6e5, 1385.0, 1450.0)
+    return Material(name="316L", E=SS316L.E, nu=SS316L.nu, yield_stress=SS316L.yield_stress, hardening=SS316L.hardening,
+                    thermal=th)
+
+
+# per alloy: thermal model, mechanical preset, thermal expansion [1/K], solidus [C], minimum measured absorptivity and
+# melting enthalpy [J/m^3] of Ye et al. (Table 1), the two dominant vapours. The 316L vapours, expansion and strength
+# are typical handbook values, and its stress relaxation still uses the 800 C of Ti-6Al-4V: not calibrated
+ALLOYS = {
+    "Ti-6Al-4V": dict(thermal=make_ti64_thermal, mech=TI6AL4V_LPBF, alpha=9.5e-6, T_melt=1605.0, Am=0.26, Hm=5.233e9, vapours=(
+        Vapour("Ti", x=0.864, T_boil=3287.0, H_vap=425000.0, M=0.04787),
+        Vapour("Al", x=0.100, T_boil=2470.0, H_vap=294000.0, M=0.02698))),
+    "316L": dict(thermal=make_316l_thermal, mech=SS316L, alpha=18e-6, T_melt=1385.0, Am=0.28, Hm=8.999e9, vapours=(
+        Vapour("Fe", x=0.66, T_boil=2861.0, H_vap=340000.0, M=0.05585),
+        Vapour("Cr", x=0.18, T_boil=2671.0, H_vap=339500.0, M=0.05200))),
+}
+
+
+def measured_absorptivity(P, v, r0, material="Ti-6Al-4V"):
+    """Share of the laser power an alloy absorbs, from the calorimetry of Ye et al. (LLNL-JRNL-763217, eq. 6), one law for
+    Ti-6Al-4V, 316L and In625: 0.70 (1 - exp(-0.66 x)) with x = Am P / (pi Hm v r0^2), and not below Am, the smallest
+    value they measured (their Table 1: Am = 0.26, Hm = 5233 J/cm^3 for Ti-6Al-4V; 0.28 and 8999 for 316L). ``P`` [W],
     ``v`` [m/s], ``r0`` 1/e^2 beam radius [m]. Fitted above the start of keyhole melting (x about 1 to 12); near
     x = 1-2 their data scatter by about 0.1."""
-    x = 0.26 * P / (np.pi * 5.233e9 * v * r0 ** 2)
-    return float(0.70 * (1.0 - np.exp(-0.66 * x)))
+    a = ALLOYS[material]
+    x = a["Am"] * P / (np.pi * a["Hm"] * v * r0 ** 2)
+    return float(max(a["Am"], 0.70 * (1.0 - np.exp(-0.66 * x))))
 
 
-def evaporation_constants():
-    """Ti and Al (the dominant vapours of Ti-6Al-4V): for each its pressure factor, H_vap / R, 1 / T_boil and flux
-    factor, in the order the kernels take them."""
+def evaporation_constants(material="Ti-6Al-4V"):
+    """The two dominant vapours of the alloy: for each its pressure factor, H_vap / R, 1 / T_boil and flux factor, in the
+    order the kernels take them."""
     R_GAS = 8.314462618
-    ev = AlloyEvaporation(components=(
-        Vapour("Ti", x=0.864, T_boil=3287.0, H_vap=425000.0, M=0.04787),
-        Vapour("Al", x=0.100, T_boil=2470.0, H_vap=294000.0, M=0.02698),
-    ))
+    ev = AlloyEvaporation(components=ALLOYS[material]["vapours"])
     out = []
     for c in ev.components:
         out += [c.x * c.gamma * ev.p0, c.H_vap / R_GAS, 1.0 / (c.T_boil + 273.15),
@@ -584,7 +608,7 @@ def run_print_and_test(args):
     nz_slab = n_sub + nz_layer + 2
     k_top_active = n_sub + nz_layer - 1
 
-    mat = make_ti64_thermal()
+    mat = ALLOYS[args.material]["thermal"]()
     th = mat.thermal
     tt, HH = th.enthalpy_table(T_lo=-25.0, T_hi=8000.0, dT=1.0)
     HH_si = (HH * 1e6).astype(np.float32)
@@ -630,7 +654,7 @@ def run_print_and_test(args):
                 np.float32(dt * mu_tj), np.float32(dt * gamma_tj),
             ))
 
-    ev_pref0, ev_B0, ev_invTb0, ev_mLv0, ev_pref1, ev_B1, ev_invTb1, ev_mLv1 = evaporation_constants()
+    ev_pref0, ev_B0, ev_invTb0, ev_mLv0, ev_pref1, ev_B1, ev_invTb1, ev_mLv1 = evaporation_constants(args.material)
 
     mod = cp.RawModule(code=_CUDA_SRC)
     k_calc = mod.get_function("pb_calc_k")
@@ -937,7 +961,7 @@ def run_print_and_test(args):
             part_low_um=shape["low_cells"] * dx * 1e6, aligned=al, as_scanned=raw,
         ),
         process=dict(
-            P_W=args.P, absorptivity=args.absorptivity, v_m_s=args.v, r0_um=args.r0 * 1e6, melt_spread_um=args.melt_spread * 1e6,
+            material=args.material, P_W=args.P, absorptivity=args.absorptivity, v_m_s=args.v, r0_um=args.r0 * 1e6, melt_spread_um=args.melt_spread * 1e6,
             hatch_um=args.hatch * 1e6, contour=bool(args.contour or args.melt_width),
             melt_width_um=args.melt_width * 1e6, z_comp_um=args.z_comp * 1e6,
             powder_k=args.powder_k, powder_packing=mean_pack,
@@ -993,7 +1017,7 @@ def run_residual_stress_stage(args):
         dx_rs = dx_m
 
     print("\n" + "=" * 72, flush=True)
-    print(f"GPU 3-D J2 AS-BUILT RESIDUAL STRESS SOLVE (Ti-6Al-4V, h_fem={dx_rs*1e6:.1f} um, "
+    print(f"GPU 3-D J2 AS-BUILT RESIDUAL STRESS SOLVE ({args.material}, h_fem={dx_rs*1e6:.1f} um, "
           f"grid={s_rs.shape}, solid={int(s_rs.sum()):,} vox)", flush=True)
     print("=" * 72, flush=True)
 
@@ -1006,11 +1030,11 @@ def run_residual_stress_stage(args):
     )
     rs = solve_residual_stress(
         lbm_proxy,
-        TI6AL4V_LPBF,
-        alpha_cte=9.5e-6,
+        ALLOYS[args.material]["mech"],
+        alpha_cte=ALLOYS[args.material]["alpha"],
         T_relax=800.0,
         T0=args.T0,
-        T_melt=1605.0,
+        T_melt=ALLOYS[args.material]["T_melt"],
         fill_threshold=0.5,
         coarsen=1,
         layer_mm=args.rs_layer * 1e3,
@@ -1101,28 +1125,28 @@ def run_mech_stage(args):
 
     strains = tuple(float(v) for v in args.strains.split(","))
     print("\n" + "=" * 72, flush=True)
-    print(f"GPU J2 ELASTOPLASTIC COMPRESSION TESTS (Ti-6Al-4V, h_fem={h_fem*1e3:.0f} um)", flush=True)
+    print(f"GPU J2 ELASTOPLASTIC COMPRESSION TESTS ({args.material}, h_fem={h_fem*1e3:.0f} um)", flush=True)
     print("=" * 72, flush=True)
 
     def _s02(v):
         return f"{v:.1f} MPa" if v is not None else "n/a"
 
     res_cad = uniaxial_compression_test(
-        s_cad_m, h_fem, TI6AL4V_LPBF, strain_steps=strains, solver="gmg", tol=args.fem_tol, verbose=False,
+        s_cad_m, h_fem, ALLOYS[args.material]["mech"], strain_steps=strains, solver="gmg", tol=args.fem_tol, verbose=False,
     )
     print(f"[CAD]         rho={res_cad.relative_density:.3f} | E={res_cad.E_eff_MPa/1e3:.2f} GPa | "
           f"sig02={_s02(res_cad.sigma_02_MPa)} | peak={res_cad.sigma_peak_MPa:.1f} MPa ({res_cad.seconds:.1f}s)", flush=True)
 
     res_ab = uniaxial_compression_test(
-        s_ab_m, h_fem, TI6AL4V_LPBF, strain_steps=strains, solver="gmg", tol=args.fem_tol, verbose=False,
+        s_ab_m, h_fem, ALLOYS[args.material]["mech"], strain_steps=strains, solver="gmg", tol=args.fem_tol, verbose=False,
     )
     print(f"[AS-BUILT]    rho={res_ab.relative_density:.3f} | E={res_ab.E_eff_MPa/1e3:.2f} GPa | "
           f"sig02={_s02(res_ab.sigma_02_MPa)} | peak={res_ab.sigma_peak_MPa:.1f} MPa | "
           f"pores={res_ab.n_pores} ({res_ab.pore_fraction*100:.2f}%) ({res_ab.seconds:.1f}s)", flush=True)
 
     res_ab_rs = uniaxial_compression_test(
-        s_ab_m, h_fem, TI6AL4V_LPBF, strain_steps=strains, T_peak_grid=tp_m,
-        layer_mm=args.rs_layer * 1e3, alpha_cte=9.5e-6, T_relax=800.0, T0=args.T0,
+        s_ab_m, h_fem, ALLOYS[args.material]["mech"], strain_steps=strains, T_peak_grid=tp_m,
+        layer_mm=args.rs_layer * 1e3, alpha_cte=ALLOYS[args.material]["alpha"], T_relax=800.0, T0=args.T0,
         solver="gmg", tol=args.fem_tol, verbose=False,
     )
     print(f"[AS-BUILT+RS] rho={res_ab_rs.relative_density:.3f} | E={res_ab_rs.E_eff_MPa/1e3:.2f} GPa | "
@@ -1170,9 +1194,11 @@ def main():
     ap.add_argument("--rkl2-stages", type=int, default=0,
                     help="RKL2 super-time-stepping stages (0=explicit, 10 recommended for dx=5 um)")
     ap.add_argument("--layer", type=float, default=50e-6)
+    ap.add_argument("--material", choices=sorted(ALLOYS), default="Ti-6Al-4V",
+                    help="the melt spread and depth were fitted on Ti-6Al-4V; 316L uses them unchanged")
     ap.add_argument("--P", type=float, default=210.0)
     ap.add_argument("--absorptivity", type=lambda q: q if q == "auto" else float(q), default=0.38,
-                    help="absorbed share of the laser power, or 'auto': measured law for Ti-6Al-4V (measured_absorptivity)")
+                    help="absorbed share of the laser power, or 'auto': measured law (measured_absorptivity)")
     ap.add_argument("--v", type=float, default=1.5)
     ap.add_argument("--r0", type=float, default=38e-6)
     ap.add_argument("--depth", type=float, default=28e-6)
@@ -1211,7 +1237,7 @@ def main():
     ap.add_argument("--out", default="/content/gyroid_pb_10um")
     args = ap.parse_args()
     if args.absorptivity == "auto":
-        args.absorptivity = measured_absorptivity(args.P, args.v, args.r0)
+        args.absorptivity = measured_absorptivity(args.P, args.v, args.r0, args.material)
         print(f"Absorbed share of the laser power from the measured law: {args.absorptivity:.2f}", flush=True)
     if args.rs_only:
         run_residual_stress_stage(args)
