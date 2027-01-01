@@ -42,7 +42,7 @@ A uniform bar stays uniform until thinning outruns hardening, so its largest loa
 | Stand-in, ends free to thin | 864.1 MPa at 15.2 % | 864.9 MPa at 15.2 % |
 
 * **Passed: the peak load is within 0.15 % of theory** for all three curves. Then the middle thins and the load falls.
-* **Clamped ends bring the peak forward**, to 12.7 %; a bar twice as long peaks at 14.3 %, and with ends free to thin at 15.2 %. The
+* **Clamped ends bring the peak forward**, to 12.7 %; a bar twice as long peaks at 14.2 %, and with ends free to thin at 15.2 %. The
   curve is flat there: between 11.3 and 13.8 % it stays within 0.1 % of its peak.
 * A quarter of the speed changes the peak by 0.1 MPa and the load at 25 % stretch by 4 %.
 * **The load late in the neck depends on the voxels**: 544 MPa at 25 % with 0.10 mm, 498 MPa with 0.0625 mm. At 30 % a few elements
