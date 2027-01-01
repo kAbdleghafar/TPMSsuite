@@ -76,4 +76,4 @@ fidelity, benchmark credibility).
 
 12. Homogenisation-based multiscale (FE²) for graded lattices.
 13. Gradient-based lattice-density optimisation (adjoint is cheap with the matrix-free operator).
-14. Geometric non-linearity (lattice buckling under compression). Also needed, with contact, for the load drop after cracking.
+14. Geometric non-linearity: explicit large-strain solver **started** ([large_strain.md](large_strain.md)): pulled bar done, contact and voxel-independent fracture next.
