@@ -464,6 +464,26 @@ bash tools/lbm/run_steel_tracks_gpu.sh     # five tracks on a GPU, into steel_tr
   `--absorptivity 1.0 --melt-spread 60e-6 --depth 45e-6` it gives 101 x 41, 115 x 56 and 120 x 65 um. That absorption is a fitted
   number that makes up for the missing flow, not a physical one.
 
+### The steel gyroids again, with the track size of the flow solver
+
+```bash
+python benchmarks/literature/carraturo_gyroid.py --P 200 --absorptivity 1.0 --melt-spread 60e-6 --depth 45e-6 --out c200
+```
+
+![CT slices of the printed parts above the slices of these prints](img/carraturo_gyroid.png)
+
+| Laser | Metal in the slice, CT | Before | With the flow-solver track size | Overlap before | Overlap now | Closed pores: CT, model |
+|---|---|---|---|---|---|---|
+| 150 W | 2.35 mm2 | 0.98-1.03 mm2 | 1.90-2.06 mm2 | 39-40 % | 68-73 % | 0.18 %, 4.3 % |
+| 200 W | 2.46 mm2 | 1.54-1.68 mm2 | 2.13-2.30 mm2 | 58-62 % | 73-77 % | 0.08 %, 1.8 % |
+| 250 W | 2.61 mm2 | 1.87-2.04 mm2 | 2.27-2.45 mm2 | 69-72 % | 77-83 % | 0.01 %, 0.6 % |
+
+* The track size comes from the flow solver, not from these CT slices. The scan path is that of the first runs.
+* **Overhanging and steep walls now fit to within about 45 um** of the CT outline on average. The upward-facing sides do not: the
+  real metal stands about 90-125 um beyond the drawing there, the model's 20-45 um.
+* **The pores are still far too many**, 20 to 50 times the measured share.
+* The scan path and the height of the CT slice are assumed, as above. One slice per part is no test of the whole shape.
+
 ## Limits
 
 * The melt settles vertically only. Capillary levelling between columns is missing, so surfaces come out
