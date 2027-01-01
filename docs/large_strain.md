@@ -110,11 +110,26 @@ lies between them, as it should. The difference is 3 % at 2 % squeeze already.
 * The constants of `BaoWierzbicki` are those of Table 4 of Li et al. **The jump at a triaxiality of 0.3, from 0.44 to 0.07, is in
   their equation 16 as printed**, not a typing error here. It sits just below uniaxial tension (0.33), so small
   changes of the stress state decide whether a voxel cracks early or late.
-* Li et al. follow a crack after it starts with a fracture energy of 1 N/mm and a length of 0.5 mm (Table 4). We take the voxel out at once,
-  which makes cracking depend on the voxel size. Not fixed yet.
+* Li et al. follow a crack after it starts with a fracture energy of 1 N/mm (Table 4). `uniaxial_test(..., law=..., energy=1.0)` does
+  the same: at full damage a voxel does not vanish but loses its strength over a fixed displacement, so that a crack costs the same
+  energy per area in voxels of any size (tested with 0.1 and 0.025 mm). The strain up to full damage still depends on the voxel size. How
+  much that matters in a whole part has not been checked yet.
+
+## Contact
+
+`uniaxial_test(..., contact=True)`, code in `fem/contact.py`; no friction. Written without looking at the other solver's contact.
+
+* **Crack faces.** A crack has no width, but a voxel taken out leaves a slot. So a broken voxel stays and keeps its resistance to losing
+  volume, nothing else. Its pressure acts only on faces with something behind them. A column with one fully broken layer keeps 97 to
+  99 % of its strength when pressed and carries nothing when pulled.
+* **Walls and end planes.** Outer voxel faces that overlap push each other apart.
+* **Pressures stop at the hardness**, three times the largest flow stress. Without this limit loose corners were shot off at
+  several km/s and wrecked whole voxels.
+
+Runs of the pressed cylinder and the printed gyroid with contact are not finished.
 
 ## Still to do, in this order
 
-2. Contact.
-3. Fracture limit that does not depend on the voxel size.
-4. The lattice of Li et al., with contact, against their test: 109 MPa at 8 %, 31 % lost by 14 %.
+1. Pressed cylinder and printed gyroid with contact, against the other solver.
+2. Voxel sizes compared with the fracture energy.
+3. The lattice of Li et al., with contact, against their test: 109 MPa at 8 %, 31 % lost by 14 %.

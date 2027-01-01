@@ -70,3 +70,26 @@ def test_part_with_printing_stress_and_a_broken_off_corner():
                                   solver="direct")
     assert r.with_residual_stress and r.first_crack_strain > 0.01
     assert np.isfinite(r.stresses_MPa).all() and r.cracked_share[-1] > 0.0
+
+
+def test_softening_takes_the_same_energy_per_crack_area_in_any_voxel_size():
+    """One layer of a pulled bar is weaker and breaks; its softening must cost the fracture energy, coarse or fine."""
+    pytest.importorskip("numba")
+    from tpmsfem.fem.fracture import Damage
+    from tpmsfem.fem.large_strain import LargeStrainModel
+    from tpmsfem.fem.materials import Material
+    from tpmsfem.mesh.voxel import mask_to_mesh
+    flat = Material("flat", 110_000.0, 0.3, yield_stress=800.0, hardening=0.0, density=4.43e-9)
+    for h in (0.1, 0.025):
+        M = LargeStrainModel(mask_to_mesh(np.ones((1, 1, 1), bool), (0, 0, 0), h), flat)
+        D = Damage(M, JohnsonCookFracture(0.05, 0.0, 0.0), energy=1.0)
+        X, work, old = M.mesh.points, [], np.zeros((8, 3))
+        for e in np.linspace(0.0, 0.05 + 3.0 * 2.0 / 800.0 / h, 3001):
+            M.u[:] = X * (np.array([np.exp(-e / 2), np.exp(-e / 2), np.exp(e)]) - 1.0)        # constant volume
+            M._evaluate(0.0, False)
+            D.update()
+            work.append((M._fe[0] * (M.u - old)[M.mesh.cells[0]]).sum())
+            old = M.u.copy()
+        assert D.lost[0] >= 1.0 and abs(work[-1]) < 1e-12
+        softening = sum(work) - h ** 3 * (800.0 * 0.05 + 800.0 ** 2 / (6.0 * flat.mu))      # less plastic work before, and elastic energy
+        assert softening / h ** 2 == pytest.approx(1.0, rel=0.04)           # N/mm

@@ -6,6 +6,10 @@ apart (high ``eta``) crack after much less plastic strain than sheared ones, and
 
 The fracture strain belongs to a material *and* an element size: a strain that concentrates is larger in smaller
 elements. Use the constants with elements close to the size they were fitted for, or refit them.
+
+With a fracture energy (``Damage(..., energy=)``, large-strain solver only) an element does not vanish at ``D = 1`` but softens over a plastic
+*displacement*, strain times element size, chosen so that a crack takes the same energy per area in elements of any size. What
+is left of the size dependence is the strain up to ``D = 1``.
 """
 from __future__ import annotations
 
@@ -72,13 +76,20 @@ def triaxiality(sig) -> np.ndarray:
 class Damage:
     """The damage sum of every element of a :class:`~tpmsfem.fem.model.SolidModel` (element means of stress and plastic strain).
 
-    Plastic strain from before the tracker was made, such as that of printing, does not count."""
+    Plastic strain from before the tracker was made, such as that of printing, does not count. ``energy``: fracture energy [N/mm]; from
+    ``D = 1`` on the stress falls to zero in a straight line over the plastic displacement ``2 energy / flow stress`` at ``D = 1``.
+    Pressure is not reduced, a crack can be pressed shut. ``lost`` is the share of its strength an element has lost."""
 
-    def __init__(self, model, law):
+    def __init__(self, model, law, energy: Optional[float] = None):
         if not model.plastic:
             raise ValueError("ductile fracture needs a material that yields")
+        if energy is not None and not hasattr(model, "intact"):
+            raise ValueError("softening with a fracture energy needs the large-strain solver")
+        self.energy, self.lost = energy, np.zeros(model.ne)
+        self._table = None if energy is None else model.material.flow_table()
         self.model, self.law = model, law
         self.D = np.zeros(model.ne)
+        self._slope = np.zeros(model.ne)                      # strength lost per plastic strain
         self._alpha = self._mean_alpha()
 
     def _mean_alpha(self):
@@ -90,13 +101,21 @@ class Damage:
         step = np.maximum(alpha - self._alpha, 0.0)
         eps_f = self.law.strain(triaxiality(self.model.stress().mean(axis=1)))
         act = self.model.active_host
-        self.D[act] += (step / eps_f)[act]
+        add = np.where(act, step / eps_f, 0.0)
+        self.D += add
+        if self.energy is not None:
+            over = np.where(self.D >= 1.0, step * np.clip((self.D - 1.0) / np.maximum(add, 1e-300), 0.0, 1.0), 0.0)     # strain past D = 1
+            hit = np.flatnonzero(over > 0.0)
+            first = hit[before[hit] < 1.0]
+            self._slope[first] = self.model.h * self._table(alpha[first]) / (2.0 * self.energy)
+            self.lost[hit] += over[hit] * self._slope[hit]
+            self.model.intact[hit] = np.maximum(1.0 - self.lost[hit], 0.0)
         self._alpha = alpha
         return before
 
     def cracked(self) -> np.ndarray:
-        """Elements still in the model whose damage has reached 1."""
-        return np.flatnonzero(self.model.active_host & (self.D >= 1.0))
+        """Elements still in the model whose damage has reached 1, with a fracture energy those that have lost all strength."""
+        return np.flatnonzero(self.model.active_host & (self.D >= 1.0 if self.energy is None else self.lost >= 1.0))
 
 
 def share_to_crack(before: np.ndarray, after: np.ndarray) -> Optional[float]:

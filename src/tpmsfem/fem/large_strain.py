@@ -84,7 +84,7 @@ def _kernels():
         return sy[i] + s * (a - ep[i]), s, ep[i + 1]
 
     @nb.njit(cache=True, parallel=True)
-    def forces(u, v, dt, cells, alive, g, w, mu, K, visc, ep, sy, tail, Cpi, alpha, lnJ, fe, sig, keep_sig, worst):
+    def forces(u, v, dt, cells, alive, g, w, mu, K, visc, ep, sy, tail, Cpi, alpha, lnJ, fe, sig, keep_sig, worst, intact):
         """Nodal forces of every element; updates the plastic state. Returns the largest squared gradient ratio and the
         number of elements turned inside out."""
         ne = len(cells)
@@ -193,7 +193,10 @@ def _kernels():
                 if keep_sig:
                     sig[e, q, 0], sig[e, q, 1], sig[e, q, 2] = s00 / J + p, s11 / J + p, s22 / J + p
                     sig[e, q, 3], sig[e, q, 4], sig[e, q, 5] = s01 / J, s12 / J, s02 / J
-                pj = p * J
+                left = intact[e]                 # share of its strength after damage; pressure is not reduced
+                if left < 1.0:
+                    s00, s11, s22, s01, s12, s02 = left * s00, left * s11, left * s22, left * s01, left * s12, left * s02
+                pj = (p * left if p > 0.0 else p) * J
                 s00 += pj
                 s11 += pj
                 s22 += pj
@@ -289,6 +292,7 @@ class LargeStrainModel:
         self._steep = np.ones(self.ne)               # squared gradient ratio of every element
         self._sig = np.zeros((self.ne, 8, 6))
         self.active_host = np.ones(self.ne, bool)
+        self.intact = np.ones(self.ne)                    # strength left, set by a damage law; stress() gives that of the metal between cracks
         self.fixed = np.zeros((self.nn, 3), bool)
         self.velocity = np.zeros((self.nn, 3))
         self.ends = np.zeros(self.nn, np.int64)           # 1 and 2: the faces whose pull is recorded
@@ -345,7 +349,7 @@ class LargeStrainModel:
         ep, sy, tail = self._tab
         m2, bad = _kernels().forces(self.u, self.v, dt, self._cells, self.active_host, self._g, self._w, self.material.mu,
                                     self.material.bulk, self._visc, ep, sy, tail, self._Cpi, self._alpha, self._lnJ, self._fe,
-                                    self._sig, keep, self._steep)
+                                    self._sig, keep, self._steep, self.intact)
         self.inverted += int(bad)
         if bad and (self.contact is None or self.inverted > 0.01 * self.ne):
             raise FloatingPointError(f"{bad} elements turned inside out at t = {self.time:.3e} s")
@@ -410,12 +414,12 @@ def considere(material: Material, upto: float = 0.6):
 
 
 def uniaxial_test(solid, h: float, material: Material, to: float, *, speed: float = 5000.0, samples: int = 100, symmetric: bool = False,
-                  clamped: bool = True, area: Optional[float] = None, law=None, damage_every: int = 50, watch=None, verbose: bool = False, **options) -> dict:
+                  clamped: bool = True, area: Optional[float] = None, law=None, energy: Optional[float] = None, damage_every: int = 50, watch=None, verbose: bool = False, **options) -> dict:
     """Pull (``to > 0``) or press (``to < 0``) a voxel part along z to the overall strain ``to``.
 
     ``speed`` is that of the moving end [mm/s], reached smoothly over the first 0.5 % of strain. ``clamped``: the ends cannot slide
     sideways. ``symmetric``: the mask is one eighth of the part, with mirror planes at x = 0, y = 0 and z = 0; the strain is then
-    that of the whole part. ``law``: a fracture law; elements whose damage reaches 1 are taken out. ``watch(model)`` is called at every sample.
+    that of the whole part. ``law``: a fracture law; elements whose damage reaches 1 are taken out; with a fracture ``energy`` [N/mm] they soften first, see :class:`~tpmsfem.fem.fracture.Damage`. ``watch(model)`` is called at every sample.
 
     Returned per sample: ``strain``; ``stress``, load per ``area`` [mm^2], by default the section of the mask's box; ``imbalance``, difference between the two ends over the peak load; ``kinetic_share`` of the internal work;
     ``cracked_share`` of the elements; ``added_mass``, see the model. Without ``contact=True`` the load is too low once walls meet."""
@@ -447,7 +451,7 @@ def uniaxial_test(solid, h: float, material: Material, to: float, *, speed: floa
         return x * x * (3.0 - 2.0 * x)
 
     total = abs(to) * H / speed + 0.5 * ramp
-    damage = Damage(model, law) if law is not None else None
+    damage = Damage(model, law, energy) if law is not None else None
     rows = []
     for k in range(samples):
         if damage is None:
