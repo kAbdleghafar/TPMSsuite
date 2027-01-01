@@ -57,7 +57,7 @@ used from test 2 on, and its theory is indeed 860.9 MPa (856.3 MPa with elastic 
 python benchmarks/large_strain_bar.py --metal standin
 ```
 
-## Tests 2 and 3: small parts with pores, against another solver
+## Tests 2 to 4: parts with pores and a printed gyroid, against another solver
 
 The other solver is the explicit finite-element code of the repository cg-hea-tpms. Shapes, pore positions, hardening curve and break
 rule (a voxel is taken out at a mean plastic strain of 0.62) were passed on as numbers; its code was not looked at. Voxels of 0.025 mm
@@ -70,11 +70,19 @@ in both, ends held, no contact.
 | Pressed cylinder, pore set 0 | 1338 MPa | 1335 MPa | 23.4 % | 23.6 % |
 | Pressed cylinder, pore set 1 | | 1378 MPa | 25.1 % | 25.2 % |
 | Pressed cylinder, pore set 2 | | 1329 MPa | 23.9 % | 24.0 % |
+| Pressed printed gyroid, no pores | 132.1 MPa | 131.8 MPa | 15.1 % | 15.0 % |
 
-* **Passed.** Peaks agree within 1 %, the pressed cylinders break at the same squeeze within 0.2 points. The pulled parts break 1 to 1.5
+![Load curves of the four parts in both solvers](img/large_strain_parts_curves.png)
+
+![The pressed printed gyroid at 0, 10 and 18 % squeeze](img/large_strain_gyroid.png)
+
+* **Passed.** Peaks agree within 1 %, the pressed parts break at the same squeeze within 0.2 points. The pulled parts break 1 to 1.5
   points earlier here because the other solver pulled too fast: repeated there at a quarter of its speed, the bar loses 10 % at 17.9 %
   and peaks at 851 MPa per area of metal (here 17.6 % and 850 MPa), the plate at 8.3 % and 654 MPa (here 8.1 % and 655 MPa).
 * **A quarter of the speed** gives the same cylinder: 1334 MPa and 23.4 %.
+* **The gyroid** (2 x 2 x 2 cells, 288,245 voxels, the shape from the simulated print) was run at one speed only, 8000 mm/s. The loads at its
+  two ends differ by up to 3.3 % and motion holds up to 2.6 % of the energy, more than in the small parts. 0.5 % of the voxels are broken at
+  18 %. Without contact the load after the collapse is too low.
 * **Loads are divided by pi R^2, but voxels do not fill a circle exactly.** Those of the bar fill 3.4 % more, so 884 MPa is 854 MPa
   per area of metal, just below the theory for this curve. Those of the cylinder fill 1 % less.
 * **Extra mass.** The few voxels that are badly distorted would set the time step of the whole part. They get extra mass instead, up to
@@ -107,7 +115,6 @@ lies between them, as it should. The difference is 3 % at 2 % squeeze already.
 
 ## Still to do, in this order
 
-1. Printed gyroid without pores (running).
 2. Contact.
 3. Fracture limit that does not depend on the voxel size.
 4. The lattice of Li et al., with contact, against their test: 109 MPa at 8 %, 31 % lost by 14 %.
