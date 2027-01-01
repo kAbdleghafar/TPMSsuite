@@ -83,16 +83,21 @@ def _kernels():
         return sy[i] + s * (a - ep[i]), s, ep[i + 1]
 
     @nb.njit(cache=True, parallel=True)
-    def forces(u, v, dt, cells, alive, g, w, mu, K, visc, ep, sy, tail, Cpi, alpha, lnJ, fe, sig, keep_sig):
+    def forces(u, v, dt, cells, alive, g, w, mu, K, visc, ep, sy, tail, Cpi, alpha, lnJ, fe, sig, keep_sig, worst):
         """Nodal forces of every element; updates the plastic state. Returns the largest squared gradient ratio and the
         number of elements turned inside out."""
         ne = len(cells)
-        worst = np.ones(ne)
+        worst[:] = 1.0
         bad = np.zeros(ne, np.int64)
         r23 = np.sqrt(2.0 / 3.0)
+        gt = np.ascontiguousarray(g.transpose(0, 2, 1))
         for e in nb.prange(ne):
             if not alive[e]:
                 continue
+            U = np.empty((3, 8))
+            for a in range(8):
+                n = cells[e, a]
+                U[0, a], U[1, a], U[2, a] = u[n, 0], u[n, 1], u[n, 2]
             F = np.empty((8, 3, 3))
             H = np.empty((8, 3, 3))              # F^-T
             Jq = np.empty(8)
@@ -100,10 +105,9 @@ def _kernels():
             for q in range(8):
                 for i in range(3):
                     for j in range(3):
-                        s = 1.0 if i == j else 0.0
-                        for a in range(8):
-                            s += u[cells[e, a], i] * g[q, a, j]
-                        F[q, i, j] = s
+                        F[q, i, j] = (1.0 if i == j else 0.0) + (
+                            U[i, 0] * gt[q, j, 0] + U[i, 1] * gt[q, j, 1] + U[i, 2] * gt[q, j, 2] + U[i, 3] * gt[q, j, 3]
+                            + U[i, 4] * gt[q, j, 4] + U[i, 5] * gt[q, j, 5] + U[i, 6] * gt[q, j, 6] + U[i, 7] * gt[q, j, 7])
                 f = F[q]
                 c00 = f[1, 1] * f[2, 2] - f[1, 2] * f[2, 1]
                 c01 = f[1, 2] * f[2, 0] - f[1, 0] * f[2, 2]
@@ -136,7 +140,7 @@ def _kernels():
             A = np.empty((3, 3))
             for q in range(8):
                 f, hq, J = F[q], H[q], Jq[q]
-                c = J ** (-2.0 / 3.0)
+                c = 1.0 / np.cbrt(J) ** 2
                 C0, C1, C2, C3, C4, C5 = (Cpi[e, q, 0], Cpi[e, q, 1], Cpi[e, q, 2], Cpi[e, q, 3], Cpi[e, q, 4], Cpi[e, q, 5])
                 for i in range(3):               # A = F Cp^-1,  b = J^-2/3 A F^T
                     A[i, 0] = f[i, 0] * C0 + f[i, 1] * C3 + f[i, 2] * C5
@@ -246,9 +250,15 @@ class LargeStrainModel:
     """A voxel mesh of one metal that may change shape by any amount.
 
     ``plastic_strain()``, ``stress()``, ``ne``, ``plastic``, ``active_host`` and ``deactivate()`` are those of ``SolidModel``, so that
-    :class:`~tpmsfem.fem.fracture.Damage` works with either."""
+    :class:`~tpmsfem.fem.fracture.Damage` works with either.
 
-    def __init__(self, mesh, material: Material, *, bulk_viscosity: float = 0.06, safety: float = 0.9):
+    Explicit steps are as short as the most distorted element demands. Elements that demand less than ``1 / slowest`` of the first
+    step get extra mass instead (``added_mass``: share of the part's mass; inertia is small anyway, and the share should be too).
+    An element thinner than about ``thinnest`` of its first size is taken out, because it would slow down the whole run; ``crushed``
+    counts them."""
+
+    def __init__(self, mesh, material: Material, *, bulk_viscosity: float = 0.06, safety: float = 0.9, thinnest: float = 0.15,
+                 slowest: float = 1.6):
         if not mesh.is_voxel or any(mesh.meta.get("periodic", ())):
             raise ValueError("the large-strain solver takes voxel meshes without periodic faces")
         if material.density <= 0:
@@ -268,6 +278,7 @@ class LargeStrainModel:
         self._alpha = np.zeros((self.ne, 8))
         self._lnJ = np.zeros(self.ne)
         self._fe = np.zeros((self.ne, 8, 3))
+        self._steep = np.ones(self.ne)               # squared gradient ratio of every element
         self._sig = np.zeros((self.ne, 8, 6))
         self.active_host = np.ones(self.ne, bool)
         self.fixed = np.zeros((self.nn, 3), bool)
@@ -285,11 +296,15 @@ class LargeStrainModel:
         self._dt0 = safety * 2.0 / element_frequency(material, material.density, self.h) * (
             np.sqrt(1.0 + bulk_viscosity ** 2) - bulk_viscosity)
         self._squeeze, self._dt_old = 1.0, 0.0
+        self.thinnest, self.crushed = thinnest, 0
+        self.slowest, self._heavier = slowest, np.ones(self.ne)
         self.time, self.steps, self.kinetic, self.internal_work = 0.0, 0, 0.0, 0.0
         self._set_mass()
 
     def _set_mass(self):
-        m = np.bincount(self._cells[self.active_host].ravel(), minlength=self.nn) * self.material.density * self._w
+        act = self.active_host
+        m = np.bincount(self._cells[act].ravel(), np.repeat(self._heavier[act], 8), self.nn) * self.material.density * self._w
+        self.added_mass = float(self._heavier[act].mean() - 1.0) if act.any() else 0.0
         self._minv = np.divide(1.0, m, out=np.zeros_like(m), where=m > 0)
 
     # interface shared with SolidModel ---------------------------------------
@@ -313,10 +328,25 @@ class LargeStrainModel:
         ep, sy, tail = self._tab
         m2, bad = _kernels().forces(self.u, self.v, dt, self._cells, self.active_host, self._g, self._w, self.material.mu,
                                     self.material.bulk, self._visc, ep, sy, tail, self._Cpi, self._alpha, self._lnJ, self._fe,
-                                    self._sig, keep)
+                                    self._sig, keep, self._steep)
         if bad:
             raise FloatingPointError(f"{bad} elements turned inside out at t = {self.time:.3e} s")
         self._squeeze = float(np.sqrt(m2))
+
+    def _limit_step(self):
+        """Extra mass for the few elements that would set the time step; returns how much shorter than the first it must be."""
+        if self._squeeze > 1.0 / self.thinnest:           # crushed or sheared flat
+            flat = np.flatnonzero(self.active_host & (self._steep > self.thinnest ** -2))
+            self.crushed += len(flat)
+            self.deactivate(flat)
+            self._squeeze = float(np.sqrt(self._steep[self.active_host].max(initial=1.0)))
+        if self._squeeze <= self.slowest:
+            return self._squeeze
+        need = np.where(self.active_host, self._steep / self.slowest ** 2, 0.0)
+        if (need > self._heavier).any():
+            self._heavier = np.where(need > self._heavier, 1.1 * need, self._heavier)     # 10 % ahead, so not at every step
+            self._set_mass()
+        return self.slowest
 
     def run(self, duration: float, speed=lambda t: 1.0, axis: int = 2):
         """Advance by ``duration`` [s]; prescribed nodes move with ``velocity * speed(t)``. Returns time averages of the pull on
@@ -324,7 +354,7 @@ class LargeStrainModel:
         kern = _kernels()
         end, pull, span = self.time + duration, np.zeros(2), 0.0
         while self.time < end * (1.0 - 1e-12):
-            dt = min(self._dt0 / self._squeeze, end - self.time)
+            dt = min(self._dt0 / self._limit_step(), end - self.time)
             if end - self.time < 2.0 * dt:                # no sliver of a step at the end
                 dt = 0.5 * (end - self.time) if end - self.time > dt else end - self.time
             dt_v = 0.5 * (self._dt_old + dt)
@@ -354,16 +384,15 @@ def considere(material: Material, upto: float = 0.6):
 
 
 def uniaxial_test(solid, h: float, material: Material, to: float, *, speed: float = 5000.0, samples: int = 100, symmetric: bool = False,
-                  clamped: bool = True, law=None, damage_every: int = 50, watch=None, verbose: bool = False, **options) -> dict:
+                  clamped: bool = True, area: Optional[float] = None, law=None, damage_every: int = 50, watch=None, verbose: bool = False, **options) -> dict:
     """Pull (``to > 0``) or press (``to < 0``) a voxel part along z to the overall strain ``to``.
 
     ``speed`` is that of the moving end [mm/s], reached smoothly over the first 0.5 % of strain. ``clamped``: the ends cannot slide
     sideways. ``symmetric``: the mask is one eighth of the part, with mirror planes at x = 0, y = 0 and z = 0; the strain is then
     that of the whole part. ``law``: a fracture law; elements whose damage reaches 1 are taken out. ``watch(model)`` is called at every sample.
 
-    Returned per sample: ``strain``; ``stress``, load per area of the bounding box (or of the full section of the mask, whichever
-    the mask spans); ``imbalance``, difference between the two ends over the peak load; ``kinetic_share`` of the internal work;
-    ``cracked_share`` of the elements. No contact: after walls meet, the load is too low."""
+    Returned per sample: ``strain``; ``stress``, load per ``area`` [mm^2], by default the section of the mask's box; ``imbalance``, difference between the two ends over the peak load; ``kinetic_share`` of the internal work;
+    ``cracked_share`` of the elements; ``added_mass``, see the model. No contact: after walls meet, the load is too low."""
     from ..mesh.voxel import mask_to_mesh
     from .fracture import Damage
 
@@ -371,7 +400,8 @@ def uniaxial_test(solid, h: float, material: Material, to: float, *, speed: floa
     mesh = mask_to_mesh(solid, (0.0, 0.0, 0.0), h)
     model = LargeStrainModel(mesh, material, **options)
     X = mesh.points
-    H, area = solid.shape[2] * h, solid.shape[0] * solid.shape[1] * h * h
+    H = solid.shape[2] * h
+    area = solid.shape[0] * solid.shape[1] * h * h if area is None else area
     bottom, top = X[:, 2] < 0.5 * h, X[:, 2] > H - 0.5 * h
     if not (bottom.any() and top.any()):
         raise ValueError("the part must touch both end faces")
@@ -408,7 +438,7 @@ def uniaxial_test(solid, h: float, material: Material, to: float, *, speed: floa
                     model.deactivate(out)
             pull = np.mean(pulls, axis=0)
         e = float(model.u[top, 2].mean() / H)
-        rows.append((e, pull[0] / area, pull[1] / area, model.kinetic, model.internal_work, 1.0 - model.active_host.mean()))
+        rows.append((e, pull[0] / area, pull[1] / area, model.kinetic, model.internal_work, 1.0 - model.active_host.mean(), model.added_mass))
         if watch is not None:
             watch(model)
         if verbose:
@@ -418,4 +448,4 @@ def uniaxial_test(solid, h: float, material: Material, to: float, *, speed: floa
     # a sample is the mean over its interval, so it belongs to the middle of it
     mid = np.r_[0.5 * r[0, 0], 0.5 * (r[1:, 0] + r[:-1, 0])]
     return dict(strain=mid, stress=stress, imbalance=np.abs(r[:, 1] - r[:, 2]) / np.abs(stress).max(),
-                kinetic_share=r[:, 3] / np.maximum(r[:, 4], 1e-300), cracked_share=r[:, 5], model=model, damage=damage)
+                kinetic_share=r[:, 3] / np.maximum(r[:, 4], 1e-300), cracked_share=r[:, 5], added_mass=r[:, 6], model=model, damage=damage)
