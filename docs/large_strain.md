@@ -49,12 +49,38 @@ A uniform bar stays uniform until thinning outruns hardening, so its largest loa
   are drawn out to a point; real metal has broken by then. Fracture has to be made independent of the voxel size before this
   part of a curve can be trusted.
 
-**The stand-in curve is not a measurement.** The target for this test was 861 MPa at 15 % stretch, and no curve in this repository
-gives that. The stand-in is a Swift law starting at 750 MPa, made so that true stress / stretch peaks there. The exact rule gives
+**The stand-in curve is not a measurement.** It was made before the curve behind the target of 861 MPa at 15 % was known here; that one is
+used from test 2 on, and its theory is indeed 860.9 MPa (856.3 MPa with elastic thinning). The stand-in is a Swift law starting at 750 MPa, made so that true stress / stretch peaks there. The exact rule gives
 864.1 MPa for it because elastic deformation makes the bar slightly less thin.
 
 ```bash
 python benchmarks/large_strain_bar.py --metal standin
+```
+
+## Tests 2 and 3: small parts with pores, against another solver
+
+The other solver is the explicit finite-element code of the repository cg-hea-tpms. Shapes, pore positions, hardening curve and break
+rule (a voxel is taken out at a mean plastic strain of 0.62) were passed on as numbers; its code was not looked at. Voxels of 0.025 mm
+in both, ends held, no contact.
+
+| | Peak load, other | here | 10 % lost, other | here |
+|---|---|---|---|---|
+| Pulled bar, three pores | 884 MPa | 880 MPa | 19 % | 17.6 % |
+| Pulled plate with a slit | 661 MPa | 655 MPa | 9 % | 8.1 % |
+| Pressed cylinder, pore set 0 | 1338 MPa | 1335 MPa | 23.4 % | 23.6 % |
+| Pressed cylinder, pore set 1 | | 1378 MPa | 25.1 % | 25.2 % |
+| Pressed cylinder, pore set 2 | | 1329 MPa | 23.9 % | 24.0 % |
+
+* **Passed.** Peaks agree within 1 %, the pressed cylinders break at the same squeeze within 0.2 points. The pulled parts break 1 to 1.5
+  points earlier here; the reason is not known.
+* **A quarter of the speed** gives the same cylinder: 1334 MPa and 23.4 %.
+* **Loads are divided by pi R^2, but voxels do not fill a circle exactly.** Those of the bar fill 3.4 % more, so 884 MPa is 854 MPa
+  per area of metal, just below the theory for this curve. Those of the cylinder fill 1 % less.
+* **Extra mass.** The few voxels that are badly distorted would set the time step of the whole part. They get extra mass instead, up to
+  6 % of the cylinder's mass. Its effect shrinks with the square of the speed, so the slow run shows that it does no harm.
+
+```bash
+python benchmarks/large_strain_parts.py cylinder
 ```
 
 ## Against `SolidModel` at small strain
@@ -80,8 +106,7 @@ lies between them, as it should. The difference is 3 % at 2 % squeeze already.
 
 ## Still to do, in this order
 
-1. Pulled bar with pores, pressed cylinder with pores, printed gyroid without pores. These need the hardening curve, geometry
-   and pore data behind the target values.
+1. Printed gyroid without pores (running).
 2. Contact.
 3. Fracture limit that does not depend on the voxel size.
 4. The lattice of Li et al., with contact, against their test: 109 MPa at 8 %, 31 % lost by 14 %.

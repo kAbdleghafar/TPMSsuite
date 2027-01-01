@@ -83,3 +83,13 @@ def test_time_step_is_below_the_limit_and_damage_class_works():
     first = np.flatnonzero(r["cracked_share"] > 0)[0]
     assert r["strain"][first] == pytest.approx(np.exp(0.05 + 800 / 110_000) - 1, abs=0.004)     # plastic + elastic stretch
     assert isinstance(r["damage"], Damage) and r["cracked_share"][-1] > 0.2
+
+
+def test_extra_mass_keeps_the_step_long_and_hardly_changes_the_load():
+    """A squat block between rough ends, pressed by half: its corners fold and would set the time step."""
+    block = np.ones((4, 4, 4), bool)
+    a = uniaxial_test(block, 0.1, METAL, -0.45, samples=40)
+    b = uniaxial_test(block, 0.1, METAL, -0.45, samples=40, slowest=1e9)
+    assert b["added_mass"].max() == 0.0 < a["added_mass"].max()
+    assert a["model"].steps < 0.9 * b["model"].steps
+    assert a["stress"] == pytest.approx(b["stress"], rel=0.01, abs=5.0)
