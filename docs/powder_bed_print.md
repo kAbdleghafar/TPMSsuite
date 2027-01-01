@@ -410,11 +410,33 @@ distance picture. The strain is taken from the saved stresses, on the plate.*
 * The shrinkage behind the stress (0.74 %, from 800 C) is assumed, and no print has been measured. The yield is read from
   curves with five load steps. The limits of the heat-only track width above apply here too.
 
+## Against printed steel gyroids (`carraturo_gyroid/`)
+
+Carraturo et al. (preprint, SSRN 7540141, 2026) printed one 2 mm gyroid cell of 316L at 150 to
+250 W and show one CT slice of each part. `benchmarks/literature/carraturo_gyroid.py` prints that cell with
+`--material 316L`, the melt spread and depth fitted on Ti-6Al-4V tracks and the measured absorption law.
+
+| Laser | Metal in the slice, CT | Model | Overlap |
+|---|---|---|---|
+| 150 W | 2.35 mm2 | 0.98-1.03 mm2 | 39-40 % |
+| 200 W | 2.46 mm2 | 1.54-1.68 mm2 | 58-62 % |
+| 200 W, outline and whole wall scanned | 2.46 mm2 | 1.77-1.93 mm2 | 67-72 % |
+| 250 W | 2.61 mm2 | 1.87-2.04 mm2 | 69-72 % |
+
+* **The model does not reproduce these parts.** It puts the walls in the right place and gets denser with power, but melts too
+  little steel: the walls are porous and too thin. The real walls stand about 0.1 mm beyond the drawing on each side.
+* The height of the CT slice is not given; the ranges cover the four heights that fit it equally well. The scan path is not given
+  either. The third row was set up after the first comparison, so it is not blind.
+* A single 316L track comes out 56, 75 and 90 um wide at 150, 200 and 250 W. The melt spread is not calibrated for steel,
+  and fitting it to the four bare 316L tracks above does not help: at this 46 um spot it gives even narrower tracks (43-48 um at best fit).
+* The metal kept below the layer is not the cause: 0.6 mm instead of 0.2 mm changes neither the lower half of this print (checked up
+  to 0.8 mm) nor one cell of the Ti-6Al-4V print above (solid fraction 0.321 and 0.323).
+
 ## Limits
 
 * The melt settles vertically only. Capillary levelling between columns is missing, so surfaces come out
   rougher than with flow.
-* Nothing here has been compared with a printed gyroid, its porosity or its measured stress.
+* The Ti-6Al-4V prints have not been compared with a printed gyroid, its porosity or its measured stress.
 
 ## Related options of the free-surface solver
 
