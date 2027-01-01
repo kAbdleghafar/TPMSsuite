@@ -432,7 +432,7 @@ Carraturo et al. (preprint, SSRN 7540141, 2026) printed one 2 mm gyroid cell of 
 * The metal kept below the layer is not the cause: 0.6 mm instead of 0.2 mm changes neither the lower half of this print (checked up
   to 0.8 mm) nor one cell of the Ti-6Al-4V print above (solid fraction 0.321 and 0.323).
 
-### Next: steel tracks with melt flow
+### Steel tracks with melt flow (`steel_tracks/`)
 
 The heat-only printer leaves the flow out. `tools/lbm/wall_lbm.py --props ss316l` melts single 316L tracks with the free-surface
 flow solver (properties and their sources: `benchmarks/literature/ss316l_material.py`), and `--bare` leaves the powder out.
@@ -441,10 +441,28 @@ flow solver (properties and their sources: `benchmarks/literature/ss316l_materia
 bash tools/lbm/run_steel_tracks_gpu.sh     # five tracks on a GPU, into steel_tracks/; finished ones are skipped
 ```
 
-* `G150`, `G200`, `G250`: the laser settings of the printed gyroids. They show how wide the tracks are with flow.
-* `N04`, `N06`: two of the measured bare-plate tracks (94 x 61 um and 98 x 104 um). They test the steel properties first.
+![Cross-sections of the five tracks with the heat-only and the measured melt sizes](img/steel_tracks.png)
 
-Not run yet.
+*Sections near the middle of each track, outlines smoothed. The blue curves are parabolas through the width and depth.*
+
+| Laser settings of the gyroids, 48 um of powder | Flow solver: bead width, depth | Heat only | Absorbed: flow solver, heat only |
+|---|---|---|---|
+| 150 W | 108 um, 43 um | 56 um, 8 um | 0.60, 0.55 |
+| 200 W | 118 um, 64 um | 75 um, 36 um | 0.64, 0.61 |
+| 250 W | 120 um, 82 um | 90 um, 54 um | 0.64, 0.65 |
+
+| Bare plate, 100 um spot | Measured width, depth | Flow solver |
+|---|---|---|
+| N04: 260 W, 1.47 m/s | 94 um, 61 um | 110 um, 40 um |
+| N06: 440 W, 1.47 m/s | 98 um, 104 um | 160 um, 70 um |
+
+* **With flow the tracks are 1.3-1.9 times as wide** at nearly the same absorbed power. The flow accounts for the difference, not the
+  absorption law.
+* **The flow solver does not match the measured bare tracks**: 17 and 63 % too wide, a third too shallow. The source does not define its
+  spot size, and the surface tension slope (sulphur) is not known for its steel. The powder tracks may be too wide as well.
+* The heat-only printer cannot make these tracks with the measured absorption: spreading the same heat makes them shallow. With
+  `--absorptivity 1.0 --melt-spread 60e-6 --depth 45e-6` it gives 101 x 41, 115 x 56 and 120 x 65 um. That absorption is a fitted
+  number that makes up for the missing flow, not a physical one.
 
 ## Limits
 
