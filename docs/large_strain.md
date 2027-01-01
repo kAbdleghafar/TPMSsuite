@@ -72,7 +72,8 @@ in both, ends held, no contact.
 | Pressed cylinder, pore set 2 | | 1329 MPa | 23.9 % | 24.0 % |
 
 * **Passed.** Peaks agree within 1 %, the pressed cylinders break at the same squeeze within 0.2 points. The pulled parts break 1 to 1.5
-  points earlier here; the reason is not known.
+  points earlier here because the other solver pulled too fast: repeated there at a quarter of its speed, the bar loses 10 % at 17.9 %
+  and peaks at 851 MPa per area of metal (here 17.6 % and 850 MPa), the plate at 8.3 % and 654 MPa (here 8.1 % and 655 MPa).
 * **A quarter of the speed** gives the same cylinder: 1334 MPa and 23.4 %.
 * **Loads are divided by pi R^2, but voxels do not fill a circle exactly.** Those of the bar fill 3.4 % more, so 884 MPa is 854 MPa
   per area of metal, just below the theory for this curve. Those of the cylinder fill 1 % less.
