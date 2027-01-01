@@ -46,3 +46,15 @@ def test_wall_measure(tool):
     assert r["pores"] == 1 and r["pore_share"] == pytest.approx(8 / (40 * 30 * 15))
     assert "thickness_solid_um" not in tool.measure_wall(fill[:, :, :25], T[:, :, :25], pow_[:, :, :25], dx, npl, nl, 10,
                                                          1604.0, 1350.0)
+
+
+def test_316l_properties(tool):
+    m = tool.ss316l_material
+    d, th = m.property_set("ss316l"), m.thermal_properties()
+    # heat from 25 C to the liquid at 1450 C: rho_solid * integral of c_p plus the latent heat, by hand (1e-6: mm units)
+    T = np.linspace(298.15, 1723.15, 20001)
+    by_hand = 7950.0 * np.trapezoid(415.0 + 0.1838 * T, T) + 6881.0 * 2.6e5
+    t = np.linspace(25.0, 1449.99, 20001)
+    assert np.trapezoid(np.interp(t, th.T, th.cp) * th.rho, t) + th.latent * th.rho == pytest.approx(by_hand * 1e-6, rel=3e-3)
+    assert m.evaporation().p_sat(d["T_boil_K"]) == pytest.approx(101325.0)
+    assert d["sigma_T"] and d["sigma_N_m"] + d["dsigma_dT"] * (d["T_boil_K"] - d["T_liquidus_K"]) > 0

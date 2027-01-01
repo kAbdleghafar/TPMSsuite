@@ -8,6 +8,7 @@ and dt = dx / (250 m/s).
 
     python tools/lbm/wall_lbm.py --out wall_lbm                                  # one track per layer
     python tools/lbm/wall_lbm.py --lines 2 --spacing 27e-6 --out wall_lbm_2      # the 97 um gyroid wall
+    python tools/lbm/wall_lbm.py --props ss316l --layers 1 --bare --out track    # a 316L track on a bare plate
 
 A run stopped between layers goes on from the last finished one when the same command is repeated.
 Files in ``--out``: wall.json (settings, layers, result), wall.npz (fill, T_peak, powder of the
@@ -26,7 +27,8 @@ from scipy import ndimage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "benchmarks", "literature"))
-import ti64_material as TM  # noqa: E402
+import ss316l_material  # noqa: E402
+import ti64_material  # noqa: E402
 
 from tpmsfem.backend import asnumpy, set_backend  # noqa: E402
 from tpmsfem.process import Laser, ScanVector  # noqa: E402
@@ -85,6 +87,9 @@ def build(args):
     ny = int(round((args.width + (args.lines - 1) * args.spacing) / dx)) + 2
     nz = npl + nl + ngas + 2
     layer, floor = nl * dx, (1 + npl) * dx
+    if args.bare and args.layers > 1:
+        raise SystemExit("--bare is a single track on a plate: use --layers 1")
+    TM = ss316l_material if args.props == "ss316l" else ti64_material
     d = TM.property_set(args.props)
     metal = np.zeros((nx, ny, nz))
     metal[1:-1, 1:-1, 1:1 + npl] = 1.0
@@ -96,12 +101,15 @@ def build(args):
     md.bubbles, md.bubble_every = BubbleModel(gamma=1.0, open_sides=True), 10
     md.lbm.smagorinsky = 0.15
     md.window = True
-    md.z_surface = floor + layer
+    md.sigma_T = bool(d.get("sigma_T", False))
+    md.z_surface = floor if args.bare else floor + layer
 
     settings = {k: getattr(args, k) for k in ("P", "v", "r0", "layer", "layers", "lines", "spacing", "length", "lead",
                                               "width", "plate", "gas", "d50", "d_min", "d_max", "powder_k", "props",
                                               "A0", "dtype", "T_sinter", "seed")}
     settings.update(dx=dx, dt=dt, shape=[nx, ny, nz])
+    if args.bare:
+        settings["bare"] = True
     f_json, f_npz, f_ck = (os.path.join(args.out, f) for f in ("wall.json", "wall.npz", "state.npz"))
     shape = (nx - 2, ny - 2, npl + args.layers * nl + ngas)
     fill, T_pk, powder = np.zeros(shape, np.float32), np.full(shape, 25.0, np.float32), np.zeros(shape, bool)
@@ -140,8 +148,12 @@ def build(args):
         md.H[...] = md.H_ref
         md.T[...] = md.T0
         gas = asnumpy(md.lbm.flag) == GAS
-        bed = md.recoat(layer, floor=floor, d50=args.d50, d_min=args.d_min, d_max=args.d_max, seed=args.seed + L,
-                        target_k=args.powder_k, sub=2)
+        packing = 0.0
+        if args.bare:
+            md.powder_label = md.xp.full(md.shape, -1, dtype=np.int32)
+        else:
+            packing = md.recoat(layer, floor=floor, d50=args.d50, d_min=args.d_min, d_max=args.d_max, seed=args.seed + L,
+                                target_k=args.powder_k, sub=2).packing_density
         slab_Tp[gas] = 25.0
         # the metal under the powder, on the wall's centre line
         lab = asnumpy(md.powder_label)
@@ -189,7 +201,7 @@ def build(args):
         # its width at the surface of the metal below the powder, as in a cross-section of a single track
         top = np.take_along_axis(now, (base[e:-e] - 1).clip(0)[:, :, None], axis=2)[:, :, 0]
         lg = np.array(log) if log else np.full((1, 4), np.nan)
-        row = dict(layer=L, packing=float(bed.packing_density), melted_width_um=float(w.mean()),
+        row = dict(layer=L, packing=float(packing), melted_width_um=float(w.mean()),
                    surface_width_um=float(top.sum(axis=1).mean() * dx * 1e6),
                    remelt_depth_um=float(deep.mean()), remelt_depth_max_um=float(deep.max()),
                    pool_width_um=float(lg[:, 2].mean()), pool_length_um=float(lg[:, 3].mean()),
@@ -240,7 +252,8 @@ def main():
     ap.add_argument("--d-min", type=float, default=16e-6)
     ap.add_argument("--d-max", type=float, default=40e-6)
     ap.add_argument("--powder-k", type=float, default=0.02, help="powder conductivity over that of the solid")
-    ap.add_argument("--props", default="gan2021", choices=TM.SETS)
+    ap.add_argument("--props", default="gan2021", choices=(*ti64_material.SETS, "ss316l"))
+    ap.add_argument("--bare", action="store_true", help="no powder: one track on a bare plate")
     ap.add_argument("--A0", type=float, default=0.0, help="absorptivity of the flat melt; 0: that of --props")
     ap.add_argument("--ray-every", type=int, default=10)
     ap.add_argument("--T-sinter", type=float, default=1350.0, help="powder above this stays on the wall [C]")

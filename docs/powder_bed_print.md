@@ -432,6 +432,20 @@ Carraturo et al. (preprint, SSRN 7540141, 2026) printed one 2 mm gyroid cell of 
 * The metal kept below the layer is not the cause: 0.6 mm instead of 0.2 mm changes neither the lower half of this print (checked up
   to 0.8 mm) nor one cell of the Ti-6Al-4V print above (solid fraction 0.321 and 0.323).
 
+### Next: steel tracks with melt flow
+
+The heat-only printer leaves the flow out. `tools/lbm/wall_lbm.py --props ss316l` melts single 316L tracks with the free-surface
+flow solver (properties and their sources: `benchmarks/literature/ss316l_material.py`), and `--bare` leaves the powder out.
+
+```bash
+bash tools/lbm/run_steel_tracks_gpu.sh     # five tracks on a GPU, into steel_tracks/; finished ones are skipped
+```
+
+* `G150`, `G200`, `G250`: the laser settings of the printed gyroids. They show how wide the tracks are with flow.
+* `N04`, `N06`: two of the measured bare-plate tracks (94 x 61 um and 98 x 104 um). They test the steel properties first.
+
+Not run yet.
+
 ## Limits
 
 * The melt settles vertically only. Capillary levelling between columns is missing, so surfaces come out
