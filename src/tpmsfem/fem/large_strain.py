@@ -28,6 +28,7 @@ from typing import Optional
 
 import numpy as np
 
+from .contact import Contact
 from .elements import HEX_NAT
 from .materials import Material
 
@@ -212,8 +213,8 @@ def _kernels():
         return worst.max(), bad.sum()
 
     @nb.njit(cache=True, parallel=True)
-    def move(u, v, dt_u, dt_v, minv, fe, n2e, fixed, target, top, axis, work):
-        """One step: nodal forces, accelerations, velocities, displacements. Returns the pull on the two end faces, the
+    def move(u, v, dt_u, dt_v, minv, fe, n2e, fixed, target, top, axis, extra):
+        """One step: nodal forces (``extra``: outer ones, may be empty), accelerations, velocities, displacements. Returns the pull on the two end faces, the
         kinetic energy and the work of the internal forces over the step."""
         nn = len(u)
         r0 = r1 = ke = wi = 0.0
@@ -229,6 +230,10 @@ def _kernels():
                 f0 += fe[j // 8, j % 8, 0]
                 f1 += fe[j // 8, j % 8, 1]
                 f2 += fe[j // 8, j % 8, 2]
+            if len(extra):
+                f0 -= extra[n, 0]
+                f1 -= extra[n, 1]
+                f2 -= extra[n, 2]
             fn = (f0, f1, f2)
             if top[n] == 1:
                 r0 -= fn[axis]
@@ -254,11 +259,13 @@ class LargeStrainModel:
 
     Explicit steps are as short as the most distorted element demands. Elements that demand less than ``1 / slowest`` of the first
     step get extra mass instead (``added_mass``: share of the part's mass; inertia is small anyway, and the share should be too).
+    ``contact``: crack faces, walls and end planes press on each other, see :mod:`~tpmsfem.fem.contact`; a broken element is dropped
+    when it is smeared out so far that it is ``smeared`` times as stiff as a cube.
     An element thinner than about ``thinnest`` of its first size is taken out, because it would slow down the whole run; ``crushed``
     counts them."""
 
     def __init__(self, mesh, material: Material, *, bulk_viscosity: float = 0.06, safety: float = 0.9, thinnest: float = 0.15,
-                 slowest: float = 1.6):
+                 slowest: float = 1.6, contact: bool = False, smeared: float = 16.0):
         if not mesh.is_voxel or any(mesh.meta.get("periodic", ())):
             raise ValueError("the large-strain solver takes voxel meshes without periodic faces")
         if material.density <= 0:
@@ -299,10 +306,14 @@ class LargeStrainModel:
         self.thinnest, self.crushed = thinnest, 0
         self.slowest, self._heavier = slowest, np.ones(self.ne)
         self.time, self.steps, self.kinetic, self.internal_work = 0.0, 0, 0.0, 0.0
+        self.axis = 2
+        self.broken = np.zeros(self.ne, bool)             # broken, but still carrying pressure
+        self.smeared = smeared
         self._set_mass()
+        self.contact = Contact(self) if contact else None
 
     def _set_mass(self):
-        act = self.active_host
+        act = self.active_host | self.broken
         m = np.bincount(self._cells[act].ravel(), np.repeat(self._heavier[act], 8), self.nn) * self.material.density * self._w
         self.added_mass = float(self._heavier[act].mean() - 1.0) if act.any() else 0.0
         self._minv = np.divide(1.0, m, out=np.zeros_like(m), where=m > 0)
@@ -317,11 +328,16 @@ class LargeStrainModel:
         self._evaluate(0.0, True)
         return self._sig
 
-    def deactivate(self, elements):
-        self.active_host[np.asarray(elements, np.int64)] = False
-        self._fe[~self.active_host] = 0.0
+    def deactivate(self, elements, keep: bool = True):
+        """Break elements. With contact they go on carrying pressure, unless ``keep`` is False."""
+        elements = np.asarray(elements, np.int64)
+        self.broken[elements] = keep and self.contact is not None
+        self.active_host[elements] = False
+        self._fe[~(self.active_host | self.broken)] = 0.0
         self._sig[~self.active_host] = 0.0
         self._set_mass()
+        if self.contact is not None:
+            self.contact.renew()
 
     # time stepping ------------------------------------------------------------
     def _evaluate(self, dt, keep):
@@ -331,18 +347,21 @@ class LargeStrainModel:
                                     self._sig, keep, self._steep)
         if bad:
             raise FloatingPointError(f"{bad} elements turned inside out at t = {self.time:.3e} s")
+        if self.contact is not None:
+            m2 = max(m2, self.contact.pressures(dt))
         self._squeeze = float(np.sqrt(m2))
 
     def _limit_step(self):
         """Extra mass for the few elements that would set the time step; returns how much shorter than the first it must be."""
-        if self._squeeze > 1.0 / self.thinnest:           # crushed or sheared flat
-            flat = np.flatnonzero(self.active_host & (self._steep > self.thinnest ** -2))
-            self.crushed += len(flat)
-            self.deactivate(flat)
-            self._squeeze = float(np.sqrt(self._steep[self.active_host].max(initial=1.0)))
+        flat = (self.active_host & (self._steep > self.thinnest ** -2)) | (self.broken & (self._steep > self.smeared)) \
+            if self._squeeze > min(1.0 / self.thinnest, np.sqrt(self.smeared)) else None
+        if flat is not None and flat.any():               # crushed or sheared flat
+            self.crushed += int((flat & self.active_host).sum())
+            self.deactivate(np.flatnonzero(flat), keep=False)
+            self._squeeze = float(np.sqrt(self._steep[self.active_host | self.broken].max(initial=1.0)))
         if self._squeeze <= self.slowest:
             return self._squeeze
-        need = np.where(self.active_host, self._steep / self.slowest ** 2, 0.0)
+        need = np.where(self.active_host | self.broken, self._steep / self.slowest ** 2, 0.0)
         if (need > self._heavier).any():
             self._heavier = np.where(need > self._heavier, 1.1 * need, self._heavier)     # 10 % ahead, so not at every step
             self._set_mass()
@@ -351,7 +370,8 @@ class LargeStrainModel:
     def run(self, duration: float, speed=lambda t: 1.0, axis: int = 2):
         """Advance by ``duration`` [s]; prescribed nodes move with ``velocity * speed(t)``. Returns time averages of the pull on
         the two end faces (positive in tension)."""
-        kern = _kernels()
+        kern, nothing = _kernels(), np.zeros((0, 3))
+        self.axis = axis
         end, pull, span = self.time + duration, np.zeros(2), 0.0
         while self.time < end * (1.0 - 1e-12):
             dt = min(self._dt0 / self._limit_step(), end - self.time)
@@ -360,14 +380,18 @@ class LargeStrainModel:
             dt_v = 0.5 * (self._dt_old + dt)
             r0, r1, self.kinetic, wi = kern.move(
                 self.u, self.v, dt, dt_v, self._minv, self._fe, self._n2e, self.fixed, self.velocity * speed(self.time + 0.5 * dt),
-                self.ends, axis, 0.0)
+                self.ends, axis, nothing if self.contact is None else self.contact.force)
             self.internal_work += wi
+            if self.contact is not None:
+                r0, r1 = r0 - self.contact.push[0], r1 - self.contact.push[1]
             pull += np.array([r0, r1]) * dt_v
             span += dt_v
             self._evaluate(dt, False)
             self.time += dt
             self._dt_old = dt
             self.steps += 1
+            if self.contact is not None:
+                self.contact.update()
         return pull / span
 
 
@@ -392,7 +416,7 @@ def uniaxial_test(solid, h: float, material: Material, to: float, *, speed: floa
     that of the whole part. ``law``: a fracture law; elements whose damage reaches 1 are taken out. ``watch(model)`` is called at every sample.
 
     Returned per sample: ``strain``; ``stress``, load per ``area`` [mm^2], by default the section of the mask's box; ``imbalance``, difference between the two ends over the peak load; ``kinetic_share`` of the internal work;
-    ``cracked_share`` of the elements; ``added_mass``, see the model. No contact: after walls meet, the load is too low."""
+    ``cracked_share`` of the elements; ``added_mass``, see the model. Without ``contact=True`` the load is too low once walls meet."""
     from ..mesh.voxel import mask_to_mesh
     from .fracture import Damage
 

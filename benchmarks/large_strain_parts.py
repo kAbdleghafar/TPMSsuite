@@ -17,6 +17,7 @@ import time
 
 import numpy as np
 from scipy import ndimage
+from scipy.spatial import cKDTree
 
 from tpmsfem.fem.fracture import JohnsonCookFracture
 from tpmsfem.fem.large_strain import considere, uniaxial_test
@@ -51,6 +52,11 @@ def part(name, pores, h=0.025):
             m = m[:48, :48, :48]
             lab, _ = ndimage.label(m)
             m = lab == np.bincount(lab[lab > 0]).argmax()
+        elif pores is not None:                               # 0.5 % of 0.075 mm pores inside the walls
+            with open(os.path.join(HERE, "large_strain", "gyroid_pores.json")) as f:
+                tree = cKDTree(json.load(f)[pores])
+            at = np.argwhere(m)
+            m[tuple(at[tree.query((at + 0.5) * h)[0] <= 0.0375].T)] = False
         return m, m.shape[0] * m.shape[1] * h * h
     box = dict(bar=(0.45, 0.45, 1.2), cylinder=(0.65, 0.65, 0.6), plate=(1.2, 0.15, 1.2))[name]
     X, Y, Z = np.meshgrid(*[(np.arange(int(round(b / h))) + 0.5) * h for b in box], indexing="ij")
@@ -103,6 +109,8 @@ def main():
     ap.add_argument("--h", type=float, default=0.025)
     ap.add_argument("--slower", type=float, default=1.0, help="divide the speed by this")
     ap.add_argument("--to", type=float)
+    ap.add_argument("--contact", action="store_true", help="walls and crack faces press on each other")
+    ap.add_argument("--smeared", type=float, default=16.0, help="with contact: when a broken voxel is dropped")
     ap.add_argument("--shapes")
     a = ap.parse_args()
     if a.figure:
@@ -116,19 +124,20 @@ def main():
     def watch(M):
         shapes.append((M.u.astype(np.float32), M.plastic_strain()[1].mean(axis=1).astype(np.float32), M.active_host.copy()))
 
-    r = uniaxial_test(m, a.h, TI64, a.to or TO[a.part], speed=SPEED[a.part] / a.slower, area=area, law=BREAK, samples=150,
+    r = uniaxial_test(m, a.h, TI64, a.to or TO[a.part], speed=SPEED[a.part] / a.slower, area=area, law=BREAK, samples=150, contact=a.contact, smeared=a.smeared,
                       watch=watch if a.shapes else None)
     e, s = np.abs(r["strain"]), np.abs(r["stress"])
     i = int(s.argmax())
     lost = np.flatnonzero(s[i:] < 0.9 * s[i])
     gone = np.flatnonzero(r["cracked_share"] > 0)
     late = (e > 0.01) & (e <= (e[i + lost[0]] if len(lost) else 1))
-    key = a.part + a.pores + (f"_h{a.h:g}" if a.h != 0.025 else "") + (f"_slower{a.slower:g}" if a.slower != 1 else "")
+    key = a.part + a.pores + ("_contact" if a.contact else "") + (f"_smeared{a.smeared:g}" if a.smeared != 16 else "") + (f"_h{a.h:g}" if a.h != 0.025 else "") + (f"_slower{a.slower:g}" if a.slower != 1 else "")
     out = dict(voxels=int(m.sum()), area_mm2=round(area, 5), metal_area_mm2=round(float(part(a.part, None, a.h)[0][:, :, 0].sum()) * a.h ** 2, 5), peak_MPa=round(float(s[i]), 1), peak_strain=round(float(e[i]), 4),
                strain_10pct_lost=round(float(e[i + lost[0]]), 4) if len(lost) else None,
                first_break=round(float(e[gone[0]]), 4) if len(gone) else None, theirs=THEIRS.get(a.part + a.pores),
                imbalance=round(float(r["imbalance"][late].max()), 4), kinetic_share=round(float(r["kinetic_share"][late].max()), 5),
                added_mass=round(float(r["added_mass"][late].max()), 5), crushed=r["model"].crushed,
+               **(dict(pressing=int(r["model"].broken.sum()), overlap=round(r["model"].contact.overlap, 3), searches=r["model"].contact.searches) if a.contact else {}),
                steps=r["model"].steps, seconds=round(time.time() - t0), strain=np.round(e, 4).tolist(), stress_MPa=np.round(s, 1).tolist())
     runs = json.load(open(OUT)) if os.path.exists(OUT) else {}
     runs[key] = out
