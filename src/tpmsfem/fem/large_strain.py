@@ -129,6 +129,7 @@ def _kernels():
                 Jq[q] = J
                 Jm += 0.125 * J
             if bad[e]:
+                worst[e] = np.inf
                 continue
             l = np.log(Jm)
             p = K * l / Jm + (visc * (l - lnJ[e]) / dt if dt > 0 else 0.0)        # Cauchy pressure (+ tension), bulk viscosity
@@ -262,7 +263,7 @@ class LargeStrainModel:
     ``contact``: crack faces, walls and end planes press on each other, see :mod:`~tpmsfem.fem.contact`; a broken element is dropped
     when it is smeared out so far that it is ``smeared`` times as stiff as a cube.
     An element thinner than about ``thinnest`` of its first size is taken out, because it would slow down the whole run; ``crushed``
-    counts them."""
+    counts them. With contact, elements hit so hard that they turn inside out are taken out too (``inverted``), up to 1 % of all."""
 
     def __init__(self, mesh, material: Material, *, bulk_viscosity: float = 0.06, safety: float = 0.9, thinnest: float = 0.15,
                  slowest: float = 1.6, contact: bool = False, smeared: float = 16.0):
@@ -303,7 +304,7 @@ class LargeStrainModel:
         self._dt0 = safety * 2.0 / element_frequency(material, material.density, self.h) * (
             np.sqrt(1.0 + bulk_viscosity ** 2) - bulk_viscosity)
         self._squeeze, self._dt_old = 1.0, 0.0
-        self.thinnest, self.crushed = thinnest, 0
+        self.thinnest, self.crushed, self.inverted = thinnest, 0, 0
         self.slowest, self._heavier = slowest, np.ones(self.ne)
         self.time, self.steps, self.kinetic, self.internal_work = 0.0, 0, 0.0, 0.0
         self.axis = 2
@@ -345,7 +346,8 @@ class LargeStrainModel:
         m2, bad = _kernels().forces(self.u, self.v, dt, self._cells, self.active_host, self._g, self._w, self.material.mu,
                                     self.material.bulk, self._visc, ep, sy, tail, self._Cpi, self._alpha, self._lnJ, self._fe,
                                     self._sig, keep, self._steep)
-        if bad:
+        self.inverted += int(bad)
+        if bad and (self.contact is None or self.inverted > 0.01 * self.ne):
             raise FloatingPointError(f"{bad} elements turned inside out at t = {self.time:.3e} s")
         if self.contact is not None:
             m2 = max(m2, self.contact.pressures(dt))

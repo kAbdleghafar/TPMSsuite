@@ -4,14 +4,17 @@ Broken elements
     A crack has no width, but taking an element out leaves a gap of one element. So a broken element stays and keeps its resistance
     to losing volume, and nothing else: no tension, no shear, no friction. Its pressure acts on the faces that have metal or
     another broken element behind them; on a free side there is nothing that could hold it. Face forces are exact integrals,
-    finite however the element is distorted. When it has been smeared out to several times its first
+    finite however the element is distorted. A weak drag between its corners keeps loose ones from flying off; it vanishes when
+    the part is pressed slowly. When it has been smeared out to several times its first
     face area it is dropped.
 Walls
     The outer faces of whole elements press on each other when they face each other and overlap. Force: overlap times a stiffness,
     shared with the faces opposite by a weight that fades with the sideways distance, so that faces need not line up. It acts on
     both faces alike, so momentum is kept. No friction.
 Plates
-    Nodes cannot move past the two end planes."""
+    Nodes cannot move past the two end planes.
+
+Pressures are limited to the hardness of the metal, three times its largest flow stress: more than that squeezes it out of the way."""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -26,7 +29,7 @@ def _kernels():
     import numba as nb
 
     @nb.njit(cache=True, parallel=True)
-    def bags(which, X, u, dt, cells, local, held, h, K, visc, lnJ, fe, worst):
+    def bags(which, X, u, v, drag, dt, cells, local, held, h, K, visc, most, lnJ, fe, worst):
         """Pressure of broken elements on those of their faces that are ``held``. ``worst`` gets their stiffness over that of
         the undeformed one, inf: to be dropped."""
         gp = 0.5 / np.sqrt(3.0)
@@ -68,11 +71,16 @@ def _kernels():
                 continue
             l = np.log(J)
             p = min(K * l / J + (visc * (l - lnJ[e]) / dt if dt > 0 else 0.0), 0.0) if l < 0 else 0.0
+            p = max(p, -most)
             lnJ[e] = l
             g2 = 0.0
+            mean_v = np.zeros(3)
             for a in range(8):
                 for i in range(3):
-                    fe[e, a, i] = p * push[a, i]
+                    mean_v[i] += 0.125 * v[cells[e, a], i]
+            for a in range(8):
+                for i in range(3):
+                    fe[e, a, i] = p * push[a, i] + drag * (v[cells[e, a], i] - mean_v[i])
                     g2 += full[a, i] ** 2
             worst[e] = g2 / (1.5 * h ** 4 * J) if J < 1.05 else 1.0
 
@@ -92,7 +100,7 @@ def _kernels():
             normal[f, 0], normal[f, 1], normal[f, 2] = n0 / s, n1 / s, n2 / s
 
     @nb.njit(cache=True)
-    def press(pairs, faces, centre, normal, area, v, h, k, c, deepest, out):
+    def press(pairs, faces, centre, normal, area, v, h, k, c, most, deepest, out):
         """Adds the contact forces to ``out`` (nn, 3). Returns the number of touching pairs and the largest overlap."""
         count, worst = 0, 0.0
         for m in range(len(pairs)):
@@ -114,7 +122,7 @@ def _kernels():
             rate = 0.0                           # of the gap
             for i in range(4):
                 rate += 0.25 * ((v[fb[i], 0] - v[fa[i], 0]) * n0 + (v[fb[i], 1] - v[fa[i], 1]) * n1 + (v[fb[i], 2] - v[fa[i], 2]) * n2)
-            p = max(-k * gap / h - c * rate, 0.0) * A * (1.0 - r) * 0.25
+            p = min(max(-k * gap / h - c * rate, 0.0), most) * A * (1.0 - r) * 0.25
             for i in range(4):
                 out[fa[i], 0] -= p * n0
                 out[fa[i], 1] -= p * n1
@@ -186,6 +194,8 @@ class Contact:
         M = m.bulk + 4.0 * m.mu / 3.0
         self.k, self.deepest = stiffness * M, deepest * model.h
         self.c = damping * 2.0 * np.sqrt(stiffness * M * m.density)          # pressure per speed: faces carry density x h
+        self.most = 3.0 * float(model._tab[1].max())                         # MPa
+        self.drag = m.density * model._w / (50.0 * model._dt0)               # N per mm/s: loose corners slow down within 50 steps
         self._local, self._behind = element_faces(model.mesh.points, model._cells)
         self.force = np.zeros((model.nn, 3))
         self.touching, self.overlap, self.searches = 0, 0.0, 0
@@ -227,7 +237,7 @@ class Contact:
         M, b = self.model, self.broken
         if not len(b):
             return 1.0
-        _kernels().bags(b, M.mesh.points, M.u, dt, M._cells, self._local, self._held, M.h, M.material.bulk, M._visc, M._lnJ, M._fe, M._steep)
+        _kernels().bags(b, M.mesh.points, M.u, M.v, self.drag, dt, M._cells, self._local, self._held, M.h, M.material.bulk, M._visc, self.most, M._lnJ, M._fe, M._steep)
         return M._steep[b].max()
 
     def update(self):
@@ -239,7 +249,7 @@ class Contact:
             self._search()
             self._next = M.steps + 20
         self.force[:] = 0.0
-        self.touching, overlap = kern.press(self.pairs, self.faces, *self._geo, M.v, M.h, self.k, self.c, self.deepest, self.force)
+        self.touching, overlap = kern.press(self.pairs, self.faces, *self._geo, M.v, M.h, self.k, self.c, self.most, self.deepest, self.force)
         self.overlap = max(self.overlap, overlap / M.h)
         a = M.axis
         low, high = np.flatnonzero(M.ends == 1)[:1], np.flatnonzero(M.ends == 2)[:1]
