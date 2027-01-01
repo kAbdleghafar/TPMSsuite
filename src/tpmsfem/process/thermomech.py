@@ -38,6 +38,7 @@ from typing import Optional
 import numpy as np
 from scipy import ndimage
 
+from ..fem.fracture import Damage, share_to_crack
 from ..fem.model import SolidModel, StepInfo
 from ..mesh.mesh import Mesh
 from ..mesh.voxel import keep_connected, mask_to_mesh
@@ -453,6 +454,20 @@ class CompressionTestResult:
     with_residual_stress: bool
     seconds: float
     residual_vm_median_MPa: float = 0.0  # median von Mises stress before loading [MPa]
+    first_crack_strain: Optional[float] = None   # overall strain at which the first voxel cracks (None: no crack)
+    cracked_share: Optional[np.ndarray] = None   # (n_steps + 1,) share of the metal that is cracked or cut off
+    crack_strain: Optional[np.ndarray] = None    # (nx, ny, nz) overall strain at which a voxel cracked, NaN elsewhere
+    damage_final: Optional[np.ndarray] = None    # (nx, ny, nz) damage sum, 1 = cracked, NaN outside solid
+    severed: bool = False                        # cracks cut the part in two: no load path left
+
+    def strain_at_cracked_share(self, share: float = 5e-4) -> Optional[float]:
+        """Overall strain by which this share of the metal has cracked, by default 0.05 % (None: never).
+
+        It depends less on the voxel grid than ``first_crack_strain``, which is decided by a single voxel."""
+        if self.cracked_share is None:
+            return None
+        hit = np.flatnonzero(self.cracked_share >= share)
+        return float(self.strains[hit[0]]) if len(hit) else None
 
     def summary(self) -> dict:
         return dict(
@@ -468,6 +483,10 @@ class CompressionTestResult:
             with_residual_stress=self.with_residual_stress,
             residual_vm_median_MPa=self.residual_vm_median_MPa,
             max_strain=float(self.strains[-1]),
+            **({} if self.damage_final is None else dict(
+                first_crack_strain=self.first_crack_strain, strain_0p05pct_cracked=self.strain_at_cracked_share(),
+                cracked_share=float(self.cracked_share[-1]),
+                severed=self.severed, strain_at_peak=float(self.strains[int(np.argmax(self.stresses_MPa))]))),
             seconds=self.seconds,
         )
 
@@ -501,6 +520,7 @@ def uniaxial_compression_test(
     solver: str = "gmg",
     tol: float = 1e-5,
     verbose: bool = False,
+    fracture=None,
 ) -> CompressionTestResult:
     """Run a displacement-controlled uniaxial compression test along z on a 3-D voxel mask
     (e.g. an as-built LPBF Gyroid or nominal CAD Gyroid) using :class:`SolidModel` (elastic
@@ -513,7 +533,12 @@ def uniaxial_compression_test(
     With ``T_peak_grid`` the part starts with its printing stress: it is built on a rigid plate
     in super-layers of ``layer_mm``, each shrinking from ``T_relax`` to ``T0``, cut off the
     plate, and compressed from that state. The platens then follow the distorted end faces, so
-    they add no load of their own at zero strain."""
+    they add no load of their own at zero strain.
+
+    With ``fracture`` (a law of :mod:`tpmsfem.fem.fracture`) voxels whose damage reaches 1 crack: they are taken out, and
+    the load is found again at the same strain until no further voxel cracks. Pieces that are cut off go too. Shape
+    changes stay small in this solver and walls never touch, so the curve means something for the first few per cent of
+    strain only. Plastic strain from printing does not count as damage."""
     t_start = time.perf_counter()
 
     solid = keep_connected(np.asarray(solid_mask, dtype=bool), keep="largest")
@@ -561,10 +586,55 @@ def uniaxial_compression_test(
 
     strains = [0.0]
     stresses = [0.0]
+    ijk = mesh.cell_data["ijk"]
+    ii, jj, kk = ijk[:, 0], ijk[:, 1], ijk[:, 2]
+    damage = Damage(model, fracture) if fracture is not None else None
+    first_crack, severed, lost, crack_at = None, False, [0.0], np.full(mesh.n_cells, np.nan)
     for k_s, eps in enumerate(strain_steps):
         eps = float(eps)
         model.fix(top_nodes, comps=(2,), value=uz_top_ref - eps * H)
         model.solve(n_inc=1, tol=tol, solver=solver, verbose=verbose, name=f"comp_{eps:.4f}")
+        while damage is not None:
+            before = damage.update()
+            if first_crack is None:
+                share = share_to_crack(before, damage.D)
+                if share is not None:
+                    first_crack = strains[-1] + share * (eps - strains[-1])
+            out = damage.cracked()
+            if not len(out):
+                break
+            crack_at[out] = eps
+            model.deactivate(out)
+            # only what still joins both platens carries load
+            left = np.zeros(solid.shape, bool)
+            act = model.active_host
+            left[ii[act], jj[act], kk[act]] = True
+            lab, _ = ndimage.label(left)
+            lab_e = lab[ii, jj, kk]
+            through = np.intersect1d(lab_e[act & (kk == kk.min())], lab_e[act & (kk == kk.max())])
+            if not len(through):
+                severed = True
+                break
+            keep = through[np.argmax(np.bincount(lab_e[act])[through])]
+            model.deactivate(np.flatnonzero(act & (lab_e != keep)))
+            on = np.zeros(mesh.n_points, bool)
+            on[np.unique(mesh.cells[model.active_host])] = True
+            if not (on[p0] and on[p1]):                       # a pinned corner broke off: pin two others where they are
+                model.release([p0, p1], comps=(0, 1))
+                b = bot_nodes[on[bot_nodes]]
+                p0 = b[int(np.argmin(pts[b, 0] + pts[b, 1]))]
+                p1 = b[int(np.argmax(np.abs(pts[b, 0] - pts[p0, 0])))]
+                u_now = model.displacement()
+                model.fix([p0], comps=(0, 1), value=u_now[p0, :2])
+                if p1 != p0:
+                    model.fix([p1], comps=(1,), value=float(u_now[p1, 1]))
+            model.solve(n_inc=1, tol=tol, solver=solver, verbose=verbose, name=f"crack_{eps:.4f}")
+        if damage is not None:
+            lost.append(float(1.0 - model.active_host.mean()))
+        if severed:
+            strains.append(eps)
+            stresses.append(0.0)
+            break
         react = model.reactions()
         # compressive reaction force on top platen is negative Fz -> positive compressive stress
         F_comp = -float(react[top_nodes, 2].sum())
@@ -577,8 +647,6 @@ def uniaxial_compression_test(
     sig_02 = _offset_yield(strains_arr, stresses_arr, E_eff, offset=0.002)
     sig_peak = float(stresses_arr.max())
 
-    ijk = mesh.cell_data["ijk"]
-    ii, jj, kk = ijk[:, 0], ijk[:, 1], ijk[:, 2]
     sig_e = model.stress().mean(axis=1)
     vm_e = _von_mises(sig_e)
     sh = solid.shape
@@ -591,6 +659,11 @@ def uniaxial_compression_test(
         if alpha_p is not None:
             ep_grid = np.full(sh, np.nan, dtype=np.float64)
             ep_grid[ii, jj, kk] = alpha_p.mean(axis=1)
+
+    def on_grid(values):
+        g = np.full(sh, np.nan, dtype=np.float64)
+        g[ii, jj, kk] = values
+        return g
 
     pore_mask, n_pores = _detect_buried_pores(solid)
     n_solid = int(solid.sum())
@@ -617,4 +690,7 @@ def uniaxial_compression_test(
         with_residual_stress=has_rs,
         seconds=time.perf_counter() - t_start,
         residual_vm_median_MPa=sig_rs,
+        **({} if damage is None else dict(
+            first_crack_strain=first_crack, cracked_share=np.asarray(lost), severed=severed,
+            crack_strain=on_grid(crack_at), damage_final=on_grid(np.minimum(damage.D, 1.0)))),
     )

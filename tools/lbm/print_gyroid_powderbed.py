@@ -39,6 +39,7 @@ from tpmsfem.geometry import TPMS
 from tpmsfem.process.meltpool import AlloyEvaporation, Vapour
 from tpmsfem.process.powder import rain_powder, voxelise
 from tpmsfem.process.scanpath import slice_scan_path
+from tpmsfem.fem.fracture import TI6AL4V_LI2024, BaoWierzbicki
 from tpmsfem.process.thermomech import depowder_mask, solve_residual_stress, uniaxial_compression_test
 
 _CUDA_SRC = r"""
@@ -1123,7 +1124,13 @@ def run_mech_stage(args):
         tp_m = build_Tpeak
         h_fem = h_mm
 
-    strains = tuple(float(v) for v in args.strains.split(","))
+    metal, law = ALLOYS[args.material]["mech"], None
+    if args.fracture == "li2024":          # the fracture constants were fitted with this hardening curve: use both
+        if args.material != "Ti-6Al-4V":
+            raise SystemExit("--fracture li2024 holds for Ti-6Al-4V only")
+        metal, law = TI6AL4V_LI2024, BaoWierzbicki()
+    strains = tuple(float(v) for v in args.strains.split(",")) if args.strains else (
+        (0.002, 0.006, 0.012, 0.020, 0.030) if law is None else tuple(np.arange(1, 41) * 0.0025))
     print("\n" + "=" * 72, flush=True)
     print(f"GPU J2 ELASTOPLASTIC COMPRESSION TESTS ({args.material}, h_fem={h_fem*1e3:.0f} um)", flush=True)
     print("=" * 72, flush=True)
@@ -1132,25 +1139,33 @@ def run_mech_stage(args):
         return f"{v:.1f} MPa" if v is not None else "n/a"
 
     res_cad = uniaxial_compression_test(
-        s_cad_m, h_fem, ALLOYS[args.material]["mech"], strain_steps=strains, solver="gmg", tol=args.fem_tol, verbose=False,
+        s_cad_m, h_fem, metal, strain_steps=strains, fracture=law, solver="gmg", tol=args.fem_tol, verbose=False,
     )
     print(f"[CAD]         rho={res_cad.relative_density:.3f} | E={res_cad.E_eff_MPa/1e3:.2f} GPa | "
           f"sig02={_s02(res_cad.sigma_02_MPa)} | peak={res_cad.sigma_peak_MPa:.1f} MPa ({res_cad.seconds:.1f}s)", flush=True)
 
     res_ab = uniaxial_compression_test(
-        s_ab_m, h_fem, ALLOYS[args.material]["mech"], strain_steps=strains, solver="gmg", tol=args.fem_tol, verbose=False,
+        s_ab_m, h_fem, metal, strain_steps=strains, fracture=law, solver="gmg", tol=args.fem_tol, verbose=False,
     )
     print(f"[AS-BUILT]    rho={res_ab.relative_density:.3f} | E={res_ab.E_eff_MPa/1e3:.2f} GPa | "
           f"sig02={_s02(res_ab.sigma_02_MPa)} | peak={res_ab.sigma_peak_MPa:.1f} MPa | "
           f"pores={res_ab.n_pores} ({res_ab.pore_fraction*100:.2f}%) ({res_ab.seconds:.1f}s)", flush=True)
 
     res_ab_rs = uniaxial_compression_test(
-        s_ab_m, h_fem, ALLOYS[args.material]["mech"], strain_steps=strains, T_peak_grid=tp_m,
+        s_ab_m, h_fem, metal, strain_steps=strains, fracture=law, T_peak_grid=tp_m,
         layer_mm=args.rs_layer * 1e3, alpha_cte=ALLOYS[args.material]["alpha"], T_relax=800.0, T0=args.T0,
         solver="gmg", tol=args.fem_tol, verbose=False,
     )
     print(f"[AS-BUILT+RS] rho={res_ab_rs.relative_density:.3f} | E={res_ab_rs.E_eff_MPa/1e3:.2f} GPa | "
           f"sig02={_s02(res_ab_rs.sigma_02_MPa)} | peak={res_ab_rs.sigma_peak_MPa:.1f} MPa ({res_ab_rs.seconds:.1f}s)", flush=True)
+    cracks = {}
+    if law is not None:
+        for tag, res in (("cad", res_cad), ("ab", res_ab), ("ab_rs", res_ab_rs)):
+            first, more = (f"none up to {res.strains[-1]:.1%}" if e is None else f"{e:.1%} strain"
+                           for e in (res.first_crack_strain, res.strain_at_cracked_share()))
+            print(f"[{tag}] first crack: {first}; 0.05 % of the metal cracked: {more}", flush=True)
+            cracks[tag + "_crack"] = res.crack_strain.astype(np.float32)
+            cracks[tag + "_damage"] = res.damage_final.astype(np.float32)
 
     out_json = dict(
         **print_meta,
@@ -1180,6 +1195,7 @@ def run_mech_stage(args):
         ab_ep=res_ab.eps_p_final.astype(np.float32),
         ab_rs_vm=res_ab_rs.sigma_vm_final.astype(np.float32),
         ab_rs_ep=res_ab_rs.eps_p_final.astype(np.float32),
+        **cracks,
     )
     print("ALL DONE! Saved results to", args.out, flush=True)
 
@@ -1230,7 +1246,11 @@ def main():
     ap.add_argument("--rs-coarsen", type=int, default=3, help="Residual-stress FEM coarsen factor (3 @ 5 um => 15 um)")
     ap.add_argument("--mech-coarsen", type=int, default=2, help="Compression FEM coarsen factor")
     ap.add_argument("--fem-tol", type=float, default=1e-4)
-    ap.add_argument("--strains", default="0.002,0.006,0.012,0.020,0.030")
+    ap.add_argument("--strains", default="", help="overall strains of the compression test, comma-separated "
+                    "(default: 5 steps to 3 %%, with --fracture 40 steps to 10 %%)")
+    ap.add_argument("--fracture", choices=("none", "li2024"), default="none",
+                    help="let the metal crack in the compression test; li2024: hardening and fracture strain of heat-treated "
+                         "Ti-6Al-4V from Li et al., Addit. Manuf. 86 (2024) 104192")
     ap.add_argument("--print-only", action="store_true")
     ap.add_argument("--rs-only", action="store_true")
     ap.add_argument("--mech-only", action="store_true")

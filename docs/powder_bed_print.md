@@ -410,6 +410,69 @@ distance picture. The strain is taken from the saved stresses, on the plate.*
 * The shrinkage behind the stress (0.74 %, from 800 C) is assumed, and no print has been measured. The yield is read from
   curves with five load steps. The limits of the heat-only track width above apply here too.
 
+### When does it crack? (`--fracture li2024`)
+
+![Design and print of gyroid_v10, coloured by how much of the ductility is used up](img/first_crack.png)
+
+*ParaView, smoothed surfaces, 1.2 mm cells, 40 um voxels, 12 % shortening. Blue: where the first voxel cracks.*
+
+The compression test can now crack the metal (`tpmsfem.fem.fracture`). Each voxel adds up its plastic strain, divided by
+the strain at which this metal fails under the local stress state: 0.07 when pulled, 0.36 when sheared, never when squeezed
+hard. At a sum of 1 the voxel is taken out, with anything it held, and the load is found again at the same shortening.
+
+Hardening and fracture constants are those of [Li et al. 2024](https://opus.lib.uts.edu.au/bitstream/10453/186084/2/1-s2.0-S2214860424002380-main.pdf)
+for printed Ti-6Al-4V heated to 800 C for 40 min. Nothing is fitted here.
+
+![Load curve against the tested lattice, and cracked metal in design and print](img/first_crack_curves.png)
+
+| Shortening at which | first voxel cracks, 40 / 50 um | 0.05 % of the metal has cracked, 40 / 50 um |
+|---|---|---|
+| Design | 4.6 / 8.1 % | 8.5 / 9.5 % |
+| Print | 3.6 / 3.8 % | 7.25 / 7.75 % |
+
+* **The print cracks before the design**, by either measure and on both grids: 1.25 and 1.75 points earlier for the 0.05 %
+  measure. In three of the four runs the first cracks include the same spot (blue), in the fourth the matching spot one cell below.
+* **Do not quote the first voxel of the design.** One voxel decides it, and it moves from 4.6 to 8.1 % with the grid. Use
+  `CompressionTestResult.strain_at_cracked_share()`, the 0.05 % measure, to compare parts.
+* The load hardly reacts: after its peak (108 MPa at 7.25 %) the print has lost 3 % by 12 % shortening; the design, 1 %.
+
+**Against the test.** Li et al. compressed 5 x 5 x 10 cells of 4 mm at 27 % density. Our blocks have 2 or 3 cells per side.
+
+| | Peak load per area | First voxel cracks | 0.05 % cracked |
+|---|---|---|---|
+| Test (read off their Fig. 6) | 109 MPa at 8 % | not reported | not reported |
+| 2 cells, 0.20 mm voxels | 90 MPa | 8.0 % | 11.75 % |
+| 2 cells, 0.16 mm voxels | 92 MPa | 8.9 % | 11.75 % |
+| 2 cells, 0.16 mm, half the ductility | 91 MPa at 6.75 % | 5.5 % | 6.75 % |
+| 3 cells, 0.16 mm voxels | 96 MPa | 9.2 % | not by 12 % |
+
+* The peak is 12 % low with 3 cells, and it still rises with the number of cells.
+* **The load drop is not predicted.** The test loses 31 % of its load between 8 and 14 %; the model stays flat to 12 %. The
+  authors explain the drop by deformation that concentrates in the middle of the lattice. That needs large shape changes and
+  walls that touch, and this solver has neither.
+* So this is an estimate of where and roughly when cracking starts, not of how the part collapses.
+* **The alloy decides the number**: half the ductility brings 0.05 % cracked from 11.75 to 6.75 %. Printed
+  Ti-6Al-4V varies that much: 2.8 to 10.4 % in tension are the values quoted by [Furton et al. 2023](https://par.nsf.gov/servlets/purl/10411116). Tension and compression tests of
+  your own alloy are needed for a real prediction.
+* The constants were fitted with 0.15 mm elements; the runs of our print use 0.04-0.05 mm. Smaller elements see larger
+  strains, which tends to make cracks come too early. Printing stress is not in these runs. A 0.125 mm run of the tested lattice was
+  stopped because its solver stalled, so there is no third grid.
+
+```bash
+cp -r gyroid_v10 gyroid_v10_crack
+```
+
+```bash
+python tools/lbm/print_gyroid_powderbed.py --mech-only --fracture li2024 --out gyroid_v10_crack
+```
+
+```bash
+python benchmarks/literature/li_gyroid_fracture.py print --h 0.05 --to 0.105
+```
+
+The print tool needs a GPU and adds the case with printing stress; its fracture option has not been run yet. It writes over
+the compression results in `--out`, hence the copy. The last command runs on a CPU (18 min) and is how the numbers above were made (`benchmarks/literature/results/li_gyroid_fracture/runs.json`).
+
 ## Against printed steel gyroids (`carraturo_gyroid/`)
 
 Carraturo et al. (preprint, SSRN 7540141, 2026) printed one 2 mm gyroid cell of 316L at 150 to
