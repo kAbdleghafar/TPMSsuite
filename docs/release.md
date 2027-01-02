@@ -64,6 +64,12 @@ tagged `v1.1.1` on the merge commit (`8f97278`). Against 1.1.0:
 The 1.0.0 release was first published before Zenodo had picked up the renamed repository and was
 not archived; it was deleted and published again from the same tag (same commit, `59eb1dd`).
 
+## Large result files
+
+The biggest result files (1.4 GB: the keyhole runs, the printed gyroids and two fields) are to move to a Zenodo data record of their own.
+`tools/zenodo/UPLOAD.md` gives the steps, `tools/zenodo/README.md` says what the files hold, and
+`python tools/zenodo/pack.py --check` checks the copies in a checkout. Until the record exists they stay in the repository.
+
 ## What the v1.0 release contains
 
 Only the validated calculations are claimed in the paper; the rest of the code ships but is
