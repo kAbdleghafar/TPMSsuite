@@ -28,8 +28,8 @@ t   900.0 us  depth   34.2 um  absorbed nan  bubbles 3 (pores 3)  T_max   2221 C
 t   910.0 us  depth   31.9 um  absorbed nan  bubbles 3 (pores 2)  T_max   2208 C  u_max   4.1 m/s  drops 17 (u 62.5 m/s)  lim 12 clip 3  (2026 s)
 t   920.0 us  depth   30.8 um  absorbed nan  bubbles 3 (pores 1)  T_max   2197 C  u_max   7.6 m/s  drops 17 (u 62.1 m/s)  lim 12 clip 3  (2090 s)
 t   930.0 us  depth   30.1 um  absorbed nan  bubbles 3 (pores 1)  T_max   2188 C  u_max   3.2 m/s  drops 16 (u 52.9 m/s)  lim 12 clip 3  (2154 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T3_dx2.5um_f32.json
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T3_dx2.5um_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
 case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
 T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
 resumed at t = 488.0 us
@@ -67,8 +67,8 @@ t   780.0 us  depth   94.3 um  absorbed nan  bubbles 0 (pores 0)  T_max   2491 C
 t   790.0 us  depth   75.3 um  absorbed nan  bubbles 0 (pores 0)  T_max   2440 C  u_max  23.3 m/s  drops 559 (u 55.0 m/s)  lim 10 clip 21  (3795 s)
 t   800.0 us  depth   64.3 um  absorbed nan  bubbles 3 (pores 0)  T_max   2392 C  u_max  16.2 m/s  drops 221 (u 48.4 m/s)  lim 10 clip 21  (3894 s)
 t   810.0 us  depth   50.5 um  absorbed nan  bubbles 2 (pores 2)  T_max   2349 C  u_max  41.8 m/s  drops 80 (u 44.2 m/s)  lim 10 clip 21  (3997 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T6_dx2.5um_f32.json
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T6_dx2.5um_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
 case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
 T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
 T6     2.50    468  0.7  21.0 |               351   243 ( 229- 256)   -31% |          0.65  0.76 |           4.44  3.48 |      555.0      2.0 | yes
@@ -100,8 +100,8 @@ t   780.0 us  depth   62.8 um  absorbed nan  bubbles 0 (pores 0)  T_max   2376 C
 t   790.0 us  depth   53.4 um  absorbed nan  bubbles 0 (pores 0)  T_max   2353 C  u_max  16.2 m/s  drops 299 (u 38.2 m/s)  lim 7 clip 9  (2286 s)
 t   800.0 us  depth   44.0 um  absorbed nan  bubbles 0 (pores 0)  T_max   2334 C  u_max  18.0 m/s  drops 125 (u 39.7 m/s)  lim 7 clip 9  (2359 s)
 t   810.0 us  depth   44.4 um  absorbed nan  bubbles 0 (pores 0)  T_max   2315 C  u_max   8.9 m/s  drops 82 (u 45.1 m/s)  lim 7 clip 9  (2431 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T5_dx2.5um_f32.json
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T5_dx2.5um_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
 case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
 T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
 T5     2.50    365  0.7  15.5 |               257   179 ( 170- 191)   -30% |          0.61  0.70 |           3.39  2.59 |       92.2      0.0 | yes
@@ -109,8 +109,8 @@ T6     2.50    468  0.7  21.0 |               351   243 ( 229- 256)   -31% |    
 resumed at t = 644.0 us
 T4_dx2.5um_f32: 312.5 W, 0.9 m/s, cells [382, 162, 197] (12.19 M), dt 10 ns, tau 0.5033
 t   650.0 us  depth    nan um  absorbed nan  bubbles 0 (pores 0)  T_max   2346 C  u_max  12.8 m/s  drops 260 (u 53.2 m/s)  lim 5 clip 2  (36 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T4_dx2.5um_f32.json
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T4_dx2.5um_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
 case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
 T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
 T4     2.50    312  0.9  10.1 |               172   105 ( 100- 111)   -39% |          0.52  0.56 |           2.19  1.50 |       44.1      0.0 | yes
@@ -118,15 +118,15 @@ T5     2.50    365  0.7  15.5 |               257   179 ( 170- 191)   -30% |    
 T6     2.50    468  0.7  21.0 |               351   243 ( 229- 256)   -31% |          0.65  0.76 |           4.44  3.48 |      555.0      2.0 | yes
 tools/lbm/run_closed_keyhole_gpu.sh: line 84:  6212 Killed                  "${cmd[@]}"
 validate: T1 failed (exit 137)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
 case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
 T1     2.50    129  0.4   6.1 |                85    24 (  20-  27)   -71% |          0.50  0.26 |           0.89  0.59 |        5.6      0.0 | NO
 T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |          0.57  0.66 |           2.72  1.82 |      200.3      2.0 | yes
 T4     2.50    312  0.9  10.1 |               172   105 ( 100- 111)   -39% |          0.52  0.56 |           2.19  1.50 |       44.1      0.0 | yes
 T5     2.50    365  0.7  15.5 |               257   179 ( 170- 191)   -30% |          0.61  0.70 |           3.39  2.59 |       92.2      0.0 | yes
 T6     2.50    468  0.7  21.0 |               351   243 ( 229- 256)   -31% |          0.65  0.76 |           4.44  3.48 |      555.0      2.0 | yes
-T2_dx2.5um_f32: already finished (/home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T2_dx2.5um_f32.json); --redo to run it again
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
+T2_dx2.5um_f32: already finished (/home/user/TPMSsuite/tools/lbm/keyhole_runs/T2_dx2.5um_f32.json); --redo to run it again
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_validation.png and tools/lbm/keyhole_runs/keyhole_validation_summary.json
 case     dx  P [W]    v    Ke | depth [um]: X-ray   sim   (min-max)  error | absorbed: Gan   sim | front tan: fit   sim | bubbles/mm pores/mm | done
 T1     2.50    129  0.4   6.1 |                85    24 (  20-  27)   -71% |          0.50  0.26 |           0.89  0.59 |        5.6      0.0 | NO
 T2     2.50    209  1.1   4.4 |                79    33 (  31-  35)   -58% |          0.36  0.31 |           1.03  0.91 |        0.0      0.0 | yes
@@ -134,7 +134,7 @@ T3     2.50    260  0.6  11.2 |               169   138 ( 126- 150)   -19% |    
 T4     2.50    312  0.9  10.1 |               172   105 ( 100- 111)   -39% |          0.52  0.56 |           2.19  1.50 |       44.1      0.0 | yes
 T5     2.50    365  0.7  15.5 |               257   179 ( 170- 191)   -30% |          0.61  0.70 |           3.39  2.59 |       92.2      0.0 | yes
 T6     2.50    468  0.7  21.0 |               351   243 ( 229- 256)   -31% |          0.65  0.76 |           4.44  3.48 |      555.0      2.0 | yes
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
 {'path': 'tools/lbm/keyhole_runs/T3_dx3.33um.json', 'case': 'T3', 'scenario': 'track', 'P': 260.174, 'v': 0.6, 'events': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 42, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
 {'path': 'tools/lbm/keyhole_runs/T3_ramp_dx3.33um.json', 'case': 'T3', 'scenario': 'ramp', 'P': 260.174, 'v': 0.6, 'events': [-0.0, -0.0, -0.0, -0.0], 'formed': 5, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
 {'path': 'tools/lbm/keyhole_runs/M200_turn_dx3.33um.json', 'case': 'M200', 'scenario': 'turn', 'P': 200.0, 'v': 1.0, 'events': [-0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 154, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': False, 'dx': 3.33e-06, 'z_surface': 0.00040292999999999997}

@@ -54,9 +54,9 @@ t   520.0 us  depth   30.0 um  absorbed nan  bubbles 0 (pores 0)  T_max   1939 C
 t   530.0 us  depth   30.0 um  absorbed nan  bubbles 0 (pores 0)  T_max   1931 C  u_max   1.4 m/s  drops 1 (u  0.5 m/s)  lim 2 clip 0  (3975 s)
 t   540.0 us  depth   30.0 um  absorbed nan  bubbles 0 (pores 0)  T_max   1923 C  u_max   1.1 m/s  drops 1 (u  0.5 m/s)  lim 2 clip 0  (4035 s)
 t   550.0 us  depth   30.0 um  absorbed nan  bubbles 0 (pores 0)  T_max   1914 C  u_max   1.0 m/s  drops 1 (u  0.5 m/s)  lim 2 clip 0  (4094 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T2_dx2.5um_sTx_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T2_dx2.5um_sTx_f32.json
           T2  X-ray    79 um   base    33 um (-58 %)  variant    38 um (-52 %)   absorbed 0.31 -> 0.35   front tan 0.91 -> 1.01
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
 {'path': 'tools/lbm/keyhole_runs/T3_dx3.33um.json', 'case': 'T3', 'scenario': 'track', 'P': 260.174, 'v': 0.6, 'events': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 42, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
 {'path': 'tools/lbm/keyhole_runs/T3_ramp_dx3.33um.json', 'case': 'T3', 'scenario': 'ramp', 'P': 260.174, 'v': 0.6, 'events': [-0.0, -0.0, -0.0, -0.0], 'formed': 5, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
 {'path': 'tools/lbm/keyhole_runs/M200_turn_dx3.33um.json', 'case': 'M200', 'scenario': 'turn', 'P': 200.0, 'v': 1.0, 'events': [-0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 154, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': False, 'dx': 3.33e-06, 'z_surface': 0.00040292999999999997}

@@ -342,7 +342,7 @@ t  3400.0 us  depth   44.3 um  absorbed nan  lands: front nan (lower half nan) r
 t  3410.0 us  depth   41.0 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   2184 C  u_max   3.4 m/s  drops 1 (u  0.0 m/s)  lim 1 clip 0  (49267 s)
 t  3420.0 us  depth   38.6 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   2155 C  u_max   3.8 m/s  drops 1 (u  0.0 m/s)  lim 1 clip 0  (49426 s)
 t  3430.0 us  depth   39.4 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   2128 C  u_max   2.1 m/s  drops 1 (u  0.0 m/s)  lim 1 clip 0  (49558 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/C10_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/C10_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
 C10: 43 sections at x = 402-510 um, liquidus 1933 K, HAZ 1280 K
   fusion_depth   159.3 +/- 20.5 um (measured 181.2, error -12%)
   fusion_width   254.0 +/-  4.8 um (measured 235.6, error +8%)
@@ -351,7 +351,7 @@ C10: 43 sections at x = 402-510 um, liquidus 1933 K, HAZ 1280 K
   fusion depth changes by +13.1 um across the window (steady: False); final surface -33.9 um from the plate
   verdict (+/-20 % on the fusion depth): pass (pool not steady: provisional)
 wrote tools/lbm/keyhole_runs/fusion_C10_kn0.5.json
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
 {'path': 'tools/lbm/keyhole_runs/T3_dx3.33um.json', 'case': 'T3', 'scenario': 'track', 'P': 260.174, 'v': 0.6, 'events': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 42, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
 {'path': 'tools/lbm/keyhole_runs/T3_ramp_dx3.33um.json', 'case': 'T3', 'scenario': 'ramp', 'P': 260.174, 'v': 0.6, 'events': [-0.0, -0.0, -0.0, -0.0], 'formed': 5, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
 {'path': 'tools/lbm/keyhole_runs/M200_turn_dx3.33um.json', 'case': 'M200', 'scenario': 'turn', 'P': 200.0, 'v': 1.0, 'events': [-0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 154, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': False, 'dx': 3.33e-06, 'z_surface': 0.00040292999999999997}

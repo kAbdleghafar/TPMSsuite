@@ -229,7 +229,7 @@ t  2267.7 us  depth   12.7 um  absorbed nan  bubbles 1 (pores 0)  T_max   2111 C
 t  2277.7 us  depth   12.6 um  absorbed nan  bubbles 1 (pores 0)  T_max   2103 C  u_max   2.5 m/s  drops 33 (u 15.7 m/s)  lim 6 clip 32  (10793 s)
 t  2287.7 us  depth   12.6 um  absorbed nan  bubbles 1 (pores 0)  T_max   2096 C  u_max   2.8 m/s  drops 34 (u 15.7 m/s)  lim 6 clip 32  (10857 s)
 t  2297.7 us  depth   12.6 um  absorbed nan  bubbles 1 (pores 0)  T_max   2089 C  u_max   2.9 m/s  drops 34 (u 15.7 m/s)  lim 6 clip 32  (10920 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/M200_turn_dx3.33um_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/M200_turn_dx3.33um_f32.json
 M200_turn-ke_dx3.33um_f32: 200.0 W, 1.0 m/s, cells [272, 80, 257] (5.59 M), dt 13 ns, tau 0.5024
 t    10.0 us  depth   23.0 um  absorbed 0.43  bubbles 0 (pores 0)  T_max   5182 C  u_max  23.6 m/s  drops 0 (u  0.0 m/s)  lim 0 clip 3  (28 s)
 t    20.0 us  depth   54.5 um  absorbed 0.63  bubbles 0 (pores 0)  T_max   4780 C  u_max  23.7 m/s  drops 1 (u 14.5 m/s)  lim 0 clip 7  (56 s)
@@ -461,7 +461,7 @@ t  2267.7 us  depth   23.0 um  absorbed nan  bubbles 0 (pores 0)  T_max   1975 C
 t  2277.7 us  depth   22.2 um  absorbed nan  bubbles 0 (pores 0)  T_max   1973 C  u_max   2.3 m/s  drops 4 (u  0.1 m/s)  lim 4 clip 12  (7891 s)
 t  2287.7 us  depth   22.1 um  absorbed nan  bubbles 0 (pores 0)  T_max   1971 C  u_max   1.9 m/s  drops 4 (u  0.1 m/s)  lim 4 clip 12  (7930 s)
 t  2297.7 us  depth   22.0 um  absorbed nan  bubbles 0 (pores 0)  T_max   1969 C  u_max   2.1 m/s  drops 4 (u  0.1 m/s)  lim 4 clip 12  (7968 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/M200_turn-ke_dx3.33um_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/M200_turn-ke_dx3.33um_f32.json
 M100_turn_dx3.33um_f32: 100.0 W, 1.0 m/s, cells [272, 80, 257] (5.59 M), dt 13 ns, tau 0.5024
 t    10.0 us  depth    6.8 um  absorbed 0.27  bubbles 0 (pores 0)  T_max   4061 C  u_max   7.0 m/s  drops 0 (u  0.0 m/s)  lim 0 clip 0  (27 s)
 t    20.0 us  depth    8.8 um  absorbed 0.26  bubbles 0 (pores 0)  T_max   4290 C  u_max  12.7 m/s  drops 0 (u  0.0 m/s)  lim 0 clip 0  (56 s)
@@ -693,7 +693,7 @@ t  2267.7 us  depth    9.9 um  absorbed nan  bubbles 0 (pores 0)  T_max   1891 C
 t  2277.7 us  depth    9.9 um  absorbed nan  bubbles 0 (pores 0)  T_max   1889 C  u_max   2.4 m/s  drops 12 (u 14.8 m/s)  lim 5 clip 6  (8239 s)
 t  2287.7 us  depth    9.9 um  absorbed nan  bubbles 0 (pores 0)  T_max   1886 C  u_max   2.6 m/s  drops 12 (u 14.8 m/s)  lim 5 clip 6  (8272 s)
 t  2297.7 us  depth    9.9 um  absorbed nan  bubbles 0 (pores 0)  T_max   1884 C  u_max   3.0 m/s  drops 12 (u 14.8 m/s)  lim 5 clip 6  (8305 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/M100_turn_dx3.33um_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/M100_turn_dx3.33um_f32.json
 M300_turn_dx3.33um_f32: 300.0 W, 1.0 m/s, cells [272, 80, 347] (7.55 M), dt 13 ns, tau 0.5024
 t    10.0 us  depth   34.0 um  absorbed 0.51  bubbles 0 (pores 0)  T_max   7825 C  u_max  34.6 m/s  drops 5 (u 18.7 m/s)  lim 1 clip 15  (33 s)
 t    20.0 us  depth   75.2 um  absorbed 0.66  bubbles 0 (pores 0)  T_max   5953 C  u_max  61.8 m/s  drops 6 (u 21.1 m/s)  lim 2 clip 15  (67 s)
@@ -925,8 +925,8 @@ t  2267.7 us  depth    9.7 um  absorbed nan  bubbles 11 (pores 11)  T_max   2176
 t  2277.7 us  depth    9.7 um  absorbed nan  bubbles 11 (pores 11)  T_max   2173 C  u_max   2.5 m/s  drops 22 (u 31.4 m/s)  lim 11 clip 26  (16059 s)
 t  2287.7 us  depth    9.7 um  absorbed nan  bubbles 11 (pores 11)  T_max   2170 C  u_max   2.7 m/s  drops 21 (u 28.8 m/s)  lim 11 clip 26  (16137 s)
 t  2297.7 us  depth    9.7 um  absorbed nan  bubbles 11 (pores 11)  T_max   2167 C  u_max   2.5 m/s  drops 19 (u 31.5 m/s)  lim 11 clip 26  (16248 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/M300_turn_dx3.33um_f32.json
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/M300_turn_dx3.33um_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
 {'path': 'tools/lbm/keyhole_runs/T3_dx3.33um.json', 'case': 'T3', 'scenario': 'track', 'P': 260.174, 'v': 0.6, 'events': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 42, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
 {'path': 'tools/lbm/keyhole_runs/T3_ramp_dx3.33um.json', 'case': 'T3', 'scenario': 'ramp', 'P': 260.174, 'v': 0.6, 'events': [-0.0, -0.0, -0.0, -0.0], 'formed': 5, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
 {'path': 'tools/lbm/keyhole_runs/M200_turn_dx3.33um.json', 'case': 'M200', 'scenario': 'turn', 'P': 200.0, 'v': 1.0, 'events': [-0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 154, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': False, 'dx': 3.33e-06, 'z_surface': 0.00040292999999999997}

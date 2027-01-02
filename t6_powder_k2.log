@@ -119,4 +119,4 @@ t   980.0 us  depth   19.8 um  absorbed nan  bubbles 13 (pores 5)  T_max   2173 
 t   990.0 us  depth   19.8 um  absorbed nan  bubbles 9 (pores 5)  T_max   2166 C  u_max   2.0 m/s  drops 185 (u 57.8 m/s)  lim 10 clip 38  (8386 s)
 t  1000.0 us  depth   19.8 um  absorbed nan  bubbles 12 (pores 5)  T_max   2160 C  u_max   2.0 m/s  drops 182 (u 53.0 m/s)  lim 10 clip 38  (8515 s)
 t  1010.0 us  depth   19.8 um  absorbed nan  bubbles 12 (pores 5)  T_max   2154 C  u_max   2.0 m/s  drops 180 (u 56.5 m/s)  lim 10 clip 38  (8671 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T6_dx2.5um_powder40um_k2_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T6_dx2.5um_powder40um_k2_f32.json
