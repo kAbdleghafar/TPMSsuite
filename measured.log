@@ -54,7 +54,7 @@ t   520.0 us  depth   64.0 um  absorbed nan  lands: front nan (lower half nan) r
 t   530.0 us  depth   64.2 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   1876 C  u_max   1.7 m/s  drops 0 (u  0.0 m/s)  lim 2 clip 0  (4252 s)
 t   540.0 us  depth   64.4 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   1838 C  u_max   1.5 m/s  drops 0 (u  0.0 m/s)  lim 2 clip 0  (4326 s)
 t   550.0 us  depth   64.2 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   1806 C  u_max   1.2 m/s  drops 0 (u  0.0 m/s)  lim 2 clip 0  (4390 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T2_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T2_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
           T2  X-ray    79 um   base    38 um (-52 %)  variant    67 um (-16 %)   absorbed 0.35 -> 0.53   front tan 1.01 -> 1.20
 T4_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32: 312.5 W, 0.9 m/s, cells [382, 162, 197] (12.19 M), dt 10 ns, tau 0.5047
 t    10.0 us  depth   15.2 um  absorbed 0.33  lands: front 0.38 (lower half 0.21) rim 0.26  bubbles 0 (pores 0)  T_max   3761 C  u_max   8.8 m/s  drops 0 (u  0.0 m/s)  lim 0 clip 0  (89 s)
@@ -122,7 +122,7 @@ t   620.0 us  depth  145.0 um  absorbed nan  lands: front nan (lower half nan) r
 t   630.0 us  depth  145.0 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 4 (pores 2)  T_max   2103 C  u_max   6.7 m/s  drops 5 (u  0.0 m/s)  lim 2 clip 3  (9737 s)
 t   640.0 us  depth  145.0 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 4 (pores 2)  T_max   2070 C  u_max   5.8 m/s  drops 5 (u  0.0 m/s)  lim 2 clip 3  (9884 s)
 t   650.0 us  depth  145.0 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 5 (pores 2)  T_max   2039 C  u_max   3.2 m/s  drops 5 (u  0.0 m/s)  lim 2 clip 3  (10044 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T4_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T4_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
           T2  X-ray    79 um   base    38 um (-52 %)  variant    67 um (-16 %)   absorbed 0.35 -> 0.53   front tan 1.01 -> 1.20
           T4  X-ray   172 um   base   121 um (-30 %)  variant   153 um (-11 %)   absorbed 0.59 -> 0.72   front tan 1.71 -> 2.24
 Z200_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32: 200.0 W, 0.7 m/s, cells [382, 162, 162] (10.03 M), dt 10 ns, tau 0.5047
@@ -207,11 +207,11 @@ t   780.0 us  depth   55.0 um  absorbed nan  lands: front nan (lower half nan) r
 t   790.0 us  depth   55.0 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   1965 C  u_max   2.3 m/s  drops 0 (u  0.0 m/s)  lim 1 clip 0  (8374 s)
 t   800.0 us  depth   55.0 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   1922 C  u_max   1.9 m/s  drops 0 (u  0.0 m/s)  lim 1 clip 0  (8458 s)
 t   810.0 us  depth   55.0 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   1884 C  u_max   1.8 m/s  drops 0 (u  0.0 m/s)  lim 1 clip 0  (8541 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/Z200_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/Z200_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
           T2  X-ray    79 um   base    38 um (-52 %)  variant    67 um (-16 %)   absorbed 0.35 -> 0.53   front tan 1.01 -> 1.20
           T4  X-ray   172 um   base   121 um (-30 %)  variant   153 um (-11 %)   absorbed 0.59 -> 0.72   front tan 1.71 -> 2.24
 compare: tools/lbm/keyhole_runs/Z200_dx2.5um_sTx_f32.json missing or empty
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
+wrote /home/user/TPMSsuite/tools/lbm/../../docs/img/keyhole_closure.png
 {'path': 'tools/lbm/keyhole_runs/T3_dx3.33um.json', 'case': 'T3', 'scenario': 'track', 'P': 260.174, 'v': 0.6, 'events': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 42, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
 {'path': 'tools/lbm/keyhole_runs/T3_ramp_dx3.33um.json', 'case': 'T3', 'scenario': 'ramp', 'P': 260.174, 'v': 0.6, 'events': [-0.0, -0.0, -0.0, -0.0], 'formed': 5, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': True, 'dx': 3.33e-06, 'z_surface': 0.00033633}
 {'path': 'tools/lbm/keyhole_runs/M200_turn_dx3.33um.json', 'case': 'M200', 'scenario': 'turn', 'P': 200.0, 'v': 1.0, 'events': [-0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'formed': 154, 'pores': 0, 'frozen': 0, 'frozen_d_um': [], 'frozen_depth_um': [], 'finished': False, 'dx': 3.33e-06, 'z_surface': 0.00040292999999999997}

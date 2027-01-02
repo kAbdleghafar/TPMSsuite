@@ -92,7 +92,7 @@ t   900.0 us  depth   49.9 um  absorbed nan  lands: front nan (lower half nan) r
 t   910.0 us  depth   33.0 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   2018 C  u_max   4.2 m/s  drops 0 (u  0.0 m/s)  lim 2 clip 1  (12867 s)
 t   920.0 us  depth   31.6 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   1981 C  u_max   4.6 m/s  drops 0 (u  0.0 m/s)  lim 2 clip 1  (13002 s)
 t   930.0 us  depth   31.8 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 0 (pores 0)  T_max   1949 C  u_max   3.0 m/s  drops 0 (u  0.0 m/s)  lim 2 clip 1  (13150 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T3_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T3_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
 compare: tools/lbm/keyhole_runs/T3_dx2.5um_sTx_f32.json missing or empty
 T6_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32: 468.023 W, 0.7 m/s, cells [382, 202, 305] (23.54 M), dt 10 ns, tau 0.5047
 t    10.0 us  depth   23.3 um  absorbed 0.38  lands: front 0.46 (lower half 0.29) rim 0.19  bubbles 0 (pores 0)  T_max   4922 C  u_max  24.6 m/s  drops 0 (u  0.0 m/s)  lim 0 clip 0  (133 s)
@@ -176,7 +176,7 @@ t   780.0 us  depth  113.0 um  absorbed nan  lands: front nan (lower half nan) r
 t   790.0 us  depth   72.2 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 11 (pores 5)  T_max   2192 C  u_max   8.2 m/s  drops 91 (u 41.7 m/s)  lim 8 clip 13  (23119 s)
 t   800.0 us  depth   63.1 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 7 (pores 6)  T_max   2158 C  u_max   8.0 m/s  drops 90 (u 41.2 m/s)  lim 8 clip 13  (23520 s)
 t   810.0 us  depth   62.2 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 5 (pores 4)  T_max   2126 C  u_max   4.2 m/s  drops 91 (u 39.9 m/s)  lim 8 clip 13  (23944 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T6_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T6_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
 compare: tools/lbm/keyhole_runs/T3_dx2.5um_sTx_f32.json missing or empty
 compare: tools/lbm/keyhole_runs/T6_dx2.5um_sTx_f32.json missing or empty
 T5_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32: 364.826 W, 0.7 m/s, cells [382, 202, 248] (19.14 M), dt 10 ns, tau 0.5047
@@ -261,7 +261,7 @@ t   780.0 us  depth   99.4 um  absorbed nan  lands: front nan (lower half nan) r
 t   790.0 us  depth   71.7 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 5 (pores 1)  T_max   2203 C  u_max   8.1 m/s  drops 23 (u 13.9 m/s)  lim 2 clip 4  (15649 s)
 t   800.0 us  depth   54.9 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 5 (pores 1)  T_max   2157 C  u_max   8.9 m/s  drops 22 (u 13.9 m/s)  lim 2 clip 4  (15866 s)
 t   810.0 us  depth   54.4 um  absorbed nan  lands: front nan (lower half nan) rim nan  bubbles 5 (pores 4)  T_max   2115 C  u_max   5.6 m/s  drops 19 (u 13.9 m/s)  lim 2 clip 4  (16063 s)
-wrote /home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T5_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
+wrote /home/user/TPMSsuite/tools/lbm/keyhole_runs/T5_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32.json
 compare: tools/lbm/keyhole_runs/T3_dx2.5um_sTx_f32.json missing or empty
 compare: tools/lbm/keyhole_runs/T6_dx2.5um_sTx_f32.json missing or empty
 compare: tools/lbm/keyhole_runs/T5_dx2.5um_sTx_f32.json missing or empty

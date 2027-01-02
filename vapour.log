@@ -1,9 +1,9 @@
-T2_dx2.5um_sTx_vapAlloy_f32: already finished (/home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T2_dx2.5um_sTx_vapAlloy_f32.json); --redo to run it again
+T2_dx2.5um_sTx_vapAlloy_f32: already finished (/home/user/TPMSsuite/tools/lbm/keyhole_runs/T2_dx2.5um_sTx_vapAlloy_f32.json); --redo to run it again
           T2  X-ray    79 um   base    38 um (-52 %)  variant    47 um (-41 %)   absorbed 0.35 -> 0.38   front tan 1.01 -> 1.07
-T4_dx2.5um_sTx_vapAlloy_f32: already finished (/home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/T4_dx2.5um_sTx_vapAlloy_f32.json); --redo to run it again
+T4_dx2.5um_sTx_vapAlloy_f32: already finished (/home/user/TPMSsuite/tools/lbm/keyhole_runs/T4_dx2.5um_sTx_vapAlloy_f32.json); --redo to run it again
           T2  X-ray    79 um   base    38 um (-52 %)  variant    47 um (-41 %)   absorbed 0.35 -> 0.38   front tan 1.01 -> 1.07
           T4  X-ray   172 um   base   121 um (-30 %)  variant   133 um (-23 %)   absorbed 0.59 -> 0.61   front tan 1.71 -> 1.89
-N196_dx2.5um_sTx_f32: already finished (/home/khaledahmed_ka1992/TPMSsuite/tools/lbm/keyhole_runs/N196_dx2.5um_sTx_f32.json); --redo to run it again
+N196_dx2.5um_sTx_f32: already finished (/home/user/TPMSsuite/tools/lbm/keyhole_runs/N196_dx2.5um_sTx_f32.json); --redo to run it again
 resumed at t = 141.0 us
 N196_dx2.5um_sTx_vapAlloy_f32: 196.2 W, 0.7 m/s, cells [382, 162, 162] (10.03 M), dt 10 ns, tau 0.5033
 t   150.0 us  depth   37.9 um  absorbed 0.35  lands: front 0.53 (lower half 0.15) rim 0.08  bubbles 0 (pores 0)  T_max   3460 C  u_max   7.8 m/s  drops 1 (u  4.4 m/s)  lim 0 clip 0  (82 s)
