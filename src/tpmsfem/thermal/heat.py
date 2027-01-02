@@ -24,6 +24,7 @@ the host with SciPy/pyamg whatever the mechanical backend.
 from __future__ import annotations
 
 import time
+import warnings
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional, Union
 
@@ -237,8 +238,8 @@ class HeatModel:
                 T[sel] = np.interp(hv[sel], H[1], H[0])
             mx = mixed[idx]
             if mx.any():                           # monotone: bisection
-                lo = np.full(mx.sum(), self._H[0][0][0])
-                hi = np.full(mx.sum(), self._H[0][0][-1])
+                lo = np.full(mx.sum(), min(H[0][0] for H in self._H))
+                hi = np.full(mx.sum(), max(H[0][-1] for H in self._H))
                 ww = [wi[idx][mx] for wi in w]
                 for _ in range(60):
                     mid = 0.5 * (lo + hi)
@@ -275,7 +276,7 @@ class HeatModel:
         key = (self._version, float(dt))
         M = self._M[1] if getattr(self, "_M", (None,))[0] == key else None
         step_max = np.inf
-        for it in range(max_iter):
+        for it in range(max_iter if len(idx) else 0):   # nothing to solve if every active node is prescribed
             K = self._conductivity_matrix(T)
             Tk = T + self.kelvin
             qs = A * (self.h_conv * (T - self.T_amb) + self.emissivity * SIGMA_SB * (Tk**4 - Ta**4))
@@ -292,8 +293,11 @@ class HeatModel:
             def cb(_):
                 its[0] += 1
 
-            d, _ = cg(J, -R[idx], rtol=rtol, atol=0.0, M=M, maxiter=2000, callback=cb)
+            d, code = cg(J, -R[idx], rtol=rtol, atol=0.0, M=M, maxiter=2000, callback=cb)
             info.krylov += its[0]
+            if code != 0:
+                warnings.warn(f"heat step: CG stopped before rtol {rtol:.0e} ({its[0]} iterations)", RuntimeWarning,
+                              stacklevel=2)
             Tnew = hinv(h[idx] + c[idx] * d, idx)          # update in enthalpy space
             step_max = float(np.abs(Tnew - T[idx]).max()) if len(idx) else 0.0
             T[idx] = Tnew
@@ -302,7 +306,8 @@ class HeatModel:
             if step_max < tol:
                 break
         else:
-            raise RuntimeError(f"heat step did not converge: last |dT| = {step_max:.3e} K")
+            if len(idx):
+                raise RuntimeError(f"heat step did not converge: last |dT| = {step_max:.3e} K")
         self.T = T
         self.time += dt
         info.dT_max = float(np.abs(T - Tn)[act].max()) if act.any() else 0.0
@@ -324,6 +329,8 @@ def _preconditioner(J):
 
 def geometric_steps(total: float, first: float, n: int) -> np.ndarray:
     """``n`` time steps growing geometrically from ``first`` and summing to ``total``."""
+    if n < 1:
+        raise ValueError(f"geometric_steps needs n >= 1, got {n}")
     if n == 1:
         return np.array([total])
     if first * n >= total:

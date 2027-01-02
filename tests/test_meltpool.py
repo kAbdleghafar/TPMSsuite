@@ -5,7 +5,7 @@ import pytest
 import tpmsfem as tf
 from tpmsfem.fem.materials import ThermalProperties
 from tpmsfem.process import Evaporation, Laser, MeltPoolModel, ScanVector
-from tpmsfem.process.meltpool import fusion_zone, moving_gaussian_analytic, pool_length
+from tpmsfem.process.meltpool import fusion_zone, moving_gaussian_analytic
 
 
 def _mat(latent=0.0, Ts=1e9, Tl=1e9 + 1):
@@ -13,6 +13,7 @@ def _mat(latent=0.0, Ts=1e9, Tl=1e9 + 1):
     return tf.Material("const", 200_000.0, 0.3, thermal=th)
 
 
+@pytest.mark.slow
 def test_moving_gaussian_matches_eagar_tsai():
     """Constant properties, no phase change: quasi-steady field under a moving Gaussian
     source equals the Eagar-Tsai integral (semi-infinite body)."""
@@ -32,6 +33,7 @@ def test_moving_gaussian_matches_eagar_tsai():
     assert abs(res.energy_balance) < 1e-9
 
 
+@pytest.mark.slow
 def test_latent_heat_energy_balance_and_solidification_records():
     th = ThermalProperties.from_si([20.0, 870.0], [9.9, 22.8], [410.0, 620.0], 8440.0, 2.72e5, 1290.0, 1350.0)
     mat = tf.Material("in625", 200_000.0, 0.3, thermal=th)

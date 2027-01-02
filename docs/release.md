@@ -61,6 +61,34 @@ tagged `v1.1.1` on the merge commit (`8f97278`). Against 1.1.0:
 * **New code-to-code check** (not a validation) of heat build-up between tracks against Holla et
   al. 2026: `holla_2026_tracks.py`, [process_models.md](process_models.md).
 
+On the research branch since 1.1.1 (not released): coupled FCC → HCP transformation, and fixes from
+an external audit. The fixes change no result; the heat, melt-pool and flow solvers give
+bit-identical fields on small test cases.
+
+* **HCP results corrected.** The Fe50Mn30Co10Cr10 kinetics of earlier releases missed a measured
+  point, and the hardening came from an engineering stress. The HCP fractions in the gyroid rise
+  from 2.2–3.5 % to 3.7–5.3 % at 5 % compression (process_models.md §7.8). `femncocr_lpbf` still
+  gives the old law; use `femncocr_lpbf_two_point`.
+* **New: `tpmsfem.fem.transformation`.** Volume change, stress-state-dependent kinetics and
+  hardening of a strain-induced transformation, coupled to the stresses.
+* **New: `SolidModel.set_initial_stress`** starts a model from a given residual stress; used for
+  HCP in the as-built gyroid (process_models.md §7.9).
+* **New: `tpmsfem.fem.crystal`** (Level 2): crystal plasticity with slip and HCP variants per grain, calibrated on
+  LPBF Fe50Mn30Co10Cr10 and used in one hinge of the gyroid (process_models.md §7.10). It suggests that Level 1b
+  overestimates HCP in the hinges by a factor of up to 1.6–1.9; published compression bars suggest less (§7.11).
+* **Multigrid:** a coarse matrix that is exactly singular (cut-outs with every cut face driven) no longer stops the solver.
+* **New: `tools/paraview/lattice_field_view.py`** renders fields on the exact lattice surface.
+
+* **Installs.** `[gpu]` now brings numba (the keyhole ray tracer needs it), and there are new
+  `[process]` and `[all]` extras. Missing optional packages are named in the error message, and the
+  multigrid solver works without pyamg. Python 3.10 works everywhere, tools included.
+* **Command line.** `tpmsfem compare` accepts its options and `--help`; `tpmsfem --version` is new.
+* **Clear errors** instead of crashes: an empty alloy vapour, a lattice with neither density nor
+  level, a 3-2-1 support on nodes in one line, an empty image export.
+* **Files.** No temporary folders left behind by the meshers; benchmark caches and downloads are
+  written in one step; reading a flow-solver checkpoint can no longer run code.
+* **Import** no longer starts CUDA; the backend is chosen when first used.
+
 The 1.0.0 release was first published before Zenodo had picked up the renamed repository and was
 not archived; it was deleted and published again from the same tag (same commit, `59eb1dd`).
 

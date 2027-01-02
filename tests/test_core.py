@@ -40,11 +40,14 @@ def test_voxel_mesh_is_connected_and_valid():
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
 
-    # face-connectivity graph of voxels must be a single component
-    faces, _, _ = m.boundary_faces()
     assert m.n_cells > 1000
-    e = m.cells[:, [0, 6]]
-    A = coo_matrix((np.ones(m.n_cells), (e[:, 0], e[:, 1])), shape=(m.n_points,) * 2)
+    # voxels that share a face form a single component
+    ijk = np.asarray(m.cell_data["ijk"])
+    cell = {tuple(c): n for n, c in enumerate(ijk)}
+    pairs = [(n, cell[tuple(c + d)]) for n, c in enumerate(ijk) for d in np.eye(3, dtype=int) if tuple(c + d) in cell]
+    a, b = np.array(pairs).T
+    ncomp, _ = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(m.n_cells,) * 2), directed=False)
+    assert ncomp == 1
     assert m.volume() == pytest.approx(m.n_cells * 0.2**3)
 
 

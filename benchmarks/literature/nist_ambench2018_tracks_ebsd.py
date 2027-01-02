@@ -50,14 +50,13 @@ MAT = tf.Material("IN625", 208_000.0, 0.278, thermal=IM.thermal_properties())
 def fetch():
     if os.path.exists(CTF):
         return
-    import urllib.request
     import zipfile
+
+    from common import download
     d = os.path.dirname(CTF)
     os.makedirs(d, exist_ok=True)
     zp = os.path.join(os.path.dirname(d), "AMB2018-02_CaseB_EBSDdata.zip")
-    req = urllib.request.Request(URL, headers={"User-Agent": "tpmsfem-benchmark/0.1"})
-    with urllib.request.urlopen(req, timeout=300) as r, open(zp, "wb") as fh:
-        fh.write(r.read())
+    download(URL, zp, timeout=300)
     with zipfile.ZipFile(zp) as z:
         for n in z.namelist():
             if n.endswith(".ctf"):

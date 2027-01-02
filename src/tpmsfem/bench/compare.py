@@ -64,14 +64,14 @@ def compare(U, S_elem, U_ref, S_elem_ref, active=None) -> dict:
     )
 
 
-def _main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def _main(argv=None, prog=None):
+    ap = argparse.ArgumentParser(prog=prog, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ours", help=".npz written by tpmsfem.bench.compare.save_ours")
     ap.add_argument("--abaqus", help="CSV prefix from tools/abaqus_odb_export.py")
     ap.add_argument("--ccx", nargs=2, metavar=("FRD", "DAT"))
     ap.add_argument("--json")
     a = ap.parse_args(argv)
-    d = np.load(a.ours, allow_pickle=True)
+    d = np.load(a.ours)
     U, Sq, act = d["U"], d["S"], d["active"]
     S = Sq.mean(axis=1)
     if a.abaqus:
@@ -86,7 +86,8 @@ def _main(argv=None):
     res = compare(U, S, U_ref, S_ref, active=act)
     print(json.dumps(res, indent=1))
     if a.json:
-        json.dump(res, open(a.json, "w"), indent=1)
+        with open(a.json, "w") as f:
+            json.dump(res, f, indent=1)
 
 
 if __name__ == "__main__":

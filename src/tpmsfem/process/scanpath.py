@@ -45,7 +45,10 @@ def slice_scan_path(field, z, bounds, *, hatch=0.08, speed=1000.0, power=None, a
     hatch_offset = contour_offset + 0.5 * hatch if hatch_offset is None else hatch_offset
     vecs, n_cont, n_hatch, L_cont, L_hatch = [], 0, 0, 0.0, 0.0
     if contour:
-        from skimage.measure import find_contours
+        try:
+            from skimage.measure import find_contours
+        except ImportError as e:
+            raise ImportError("contour=True needs scikit-image: pip install scikit-image") from e
 
         xs = np.arange(x0, x1 + 0.5 * h, h)
         ys = np.arange(y0, y1 + 0.5 * h, h)

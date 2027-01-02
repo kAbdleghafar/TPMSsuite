@@ -247,6 +247,7 @@ def test_extrapolated_surface_temperature_closes_the_half_cell_lag():
     assert lost["extrapolated"] > 1.1 * lost["cell"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("surface_T,h_order", [("cell", 1), ("extrapolated", 1), ("cell", 2)])
 def test_melt_pool_with_rays_and_bubbles(surface_T, h_order):
     """The free-surface melt pool with the ray tracer and the bubble model: mass conserved,
@@ -377,6 +378,7 @@ def test_vapour_jets_between_two_walls():
     assert up[0][0] == -1 and up[2]["escaped"] == 1.0
 
 
+@pytest.mark.slow
 def test_vapour_jets_in_the_solver():
     """In a slot whose left wall is hot, the jets push the right wall with about the left
     wall's recoil, and the left wall not at all; a run with jets, rays and the active window
@@ -485,6 +487,7 @@ def test_melt_diagnostics_counts_metal_only_and_separates_droplets():
     assert d["u_max_all_at_um"] == pytest.approx([4.5, 4.5, 12.5])
 
 
+@pytest.mark.slow
 def test_float32_keyhole_conserves():
     """The keyhole melt pool in float32 (the fast mode on GeForce GPUs, populations stored as
     f - w): mass to 1e-7 (measured 5e-9; stored whole it was 1.3e-5), the energy balance closes
@@ -576,6 +579,7 @@ def test_depth_spectrum_finds_the_oscillation():
     assert s2["band_fraction"]["<1kHz"] < 0.15                 # measured 0.06 (raw: 0.75)
 
 
+@pytest.mark.slow
 def test_active_window_matches_full_domain():
     """The flow run only in a box around the hot metal and the beam: mass and energy conserved
     exactly, as in the full run; the same absorbed energy and, within the spread of this

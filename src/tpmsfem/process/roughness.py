@@ -26,7 +26,6 @@ Units: mm (heights reported in um).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 import numpy as np
 
@@ -172,7 +171,7 @@ def inclination(normals, build_axis=(0.0, 0.0, 1.0)):
     return np.degrees(np.arccos(np.clip(n @ np.asarray(build_axis, float), -1.0, 1.0)))
 
 
-def roughness_map(normals, model: SurfaceModel, thetas=np.arange(0, 181, 10), key="Sa", **kw):
+def roughness_map(normals, model: SurfaceModel, thetas=tuple(range(0, 181, 10)), key="Sa", **kw):
     """Per-facet roughness [um] for surface normals (e.g. of a TPMS triangulation), by
     interpolating the model over a table of inclinations."""
     table = np.array([model.roughness(t, **kw)[key] for t in thetas])

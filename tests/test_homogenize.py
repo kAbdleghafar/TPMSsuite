@@ -5,7 +5,6 @@ import pytest
 import tpmsfem as tf
 from tpmsfem.fem.homogenize import homogenize
 from tpmsfem.geometry import TPMS, box
-from tpmsfem.geometry.fields import Field
 from tpmsfem.mesh import voxelize
 
 STEEL = tf.Material("steel", 200_000.0, 0.3)

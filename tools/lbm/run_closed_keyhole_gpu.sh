@@ -142,6 +142,7 @@ for g in "${SETS[@]}"; do
       # once finish the batch sooner (each case is slower). Needs N free CPU cores and the GPU
       # memory of the N largest cases (float32, about 0.32 GB per million cells: T6 7.5 GB, T5 6.1,
       # T3/T4 3.9, T1/T2 2.4). With JOBS > 1 each case logs to keyhole_runs/<case>_validate.log.
+      # Resuming from a checkpoint can peak above 100 GB of host RAM: use JOBS=1 then.
       VDX=${USER_DX:-2.5e-6}; VDT=${USER_DTYPE:-float32}; VSNAP=${USER_SNAP:-0}
       JOBS=${JOBS:-1}
       mkdir -p tools/lbm/keyhole_runs

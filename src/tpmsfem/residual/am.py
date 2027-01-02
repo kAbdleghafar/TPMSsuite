@@ -151,14 +151,20 @@ def three_two_one(points, nodes):
 
     A (x,y,z) and B (2 comps) span the longest in-plane chord, C (z) is the
     node farthest from line AB, so all six rigid-body modes are removed
-    without over-constraining the part."""
+    without over-constraining the part. The nodes must not lie on one line."""
     p = points[nodes]
+    if len(p) < 3:
+        raise ValueError(f"a 3-2-1 support needs at least 3 nodes, got {len(p)}")
     c = p.mean(axis=0)
     ia = int(np.argmax(np.linalg.norm(p - c, axis=1)))
     ib = int(np.argmax(np.linalg.norm(p - p[ia], axis=1)))
-    ab = (p[ib] - p[ia]) / np.linalg.norm(p[ib] - p[ia])
+    chord = np.linalg.norm(p[ib] - p[ia])
+    ab = (p[ib] - p[ia]) / max(chord, 1e-300)
     rel = p - p[ia]
-    ic = int(np.argmax(np.linalg.norm(rel - np.outer(rel @ ab, ab), axis=1)))
+    off = np.linalg.norm(rel - np.outer(rel @ ab, ab), axis=1)
+    ic = int(np.argmax(off))
+    if off[ic] <= 1e-9 * chord:
+        raise ValueError("a 3-2-1 support needs nodes that are not all on one line")
     A, B, Cn = (int(nodes[i]) for i in (ia, ib, ic))
     comps_b = (1, 2) if abs(ab[0]) >= abs(ab[1]) else (0, 2)
     return [(A, (0, 1, 2)), (B, comps_b), (Cn, (2,))]

@@ -66,24 +66,24 @@ def gmsh_sphere_shell_octant(a, b, size, order=2):
 
     from ..mesh.mesh import read_mesh
 
-    tmp = tempfile.mkdtemp()
-    path = os.path.join(tmp, "oct.msh")
-    gmsh.initialize(interruptible=False)
-    try:
-        gmsh.option.setNumber("General.Terminal", 0)
-        occ = gmsh.model.occ
-        so = occ.addSphere(0, 0, 0, b)
-        si = occ.addSphere(0, 0, 0, a)
-        shell, _ = occ.cut([(3, so)], [(3, si)])
-        box = occ.addBox(0, 0, 0, 2 * b, 2 * b, 2 * b)
-        occ.intersect(shell, [(3, box)])
-        occ.synchronize()
-        gmsh.option.setNumber("Mesh.MeshSizeMax", size)
-        gmsh.option.setNumber("Mesh.MeshSizeMin", size * 0.5)
-        gmsh.model.mesh.generate(3)
-        gmsh.model.mesh.setOrder(order)
-        gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)     # Gmsh 5 writes 4.2, which meshio cannot read
-        gmsh.write(path)
-    finally:
-        gmsh.finalize()
-    return read_mesh(path, "tet10" if order == 2 else "tet4")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "oct.msh")
+        gmsh.initialize(interruptible=False)
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            occ = gmsh.model.occ
+            so = occ.addSphere(0, 0, 0, b)
+            si = occ.addSphere(0, 0, 0, a)
+            shell, _ = occ.cut([(3, so)], [(3, si)])
+            box = occ.addBox(0, 0, 0, 2 * b, 2 * b, 2 * b)
+            occ.intersect(shell, [(3, box)])
+            occ.synchronize()
+            gmsh.option.setNumber("Mesh.MeshSizeMax", size)
+            gmsh.option.setNumber("Mesh.MeshSizeMin", size * 0.5)
+            gmsh.model.mesh.generate(3)
+            gmsh.model.mesh.setOrder(order)
+            gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)     # Gmsh 5 writes 4.2, which meshio cannot read
+            gmsh.write(path)
+        finally:
+            gmsh.finalize()
+        return read_mesh(path, "tet10" if order == 2 else "tet4")

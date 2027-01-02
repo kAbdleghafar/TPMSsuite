@@ -1417,6 +1417,9 @@ only yielded material, with the CA textures:
 
 ### 7.6 How much HCP: a gyroid of a metastable FeMnCoCr alloy (Level 1a)
 
+> **Superseded by §7.8.** The kinetics here miss a measured point and the hardening is too low: the
+> HCP fractions below are too small by a factor of about 1.5 at 5 % strain.
+
 **Question.** If the gyroid were printed from an alloy that does transform, how much HCP would
 compression produce, and where? The equiatomic CoCrFeMnNi of §7.5 twins rather than
 transforming at room temperature, so its HCP fraction stays at zero. This section therefore uses
@@ -1480,9 +1483,7 @@ holds 0.94 % HCP.
   * Small-strain J2 with estimated hardening and assumed elastic constants. The few voxels with
     plastic strains above about 20 % are outside its range, so maxima are not reported.
 * **Next.**
-  * Level 1b: transformation strain and stress-state-dependent kinetics in the constitutive
-    update.
-  * Calibration on HCP fractions measured at several strains.
+  * Level 1b, with the transformation coupled to the stresses and corrected inputs: §7.8.
 
 ### 7.7 Mesh convergence of Levels 0 and 1a (GPU)
 
@@ -1553,3 +1554,366 @@ spots reach the free-partials bound when the hinges are resolved?
 
     python benchmarks/literature/fcc_hcp_resolution.py run 0 0.05     # level, voxel [mm]
     python benchmarks/literature/fcc_hcp_resolution.py gci
+
+### 7.8 HCP coupled to the stresses, with corrected inputs (Level 1b)
+
+**Question.** Does the transformation change the stresses in the gyroid enough to matter, does
+compression give less HCP than tension, and do the §7.6 numbers hold?
+
+**Two corrections to §7.6.** Going back to the source study (Li et al., *Micromachines* 15 (2024)
+123) showed that Level 1a used its data wrongly:
+* **A second HCP measurement was missed.** Fig. 16b prints 20.6 % HCP at 10 % strain; the text
+  gives only 0.94 % (as built) and 28.1 % (20 %). The two Level 1a laws predict 16 % and 12 % at
+  10 %: the alloy transforms fast at first and then levels off.
+* **The tensile strength (744.9 MPa) is an engineering stress.** Level 1a took it as a true
+  stress, which gave a hardening of 1300 MPa. The measured rate is 3200 MPa at 2 % strain and
+  1900 MPa at 10 %.
+
+**Method** (`benchmarks/literature/femncocr_gyroid_hcp_1b.py`, `tpmsfem.fem.transformation`).
+* **Lattice and loading.** As in §7.6: 0.1 mm voxels, 5 % nominal compression.
+* **Flow curve.** The measured true stress-strain curve, digitised from Fig. 13c. The curve and
+  the separately plotted hardening rate agree within 2 %.
+* **Kinetics.** f = f0 + (1 − f0)[1 − exp(−β (1 − exp(−α z))^n)], with α and β from the two
+  measured points. n = 1 and n = 2 bracket the shape below 10 % strain.
+* **Stress state.** z grows with the plastic strain times a factor s. This is the work of the
+  transformation per unit of von Mises stress, relative to tension: shear on the best of the 12
+  leading-partial systems (§7.5), averaged over random grains, plus the volume change times the
+  mean stress. It gives s = 1 in tension, 1.00 in shear and 0.89 in compression.
+* **Volume change.** −0.9 %, from the lattice parameters of the alloy (c/a = 1.616): HCP is denser
+  than FCC, the opposite of α′ martensite in steels. −1.7 % was run as a bound.
+* **Hardening.** 500 MPa per unit HCP fraction, from the extra stress rise of Fe50Mn30Co10Cr10 over
+  the stable Fe30Mn50Co10Cr10 of the same study (400–590 MPa, depending on n and on strain). Only
+  the difference from tension is added, because the measured curve already contains the rest.
+* **Checks** (tests/test_transformation.py): a tensile cube returns the measured curve and the
+  volume change; the compression/tension difference matches a hand calculation; in a clamped cube
+  the contraction gives the expected tensile stress. In the gyroid, halving the load steps
+  changes the HCP fractions by under 0.01 points and the nominal stress by 0.2 % (at 2 % strain).
+
+**Results** (n = 1 / n = 2):
+
+| nominal compressive strain | 1 % | 2 % | 3 % | 5 % |
+|---|---:|---:|---:|---:|
+| nominal stress [MPa] | 57 / 57 | 63 / 63 | 66 / 66 | 72 / 72 |
+| **HCP, lattice mean** | **1.6 / 1.1 %** | **2.6 / 1.6 %** | **3.5 / 2.2 %** | **5.3 / 3.7 %** |
+| HCP, 95th percentile | 4.1 / 1.8 % | 7.9 / 4.6 % | 11.0 / 8.1 % | 16.0 / 14.6 % |
+| lattice volume with ≥ 10 % HCP | 0.1 / 0 % | 2.2 / 0.8 % | 6.6 / 3.4 % | 16 / 10 % |
+| *Level 1a (§7.6): mean* | *1.3 / 1.0 %* | *1.8 / 1.2 %* | *2.4 / 1.4 %* | *3.5 / 2.2 %* |
+
+![Level 1b](img/femncocr_gyroid_hcp_1b.png)
+
+What each change does, at 5 % strain with n = 1:
+
+| | nominal stress | HCP mean | HCP 95th percentile |
+|---|---:|---:|---:|
+| Level 1a, exponential | 61.5 MPa | 3.54 % | 11.6 % |
+| + measured flow curve | 72.3 MPa | 3.53 % | 10.9 % |
+| + kinetics through both points | 72.3 MPa | 5.43 % | 16.6 % |
+| + coupling to the stresses (Level 1b) | 71.9 MPa | 5.26 % | 16.0 % |
+| same, volume change −1.7 % | 71.8 MPa | 5.35 % | 16.4 % |
+
+**Reading the results.**
+* **§7.6 was too low by a factor of about 1.5.** At 5 % strain the lattice holds 3.7–5.3 % HCP
+  instead of 2.2–3.5 %, and the hinges 15–16 % instead of 8–12 %. The picture is the same: HCP
+  forms in the bending hinges.
+* **The coupling hardly matters here.** Stress-state dependence, volume change and extra hardening
+  together lower the HCP by 3–4 % (relative) and the nominal stress by 0.6 %. The one-way
+  calculation is good enough for such lattices, given the right kinetics.
+* **Why so little.** About three quarters of the yielded volume is in compression, but the driving
+  force there is only 11 % lower than in tension: part of the crystal effect is made up by the
+  contraction, which favours HCP under pressure. At 15 % HCP the contraction itself is only
+  0.04 % linear strain.
+* **The hinges are now better known than the average.** At 5 % strain the two shapes differ by
+  10 % in the hinges, where the plastic strain comes close to the measured range, but by a factor
+  of 1.4 on the lattice mean. A measured fraction at 2–5 % strain would settle the rest.
+* **Limits.**
+  * The two fractions come from single EBSD maps about 0.17 mm wide; their scatter is not reported.
+  * That the rate scales with the transformation work is an assumption. The grain model of §7.10 expects about half the tensile rate in
+    compression and shear, which would lower the lattice values here by about a third; published bars suggest
+    a smaller effect (§7.11).
+  * The kinetics belong to the LPBF state. A cold-rolled and annealed Fe50Mn30Co10Cr10 behaves
+    differently: 18.4 % at 15 % strain but 60.4 % at 30 % (Sun et al., *Materials* 17 (2024) 5893).
+  * The hardening estimate assumes that the FCC phase hardens alike in both alloys.
+  * The lattice parameter a of the two phases was read from a search excerpt of *Low Temp. Phys.*
+    48 (2022) 845, not from the paper itself; the −1.7 % case shows it matters little.
+  * Stress-free start (the as-built start: §7.9), small strains, no variant selection in single
+    grains.
+
+    python benchmarks/literature/femncocr_gyroid_hcp_1b.py run n1     # oneway, n1, n2, n1_dv1.7, n1_fine
+    python benchmarks/literature/femncocr_gyroid_hcp_1b.py figure
+
+### 7.9 HCP from the as-built state (Level 1b with residual stress)
+
+**Question.** §7.8 compresses a stress-free gyroid. A real one comes out of the machine with
+residual stresses near yield. Do they change where, when and how much HCP forms?
+
+**Method** (`benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py`).
+* **Build.** The thermo-mechanical build of §7.2 (0.4 mm lumps, cooling to 20 °C, release from the
+  machine), with the strength of LPBF Fe50Mn30Co10Cr10. No strength above room temperature was
+  found for this alloy, so yield and stiffness soften with temperature as those of CoCrFeMnNi do,
+  scaled to 487.6 MPa and 200 GPa. Expansion and thermal data are those of CoCrFeMnNi.
+* **Hand-over.** The residual stress starts a fresh room-temperature model on the same mesh
+  (`SolidModel.set_initial_stress`). The plastic strain of the build is left out: the measured
+  flow curve and the 0.94 % HCP belong to as-built material and already contain it. HCP comes
+  from the compression only.
+* **Compression.** Coupled as in §7.8, to 5 % nominal strain, with the residual stress × 1, × 0.5
+  (partial stress relief, or a build model that is too strong) and × 0.
+* **Checks.** The transferred stress changes by 16 MPa (95th percentile) as the model finds
+  equilibrium at the measured yield, with 0.01 % plastic strain. Halving the load steps leaves the HCP at 1 %
+  strain unchanged and moves the nominal stress by 0.2 %. The stress-free case repeats §7.8 (5.24 against 5.26 % HCP at 5 %).
+
+**Residual stress before loading:** von Mises median 382 MPa, 95th percentile 491 MPa, that is
+78 % and 101 % of the yield stress.
+
+**Results** (n = 1; as-built / half / stress-free):
+
+| nominal compressive strain | 0.4 % | 1 % | 2 % | 5 % |
+|---|---:|---:|---:|---:|
+| nominal stress [MPa] | 37 / 43 / 46 | 54 / 56 / 57 | 62 / 62 / 63 | 72 / 72 / 72 |
+| lattice volume that has yielded | 51 / 27 / 22 % | 73 / 57 / 54 % | 85 / 75 / 72 % | 94 / 90 / 88 % |
+| **new HCP, lattice mean (points)** | **0.19 / 0.11 / 0.08** | **0.70 / 0.63 / 0.61** | **1.68 / 1.61 / 1.60** | **4.35 / 4.31 / 4.30** |
+| HCP, lattice mean | 1.13 / 1.05 / 1.02 % | 1.64 / 1.57 / 1.55 % | 2.62 / 2.55 / 2.54 % | 5.29 / 5.25 / 5.24 % |
+| HCP, 95th percentile | 2.0 / 1.7 / 1.5 % | 4.2 / 4.1 / 4.0 % | 7.9 / 7.8 / 7.8 % | 15.9 / 16.0 / 16.0 % |
+
+![From the as-built state](img/femncocr_gyroid_hcp_asbuilt.png)
+
+(c)–(f) are ParaView renders on the gyroid's exact surface, with the fields averaged to the nodes.
+
+**Reading the results.**
+* **The residual stress brings HCP forward but adds almost none.** It makes 2.2 times the new HCP
+  at 0.4 % strain, 1.15 times at 1 %, and 1.01 times at 5 %. The n = 2 kinetics give 2.3 and 1.14
+  times at 0.4 and 1 %, and 3.72 against 3.70 % HCP at 5 %.
+* **The lattice looks softer at first.** The nominal stress is 19 % lower at 0.4 % strain, 5 % at
+  1 % and 0.3 % at 5 %. A compression test sees the residual stress in the early curve, not in the
+  plateau.
+* **Why it fades.** Plastic strain relaxes the residual stress, and HCP follows the accumulated
+  strain, which the bending of the walls sets. At 5 % the HCP maps with and without residual
+  stress are nearly the same (correlation 0.995 over the elements; 0.92 at 1 %).
+* **Half the stress gives about a fifth of the early gain** (0.4 % strain), because fewer walls start
+  near yield. A partial stress relief would remove most of the effect, as long as it leaves the
+  microstructure alone.
+* **For a test:** measure HCP below 1 % strain to see the residual stress. At 3–5 % the stress-free
+  calculation of §7.8 is good enough.
+* **Limits.**
+  * The high-temperature strength is assumed. The half-stress case shows that from 1 % strain on
+    this matters little.
+  * The kinetics below 10 % strain are bracketed, not measured, and the early strains are where
+    the residual stress counts. The ratios are safer than the HCP values.
+  * Stress differences between grains and between solidification cells are not included.
+* **Next.** Level 2 (§7.10): crystal plasticity in one hinge, with HCP variants grain by grain.
+
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py build                # ~2 h, resumable
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py run 1.0 1            # stress factor, n
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py vtk asbuilt.vti      # fields for ParaView
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py render asbuilt.vti   # ParaView images
+    python benchmarks/literature/femncocr_gyroid_hcp_asbuilt.py figure
+
+### 7.10 Which grains transform: crystal plasticity in one hinge (Level 2)
+
+**Question.** §7.8 treats the metal as grain-free. Which grains of a bending hinge form HCP, on which
+{111} planes, and does the average of §7.8 hold once there are grains?
+
+**Crystal model** (`tpmsfem.fem.crystal.CrystalSolid`). In every grain:
+* cubic elasticity. The constants are those of CoCrFeMnNi (172.1, 107.5, 92.0 GPa; diffraction, read in
+  the review arXiv:2102.09055), scaled to E = 200 GPa, because none were found for this alloy;
+* slip on the 12 {111}⟨110⟩ systems, in both senses;
+* HCP on the 12 {111}⟨112⟩ leading-partial systems, in one sense only. Each forms with the shear
+  1/√8 and with the lattice misfit of the alloy (−0.98 % normal to the plane, volume −0.87 %);
+* a resistance that grows with slip and with the HCP already there.
+
+**Calibration** (`benchmarks/literature/femncocr_crystal_calibration.py`; 100 random grains, periodic, in tension).
+The hardening by slip comes from Fe30Mn50Co10Cr10, which stays FCC (within 0.6 %). Four constants
+(slip 194 MPa, transformation 186 MPa, hardening by HCP 214 and 244 MPa per unit fraction) come from the flow
+curve and the two HCP fractions of Fe50Mn30Co10Cr10:
+
+| tension | measured | model |
+|---|---:|---:|
+| flow stress, 0–19 % plastic strain | 488–916 MPa | within 2 % |
+| HCP at 10 % strain | 20.6 % | 20.3 % |
+| HCP at 20 % strain | 28.1 % | 28.3 % |
+
+**Hinge** (`benchmarks/literature/femncocr_hinge_crystal.py`). A 0.7 mm cube around the interior spot with the
+most HCP in §7.8 (wall 0.46 mm), meshed again with 1/60 mm voxels (49 228 elements). Its cut faces
+follow the §7.8 displacements; the gyroid surfaces are free. Grains are three times as long along the
+build direction as they are wide. The source study reports 9 µm on average, too small to resolve here, and
+the grain model of §7.4 gives 28–100 µm, so widths of 50 and 100 µm were run, with three grain sets each.
+The same cut-out with the Level 1b law is the reference. Averages leave out 0.1 mm next to the cut faces.
+
+**Result 1: 40–50 % less HCP than Level 1b.**
+
+| nominal compressive strain of the lattice | 1 % | 2 % | 3 % | 5 % |
+|---|---:|---:|---:|---:|
+| Level 1b law (no grains) | 8.4 % | 14.7 % | 19.1 % | 24.7 % |
+| **Level 2, 100 µm grains** | **4.4–4.6 %** | **7.6–8.0 %** | **10.1–10.5 %** | **13.9–14.3 %** |
+| **Level 2, 50 µm grains** | **4.7 %** | **8.2–8.4 %** | **10.9–11.2 %** | **14.9–15.4 %** |
+| Level 2, 50 µm, ⟨110⟩ within 15° of the build direction (two sets) | 4.0–4.4 % | 7.0–7.7 % | 9.4–10.2 % | 13.0–13.9 % |
+| Level 1b with the stress-state factor of Level 2 (below) | 4.9 % | 8.7 % | 11.8 % | 16.6 % |
+
+![Level 2](img/femncocr_hinge_crystal.png)
+
+(c)–(f) are ParaView renders on the gyroid's exact surface (grain set 1, 100 µm).
+
+**Why: HCP forms more slowly in compression and shear than §7.8 assumed.** The same polycrystal, strained
+along different paths, reaches a given HCP fraction at a different plastic strain. The factor s says how
+fast, relative to tension:
+
+| | tension | shear | the hinge's stress state | compression |
+|---|---:|---:|---:|---:|
+| s in Level 2 (2–9 % strain, three grain sets) | 1 | 0.52 | 0.45 | 0.48 |
+| s in Level 1b (§7.8) | 1 | 1.00 | 0.96 | 0.89 |
+| HCP at 5 % plastic strain, Level 2 | 13.9 % | 8.9 % | 8.0 % | 8.3 % |
+
+Level 1b scales the rate with the mean driving stress, which hardly differs between tension and compression.
+In a crystal, slip and transformation compete. A leading partial works in one sense only, so in compression it
+yields before slip in 24 % of random grains, in tension in 47 %. Most of the plastic strain is then
+slip, which makes no HCP. The hinge is a mix of shear and compression.
+
+**Result 2: the orientation of a grain decides, not its place in the hinge.**
+* HCP per grain runs from 2 to 36 % (5th to 95th percentile, 100 µm, 5 % strain), while Level 1b varies
+  only from 21 to 27 % over the hinge.
+* It follows the leading-partial Schmid factor of the grain under the Level 1b stress (correlation 0.72),
+  the Level 0 criterion of §7.5. The quarter of grains with the highest factor holds 27 % HCP, the lowest
+  quarter 6 %. The HCP that Level 1b predicts at the same spot says almost nothing (correlation 0.08).
+* **One plane leads.** In an average grain 61 % of the HCP lies on one {111} plane and 86 % on two. Only
+  6 % of the material is in grains with more than 90 % on one plane (14 % at 1 % strain).
+
+**What it means for the lattice.** Level 1b was run again on the whole gyroid with the factor s of
+Level 2 (`run n1_grains`, `run n2_grains`):
+
+| nominal compressive strain | 1 % | 2 % | 3 % | 5 % |
+|---|---:|---:|---:|---:|
+| HCP, lattice mean, n = 1: §7.8 / with Level 2's factor | 1.6 / 1.3 % | 2.6 / 1.8 % | 3.5 / 2.4 % | 5.3 / 3.4 % |
+| HCP, 95th percentile, n = 1 | 4.1 / 2.6 % | 7.9 / 4.7 % | 11.0 / 6.7 % | 16.0 / 10.0 % |
+| HCP, lattice mean, n = 2: §7.8 / with Level 2's factor | 1.1 / 1.0 % | 1.6 / 1.2 % | 2.2 / 1.4 % | 3.7 / 2.1 % |
+| nominal stress, n = 1 [MPa] | 57 / 57 | 63 / 62 | 66 / 65 | 72 / 70 |
+
+At 5 % strain that is about a third less HCP with n = 1 and over 40 % less with n = 2. The picture stays the same: HCP
+sits in the hinges. The n = 2 value is a lower bound, because the grain model itself follows n = 1 in tension
+(4.4 and 7.3 % HCP at 1 and 2 % strain, against 4.2 and 7.0 %). Until both senses are measured on one build (§7.11), take
+2.1–5.3 % as the range at 5 % strain.
+
+**Checks.**
+* `tests/test_crystal.py`: elastic constants, Schmid yield, rate, contraction, the Level 0 criterion, the tangent,
+  rotation of the frame, step halving.
+* Calibration: other grain sets change HCP by at most 0.6 points and the stress by 1.3 %. A finer mesh
+  gives 0.9 / 1.4 / 1.8 points less HCP at 5 / 10 / 19 % strain and 3–4 % less stress; half steps change HCP by under
+  0.1 points.
+* Hinge: the same grains on a 1.5 times coarser mesh give 14.4 instead of 13.9 % HCP at 5 % strain;
+  half the load steps give 7.67 instead of 7.68 % at 2 %.
+* The asymmetry is robust in the model: with the transformation resistance moved by ±10 MPa, or a rate exponent of
+  0.01 or 0.05 instead of 0.02, compression still gives 54–61 % of the HCP in tension at 5 % strain.
+
+**Limits.**
+* The results above were run without the limit at 100 % HCP (`sat`, added later). With it, the bar's HCP changes by at most
+  0.04 points up to 10 % strain and 0.4 points at 20 %. In the hinge no point passes 100 %.
+* **The asymmetry is probably overstated.** Published bars of a dual-phase version of the alloy fall between Level 2 and no
+  asymmetry, and measurements on related alloys disagree (§7.11). **HCP measured at 5 and 10 % strain in a
+  compressed and a pulled bar would settle it.**
+* The grains are 5–10 times wider than reported. The model has no grain-size effect. The 7 %
+  more HCP with 50 µm grains is probably numerical: they are only three elements wide, and coarser meshes
+  give more HCP in the other checks too.
+* Random or ideal ⟨110⟩ grains, not a measured texture. No residual stress, no reverse transformation,
+  no twinning, small strains.
+* One hinge. Its cut faces follow the displacements of Level 1b, not of a lattice with grains.
+
+    python benchmarks/literature/femncocr_crystal_calibration.py fit      # then: check, states
+    python benchmarks/literature/femncocr_hinge_crystal.py global         # Level 1b displacements, ~20 min
+    python benchmarks/literature/femncocr_hinge_crystal.py run w100_s0    # ~50 min each; also j2, w50_s0, w50_s0_f, j2_s
+    python benchmarks/literature/femncocr_gyroid_hcp_1b.py run n1_grains
+    python benchmarks/literature/femncocr_hinge_crystal.py summary
+    python benchmarks/literature/femncocr_hinge_crystal.py vtk hinge.vti  # then: render hinge.vti, figure
+
+### 7.11 A test that can decide: HCP in a compressed and a pulled bar
+
+**Why.** Levels 1b and 2 agree in tension, where both were fitted, and part in compression. That
+decides whether the hinge at 5 % lattice strain holds 25 or 14–15 % HCP. A solid bar is enough to find out.
+
+**Predictions** (`benchmarks/literature/femncocr_bar_test.py`): the polycrystal of §7.10 in uniaxial tension and
+compression, 100 grains, three sets. Grains are random, or have ⟨110⟩ within 15° of the build direction.
+
+| HCP in compression / tension at plastic strain | 2 % | 5 % | 10 % |
+|---|---:|---:|---:|
+| Level 1b (n = 1 / n = 2) | 0.92 / 0.87 | 0.92 / 0.88 | 0.94 / 0.93 |
+| Level 2, random grains | 0.55 | 0.60 (0.57–0.64) | 0.67 (0.63–0.72) |
+| Level 2, ⟨110⟩ fibre, loaded along the build direction | 0.39 | 0.44 (0.42–0.46) | 0.53 (0.50–0.54) |
+| Level 2, ⟨110⟩ fibre, loaded across it | 0.50 | 0.53 (0.46–0.60) | 0.57 (0.49–0.66) |
+
+With random grains, Level 2 gives 8.4 and 14.1 % HCP in compression at 5 and 10 % strain, 14.1 and 21.1 % in tension.
+
+![Bar test](img/femncocr_bar_test.png)
+
+**First check against published bars** (`benchmarks/literature/femncocr_dual_phase_check.py`). No study was found that
+measures both senses on one material, but two EBSD studies of quenched, dual-phase Fe50Mn30Co10Cr10 can be combined:
+* tension: 28 / 48 / 73 % HCP at 0 / 10 / 30 % local strain (Li et al. 2016, maps reproduced in a review);
+* compression at 0.001 s⁻¹: 45 / 75 / about 80 % at 0 / 20 / 37 % strain (Jain et al. 2023).
+
+This material transforms faster than the LPBF alloy of §7.10. So `st0` and `h_trans` are refitted to the tension data
+alone, and compression is then predicted from its own starting HCP (two grain sets, two values of `s0`):
+
+| HCP from 45 % at the start | 20 % strain | 37 % strain |
+|---|---:|---:|
+| Level 2, compression | 67–68 % | 75–76 % |
+| **measured, compression** | **75 %** | **about 80 %** |
+| same model pulled instead (no asymmetry) | 83–84 % | 89–90 % |
+
+* The measured values lie between Level 2 and no asymmetry. **Level 2 has the right sign here but overstates the
+  effect**, by about a factor of two at 20 % strain.
+* Without any crystal model the two curves show no slowdown at all: continuing the tension curve from its 45 % point
+  gives 71 % after another 20 % strain. That assumes HCP from quenching and HCP from straining act alike.
+* This is not decisive. The bars come from different heats with different starting HCP; with errors of 4 points per map, the
+  model-free ratio of compression to tension is 1.14 (0.92–1.40, one standard deviation). Texture and grain counts are
+  not given for the compression bars, and "local strain" is taken as plastic strain.
+* The strains are far above those of the lattice. Nothing was found below 10 %.
+
+**Other alloys.** Related measurements:
+
+| study | material | result | fits Level 2? |
+|---|---|---|---|
+| Hou et al. 2026 | Co34Cr23Fe25Ni18, single crystal along [001], EBSD | 298 K, 30 % strain: no HCP in tension, 40–50 % in compression (text and table differ). 77 K, 10 / 30 % strain: 5 / 17 % in tension, 11 / 90 % in compression | yes: Schmid factors 0.24 and 0.47, the same as the model's |
+| Saleh et al. 2015 | 17Mn-3Al-2Si-1Ni-0.06C steel, polycrystal, neutrons, ±3 % cycles | martensite (HCP and α′ together) forms more slowly when compression is included; mean Schmid factor 0.42 in tension, 0.36 in compression | yes: the model has 0.42 and 0.38 |
+| Bönisch et al. 2023 | metastable austenitic stainless steel, polycrystal, X-rays, 24 °C | about 5 % HCP in tension, slightly less in compression; HCP turns into α′, which this alloy does not form | weakly |
+| An et al. 2020 (abstract, in search results only) | Fe40Co20Cr20Mn10Ni10, polycrystal | much more HCP in compression than in tension, at higher stresses | **no** |
+| Weiss et al. 2023 | Fe38.5Mn20Co20Cr15Si5Cu1.5, compression only, EBSD | 30–63 % HCP at 10 % strain; grain sizes of 8–90 µm transform at similar rates | not a test of the asymmetry; supports leaving out a grain-size effect |
+
+So the direction of the effect in single grains is confirmed: [001] grains transform in compression and not in tension.
+The average over a polycrystal, which is what the gyroid needs, is supported by one steel and contradicted by one alloy.
+Together with the check above, the truth for the gyroid probably lies between Levels 1b and 2: keep both as the range.
+
+**Strength of a printed gyroid.** Cheng et al. 2025 compressed LPBF gyroids of the same alloy (8 mm cubes, 2 mm cells). They yield at
+66, 33 and 17 MPa at 60, 70 and 80 % porosity, or 0.22, 0.11 and 0.06 of the bulk yield (302 MPa). The gyroid of §7.8
+has 71 % porosity and yields at 50 MPa (0.2 % offset), 0.10 of its bulk yield (488 MPa, tension). The ratios
+agree; the absolute stresses do not, because their bulk metal is weaker. They do not define yield, say whether the
+gyroid is a sheet or a network, or report HCP fractions.
+
+**Test plan.**
+1. **Same build, both senses.** Tensile and compression bars from one LPBF build, loaded in the same direction
+   relative to it.
+2. **Stop at 5 and 10 % plastic strain,** unload, and measure HCP. Add an undeformed piece.
+3. **Do not rely on compression alone.** At 5 % strain Level 1b gives 10–13 % HCP in compression, depending on
+   n, and Level 2 gives 8–9 %. That is too close. The ratio to tension removes the unknown n.
+4. **Map enough grains.** For a standard error of 1 point at 10 % strain a map needs about 120 grains in
+   tension and 160 in compression, more if the grain sizes vary widely. Use several maps on different
+   sections, so that their scatter is known.
+5. **Measure the texture.** It moves the expected ratio at 5 % strain between 0.44 and 0.60.
+6. **Section the compression bar at mid-height,** away from the end faces, and lubricate them: friction makes the
+   strain uneven.
+
+**Reading the result.** A ratio below about 0.75 at both strains supports Level 2; use the grain-derived
+factor (`HK.TabulatedStressState`). A ratio above 0.85 supports Level 1b. In between, refit both.
+The flow curves alone will not decide: Level 2 puts the stress in compression only 3–5 % below that in tension at 10 % strain.
+
+**Limits.**
+* The constants were fitted with random grains, and the tensile direction of the source study is not known. So
+  for the textured bars only the ratio is meant to be used.
+* The grain count assumes grains of similar size and a map that resolves the HCP plates. Plates thinner than the
+  step of an EBSD map are missed; X-ray or neutron diffraction averages over more grains but needs a texture
+  correction.
+* Everything else as in §7.10.
+
+**Sources.** Li et al., *Nature* 534 (2016) 227, from Figs. 2.12 and 3.15 of the review by W. Li et al.,
+par.nsf.gov/servlets/purl/10265822. Jain et al., *Int. J. Plast.* 166 (2023) 103633. Hou et al., *J. Mater. Sci. Technol.* (2026), doi:10.1016/j.jmst.2025.11.061 (arXiv:2612.10666). Saleh et al., *Appl. Phys.
+Lett.* 106 (2015) 171911, doi:10.1063/1.4919455. Bönisch et al., *Int. J. Plast.* (2023), accepted manuscript at
+elib.dlr.de/198539. An et al., *Sci. China Mater.* 63 (2020) 1797, doi:10.1007/s40843-020-1319-3. Weiss et al., *Mater. Sci. Eng. A* (2023),
+doi:10.1016/j.msea.2023.145754. Cheng et al., *Materials* 18 (2025) 185, doi:10.3390/ma18010185.
+
+    python benchmarks/literature/femncocr_bar_test.py run        # ~5 min on 3 cores
+    python benchmarks/literature/femncocr_bar_test.py figure

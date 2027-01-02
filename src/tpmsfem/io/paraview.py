@@ -39,6 +39,7 @@ import base64 as _b64
 import os
 import zlib
 from typing import Optional
+from xml.sax.saxutils import quoteattr
 
 import numpy as np
 
@@ -72,6 +73,8 @@ def write_image(path, point_data: dict, origin=(0.0, 0.0, 0.0), spacing=1.0, fie
     of the first cell). Arrays are (nx, ny, nz) scalars or (nx, ny, nz, c) with c components
     (vectors, RGB); 2-D arrays (nx, ny) and (nx, ny, c) give a flat image in the x-y plane.
     ``spacing``: a number or (dx, dy, dz)."""
+    if not point_data:
+        raise ValueError("point_data is empty: give at least one array")
     arrays = {}
     for k, v in point_data.items():
         v = np.asarray(v)
@@ -93,7 +96,7 @@ def write_image(path, point_data: dict, origin=(0.0, 0.0, 0.0), spacing=1.0, fie
         a = np.ascontiguousarray(a)
         raw = a.tobytes()
         b = _zlib_block(raw) if compress else np.uint64(len(raw)).tobytes() + raw
-        head = (f'<DataArray type="{_VTK_TYPES[a.dtype]}" Name="{name}" NumberOfComponents="{ncomp}" '
+        head = (f'<DataArray type="{_VTK_TYPES[a.dtype]}" Name={quoteattr(str(name))} NumberOfComponents="{ncomp}" '
                 f'NumberOfTuples="{a.size // ncomp}"')
         if base64:
             if compress:
@@ -129,7 +132,7 @@ def write_image(path, point_data: dict, origin=(0.0, 0.0, 0.0), spacing=1.0, fie
             f'header_type="UInt64"{" compressor=" + chr(34) + "vtkZLibDataCompressor" + chr(34) if compress else ""}>\n'
             f'<ImageData WholeExtent="{ext}" Origin="{origin[0]} {origin[1]} {origin[2]}" '
             f'Spacing="{sp[0]} {sp[1]} {sp[2]}">\n{fxml}\n<Piece Extent="{ext}">\n'
-            f'<PointData Scalars="{next(iter(arrays))}">{"".join(xml)}</PointData>\n</Piece>\n</ImageData>\n')
+            f'<PointData Scalars={quoteattr(str(next(iter(arrays))))}>{"".join(xml)}</PointData>\n</Piece>\n</ImageData>\n')
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "wb") as f:
         f.write(head.encode())

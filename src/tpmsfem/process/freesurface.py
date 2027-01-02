@@ -30,8 +30,10 @@ Units: SI for the physical interface; the lattice works in lattice units
 """
 from __future__ import annotations
 
+import io
+import pickle
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -824,6 +826,20 @@ class LBMResult:
     seconds: float
     mlups: float
     energy_residual: float = 0.0   # part of the energy error booked by the bounded transport (relative)
+    snapshots: list = field(default_factory=list)   # (t, T, fill) every ``snapshot_every`` steps of ``run``
+
+
+class _PlainUnpickler(pickle.Unpickler):
+    """Reads the numbers, dicts and arrays of a checkpoint and refuses anything else, so that a
+    checkpoint from someone else cannot run code."""
+
+    _NAMES = {"numpy": {"ndarray", "dtype", "_reconstruct", "scalar", "_frombuffer"}, "cupy": {"array", "ndarray"},
+              "_codecs": {"encode"}}
+
+    def find_class(self, module, name):
+        if name in self._NAMES.get(module.split(".")[0], ()):
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError(f"checkpoint refers to {module}.{name}, which is not plain data")
 
 
 class FreeSurfaceMeltPool:
@@ -1498,7 +1514,6 @@ class FreeSurfaceMeltPool:
         """Write the evolving state (lattice, enthalpy, time, bubbles) to ``path`` (.npz), so
         a long run can be resumed with :meth:`load_state` and the same ``run`` call: ``run``
         continues from ``self.t`` along the same path."""
-        import pickle
         arr = {f"lbm_{k}": asnumpy(getattr(self.lbm, k)) for k in self._STATE_LBM}
         arr.update(H=asnumpy(self.H), T=asnumpy(self.T))
         if self.powder_label is not None:                 # melted particles have left the powder
@@ -1526,7 +1541,6 @@ class FreeSurfaceMeltPool:
         os.replace(tmp, path)
 
     def load_state(self, path):
-        import pickle
         xp = self.xp
         d = np.load(path)
         for k in self._STATE_LBM:
@@ -1534,7 +1548,7 @@ class FreeSurfaceMeltPool:
         self.H, self.T = xp.asarray(d["H"]), xp.asarray(d["T"])
         if "powder_label" in d.files and self.powder_label is not None:
             self.powder_label = xp.asarray(d["powder_label"])
-        m = pickle.loads(d["meta"].tobytes())
+        m = _PlainUnpickler(io.BytesIO(d["meta"].tobytes())).load()
         # populations stored as f or as f - w (checkpoints before the shifted storage: f)
         want = self.lbm.shifted
         self.lbm.shifted = bool(m["meta"].get("f_shifted", False))
@@ -1664,6 +1678,5 @@ class FreeSurfaceMeltPool:
                         asnumpy(self.surface_height()), um, (self.lbm.total_mass() - m0) / m0,
                         ((E1 - E0) - absorbed + self.lost) / max(absorbed, 1e-30), absorbed, n, secs,
                         (n - n0) * np.prod(self.shape) / secs / 1e6,
-                        self.lbm.h_residual * dx ** 3 / max(absorbed, 1e-30))
-        res.snapshots = snaps
+                        self.lbm.h_residual * dx ** 3 / max(absorbed, 1e-30), snaps)
         return res
