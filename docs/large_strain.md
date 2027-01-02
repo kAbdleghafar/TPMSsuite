@@ -112,8 +112,18 @@ lies between them, as it should. The difference is 3 % at 2 % squeeze already.
   changes of the stress state decide whether a voxel cracks early or late.
 * Li et al. follow a crack after it starts with a fracture energy of 1 N/mm (Table 4). `uniaxial_test(..., law=..., energy=1.0)` does
   the same: at full damage a voxel does not vanish but loses its strength over a fixed displacement, so that a crack costs the same
-  energy per area in voxels of any size (tested with 0.1 and 0.025 mm). The strain up to full damage still depends on the voxel size. How
-  much that matters in a whole part has not been checked yet.
+  energy per area in voxels of any size (tested with 0.1 and 0.025 mm). The strain up to full damage still depends on the voxel size.
+* **In a whole part the fracture energy changes little.** A block of 2 x 2 x 4 cells of the Li et al. lattice, squeeze at which 10 % and 30 % of
+  the load are lost:
+
+  | Voxel | Peak | with fracture energy | voxels break at once |
+  |---|---|---|---|
+  | 0.16 mm | 88 MPa | 10.9 and 13.4 % | 10.8 and 13.2 % |
+  | 0.20 mm | 86 MPa | 11.2 and 13.6 % | 11.0 and 13.4 % |
+  | 0.25 mm | 90 MPa | 13.0 and 16.0 % | 12.8 and 15.8 % |
+
+  It delays the collapse by 0.1 to 0.2 points, the voxel size by up to 2 points. The walls are about 0.35 mm thick, so a 0.25 mm voxel leaves
+  only one or two voxels across them: too coarse to bend or to concentrate strain. Use 0.20 mm or finer here.
 
 ## Contact
 
