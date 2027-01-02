@@ -5,7 +5,7 @@ import pytest
 import tpmsfem as tf
 from tpmsfem.backend import asnumpy
 from tpmsfem.fem.materials import ThermalProperties
-from tpmsfem.geometry.fields import box
+from tpmsfem.geometry.fields import Field, box
 from tpmsfem.process import Laser, MeltPoolModel
 from tpmsfem.process.scanpath import melt_width_lines, slice_mask, slice_scan_path
 

@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sys
 import time
 
 import numpy as np
@@ -19,10 +18,9 @@ import numpy as np
 from tpmsfem.backend import asnumpy, set_backend
 from tpmsfem.fem.materials import Material, TI6AL4V_LPBF, ThermalProperties
 from tpmsfem.geometry import TPMS
-from tpmsfem.process.freesurface import ArrheniusViscosity, FreeSurfaceMeltPool, INTERFACE, LIQUID
+from tpmsfem.process.freesurface import ArrheniusViscosity, FreeSurfaceMeltPool
 from tpmsfem.process.keyhole import BubbleModel, RayTracer
 from tpmsfem.process.meltpool import AlloyEvaporation, Laser, ScanVector, Vapour
-from tpmsfem.process.powder import rain_powder, spread_powder_dem, voxelise
 from tpmsfem.process.scanpath import slice_scan_path
 from tpmsfem.process.thermomech import depowder_mask, uniaxial_compression_test
 

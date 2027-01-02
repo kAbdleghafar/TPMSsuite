@@ -20,7 +20,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 
 from tpmsfem.fem.fracture import JohnsonCookFracture
-from tpmsfem.fem.large_strain import considere, uniaxial_test
+from tpmsfem.fem.large_strain import uniaxial_test
 from tpmsfem.fem.materials import FlowTable, Material
 
 HERE = os.path.dirname(os.path.abspath(__file__))

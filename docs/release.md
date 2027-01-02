@@ -61,9 +61,17 @@ tagged `v1.1.1` on the merge commit (`8f97278`). Against 1.1.0:
 * **New code-to-code check** (not a validation) of heat build-up between tracks against Holla et
   al. 2026: `holla_2026_tracks.py`, [process_models.md](process_models.md).
 
-On the research branch since 1.1.1 (not released): coupled FCC → HCP transformation, and fixes from
-an external audit. The fixes change no result; the heat, melt-pool and flow solvers give
-bit-identical fields on small test cases.
+1.1.2 collects the work since 1.1.1. It changes no published v1.0 or v1.1 result: with the old options the heat, melt-pool and
+melt-flow solvers give bit-identical fields to 1.1.1 on small test cases. The new parts are **not** covered by the papers. What they can and cannot do:
+
+| New part | Checked against | Open |
+|---|---|---|
+| Explicit solver for large shape changes, with fracture and contact ([large_strain.md](large_strain.md)) | theory (pulled bar, 0.15 %); a second, independent solver (bars, cylinders, printed gyroid) | the compressed lattice of Li et al.: peak 14 % too low, collapse about 2 points of squeeze late; fracture still depends on the voxel size |
+| Printing a gyroid from a powder bed, its residual stress and compression ([powder_bed_print.md](powder_bed_print.md)) | its track width is fitted to measured tracks; three printed 316L gyroids of others: the overlap with the CT slices is 68–83 %, with a track size taken from the melt-flow solver | no Ti-6Al-4V print has been measured; the melt does not flow in this model; the shrinkage behind the stress is assumed |
+| Melt-flow solver: powder spreading, beam shape, tilt and focus, loss of aluminium, evaporated mass, 316L, faster GPU kernels ([freesurface_lbm.md](freesurface_lbm.md)) | tests of each part; measured single tracks of Ti-6Al-4V and 316L | the two 316L tracks on a bare plate come out 17 and 63 % too wide and a third too shallow |
+| FCC to HCP transformation coupled to the stress, down to single grains (process_models.md §7.8–§7.11) | the curves it was fitted to; published compression bars | the grain model shows less HCP in compression than in tension, as measured, but overstates the difference about twofold at 20 % strain |
+
+**Martensite**
 
 * **HCP results corrected.** The Fe50Mn30Co10Cr10 kinetics of earlier releases missed a measured
   point, and the hardening came from an engineering stress. The HCP fractions in the gyroid rise
@@ -79,6 +87,8 @@ bit-identical fields on small test cases.
 * **Multigrid:** a coarse matrix that is exactly singular (cut-outs with every cut face driven) no longer stops the solver.
 * **New: `tools/paraview/lattice_field_view.py`** renders fields on the exact lattice surface.
 
+**From an external audit**
+
 * **Installs.** `[gpu]` now brings numba (the keyhole ray tracer needs it), and there are new
   `[process]` and `[all]` extras. Missing optional packages are named in the error message, and the
   multigrid solver works without pyamg. Python 3.10 works everywhere, tools included.
@@ -88,6 +98,12 @@ bit-identical fields on small test cases.
 * **Files.** No temporary folders left behind by the meshers; benchmark caches and downloads are
   written in one step; reading a flow-solver checkpoint can no longer run code.
 * **Import** no longer starts CUDA; the backend is chosen when first used.
+
+**Files**
+
+* The large result fields (1.3 GB) have moved to a Zenodo data record, see "Large result files" below. The download of this release is
+  correspondingly smaller.
+* The batch logs are in `tools/lbm/keyhole_runs/logs/` and no longer name the computer's user.
 
 The 1.0.0 release was first published before Zenodo had picked up the renamed repository and was
 not archived; it was deleted and published again from the same tag (same commit, `59eb1dd`).
