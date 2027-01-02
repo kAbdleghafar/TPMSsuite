@@ -101,6 +101,28 @@ def figure(path):
     fig.savefig(path)
 
 
+def contact_figure(path):
+    """Printed gyroid with pores and contact, both solvers."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    runs, other = json.load(open(OUT)), json.load(open(os.path.join(HERE, "large_strain", "other_fe.json")))
+    ink, soft = "#191919", "#666666"
+    plt.rcParams.update({"font.size": 11, "axes.edgecolor": "#bbbbbb", "text.color": ink, "axes.labelcolor": ink,
+                         "xtick.color": soft, "ytick.color": soft})
+    fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=200, layout="constrained")
+    for q, c, lw, t in ((other["gyroid0"], "#b5b5b5", 2, "Other solver, walls pass through each other"),
+                        (other["gyroid0_contact"], "#d9622b", 4, "Other solver, with contact"),
+                        (runs["gyroid0_contact"], "#257de0", 2, "This solver, with contact")):
+        ax.plot(100 * np.abs(q["strain"]), np.abs(q["stress_MPa"]), color=c, lw=lw, label=t)
+    ax.set(xlim=(0, 25), ylim=(0, 145), xlabel="Squeeze (%)", ylabel="Load per area of the block (MPa)")
+    ax.grid(axis="y", color="#ececec", lw=0.8)
+    ax.set_axisbelow(True)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, loc="lower left", bbox_to_anchor=(0.06, 0.04), fontsize=10)
+    fig.savefig(path)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("part", nargs="?", choices=PORES)
@@ -115,6 +137,7 @@ def main():
     a = ap.parse_args()
     if a.figure:
         figure(os.path.join(HERE, "..", "docs", "img", "large_strain_parts_curves.png"))
+        contact_figure(os.path.join(HERE, "..", "docs", "img", "large_strain_gyroid_contact_curves.png"))
     if not a.part:
         return
     k = None if a.pores == "none" else int(a.pores)

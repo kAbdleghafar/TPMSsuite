@@ -139,6 +139,21 @@ The pressed cylinder loses 10 % of its load at this squeeze:
 Contact delays the collapse in both, and the order of the sets is the same. The two solvers agree less closely than without contact. A broken voxel is dropped when
 it has been smeared out to 16 times the stiffness of a cube, a choice without a measurement behind it: with 6 times, set 0 gives 25.8 %.
 
+**The printed gyroid with pores (set 0) and contact**, 25 % squeeze, averaged over 1 % of squeeze:
+
+| | Peak | 10 % lost | at 15 % | 18 % | 20 % | 22 % | 24 % |
+|---|---|---|---|---|---|---|---|
+| Other solver | 130 MPa | 16.1 % | 124 | 107 | 93 | 90 | 91 MPa |
+| here | 130 MPa | 16.5 % | 126 | 105 | 99 | 98 | 98 MPa |
+| Other solver, no contact | 130 MPa | 14.9 % | 116 | 87 | 72 | 61 | 52 MPa |
+
+![Load of the printed gyroid with and without contact](img/large_strain_gyroid_contact_curves.png)
+
+![The printed gyroid with pores at 0, 18 and 25 % squeeze](img/large_strain_gyroid_contact.png)
+
+* **Passed.** Same peak, and 10 % lost 0.4 points apart. In both solvers the load settles after the collapse, here 6 to 9 % higher.
+* One speed (8000 mm/s) and one of the three pore sets; the other solver gives nearly the same curve for all three.
+
 ## Test 5: the lattice of Li et al.
 
 `benchmarks/large_strain_li.py`: sheet gyroid, 27 % dense, cells of 4 mm, with their hardening curve, fracture locus and fracture
@@ -172,5 +187,4 @@ energy. Nothing is fitted. Contact is on.
 
 ## Still to do, in this order
 
-1. Printed gyroid with pores and contact, against the other solver.
-2. The lattice of Li et al.: why the peak is 14 % low (metal share of the printed block, hardening curve).
+1. The lattice of Li et al.: why the peak is 14 % low (metal share of the printed block, hardening curve).
