@@ -41,6 +41,31 @@ def measured(modulus):
     return e - (e[i] - s[i] / slope) - s * (1.0 / slope - 1.0 / modulus), s
 
 
+def figure(path):
+    """Test against the stored blocks of growing size."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    runs = json.load(open(OUT))
+    ink, soft = "#191919", "#666666"
+    plt.rcParams.update({"font.size": 11, "axes.edgecolor": "#bbbbbb", "text.color": ink, "axes.labelcolor": ink,
+                         "xtick.color": soft, "ytick.color": soft})
+    fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=200, layout="constrained")
+    big = runs["5x5x10_h0.2"]
+    e, s = measured(big["modulus_MPa"])
+    e, s = np.r_[0.0, e[e > 0]], np.r_[0.0, s[e > 0]]
+    ax.plot(100 * e, s, color="#d9622b", lw=2, marker="o", ms=5, mec="white", mew=1, label="Test, 5 × 5 × 10 cells (give of the machine taken out)")
+    for key, color in (("5x5x10_h0.2", "#1b4f91"), ("3x3x6_h0.2", "#4a90dd"), ("2x2x4_h0.2", "#9cc4f0")):
+        r = runs[key]
+        ax.plot(100 * np.array(r["strain"]), r["stress_MPa"], color=color, lw=2, label="Model, " + key.split("_")[0].replace("x", " × ") + " cells")
+    ax.set(xlim=(0, 16), ylim=(0, 120), xlabel="Squeeze (%)", ylabel="Load per area of the block (MPa)")
+    ax.grid(axis="y", color="#ececec", lw=0.8)
+    ax.set_axisbelow(True)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, loc="lower center", fontsize=10)
+    fig.savefig(path)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cells", type=int, nargs=2, default=(2, 4), metavar=("WIDE", "HIGH"))
@@ -50,7 +75,11 @@ def main():
     ap.add_argument("--energy", type=float, default=1.0, help="N/mm; 0: voxels break at once")
     ap.add_argument("--no-contact", action="store_true")
     ap.add_argument("--shapes")
+    ap.add_argument("--figure", action="store_true", help="draw the stored curves against the test")
     a = ap.parse_args()
+    if a.figure:
+        figure(os.path.join(HERE, "..", "docs", "img", "large_strain_li_curves.png"))
+        return
     t0, shapes = time.time(), []
 
     def watch(M):

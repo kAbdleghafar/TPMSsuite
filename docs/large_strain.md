@@ -10,7 +10,7 @@ Two solvers, two jobs:
 | Runs on | CPU, GPU | CPU (numba) |
 
 They share the voxel mesh, the hardening tables and the fracture laws (`Damage` works with both), but no mechanics code, so each
-can check the other. **Contact is not in yet: walls pass through each other.**
+can check the other. Contact between walls is an option (`contact=True`); without it they pass through each other.
 
 ```python
 from tpmsfem.fem.large_strain import considere, uniaxial_test
