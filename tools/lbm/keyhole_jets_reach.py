@@ -12,10 +12,14 @@ plane. A slot 8 cells wide and 25 deep gives 0.53 (its side walls 1, its bottom 
     python tools/lbm/keyhole_jets_reach.py tools/lbm/keyhole_runs/T2_dx2.5um_sTx_f32.json [...]
 """
 import json
+import os
 import sys
 
 import numpy as np
 from scipy.ndimage import map_coordinates
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "zenodo"))
+from stored import stored  # noqa: E402
 
 T_BOIL_K, L_V, M_MOL = 3560.0, 9.255e6, 0.048          # Gan et al. Ti-6Al-4V, as the runs use
 
@@ -69,7 +73,7 @@ def reach(f, T, ib, ks, half):
 
 def run(path):
     d = json.load(open(path))
-    z = np.load(path.replace(".json", "_sections.npz"))
+    z = np.load(stored(path.replace(".json", "_sections.npz")))
     dx, zs, r0 = d["dx"], d["z_surface"], d["r0"]
     log = d["log"]
     tl = np.array([r["t"] for r in log])

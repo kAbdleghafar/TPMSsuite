@@ -198,7 +198,12 @@ other kinds of measurement:
 * **Cook and Ritchie's tracks** (`keyhole_ti64.py C10`, also C5, C6, C11; group `cook`): the
   fusion zone on etched cross-sections. `fusion_zone_check.py` reads the run's peak temperatures.
 
-Both scripts work on the stored runs in `tools/lbm/keyhole_runs/` (run from the repository root):
+Both scripts work on the stored runs in `tools/lbm/keyhole_runs/` (run from the repository root). The
+temperature field of C10 is on Zenodo ([10.5281/zenodo.25908563](https://doi.org/10.5281/zenodo.25908563)), 29 MB for its two files:
+
+```bash
+python tools/zenodo/stored.py C10_dx2.5um
+```
 
 ```python
 import json

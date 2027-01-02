@@ -41,7 +41,9 @@ def power_fit(rho, y):
 
 class ResultStore:
     """Append-only JSON cache so long benchmark runs can be resumed. Keys written by other
-    processes since this store was opened are kept (merged on every put)."""
+    processes since this store was opened are kept (merged on every put). The file is replaced
+    in one step, so an interrupted write keeps the previous one; two processes that put at the
+    same instant can still lose one of the two keys."""
 
     def __init__(self, path):
         self.path = path
@@ -58,4 +60,27 @@ class ResultStore:
                 pass
         self.data[key] = value
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-        json.dump(self.data, open(self.path, "w"), indent=1)
+        tmp = f"{self.path}.{os.getpid()}.part"
+        with open(tmp, "w") as fh:
+            json.dump(self.data, fh, indent=1)
+        os.replace(tmp, self.path)
+
+
+def download(url, path, timeout=120):
+    """Fetch ``url`` to ``path``. The file appears under its name only once it is complete, so an
+    interrupted download is not taken for a cached one."""
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"User-Agent": "tpmsfem-benchmark/0.1"})
+    tmp = f"{path}.{os.getpid()}.part"
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as fh:
+            data = r.read()
+            want = r.headers.get("Content-Length")
+            if want is not None and len(data) != int(want):
+                raise OSError(f"{url}: got {len(data)} of {want} bytes")
+            fh.write(data)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)

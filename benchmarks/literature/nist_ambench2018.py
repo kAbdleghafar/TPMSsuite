@@ -30,14 +30,11 @@ to a rigid plate) -- the first resolves the plate, the second the thin legs.
 import argparse
 import json
 import os
-import sys
 import time
-import urllib.request
 
 import numpy as np
 
 import tpmsfem as tf
-from tpmsfem.fem import constitutive as C
 from tpmsfem.geometry import box
 from tpmsfem.mesh import voxelize_stl
 from tpmsfem.residual.am import AMProcess
@@ -61,14 +58,14 @@ UNITS = {"inplane": (-1e-3, -1e-3, 0.0, 0, 0, 0), "vertical": (0.0, 0.0, -1e-3, 
 
 
 def fetch():
+    from common import download
+
     os.makedirs(DATA, exist_ok=True)
     for name, url in URLS.items():
         path = os.path.join(DATA, name)
         if not os.path.exists(path):
             print("downloading", url, flush=True)
-            req = urllib.request.Request(url, headers={"User-Agent": "tpmsfem-benchmark/0.1"})
-            with urllib.request.urlopen(req, timeout=120) as r, open(path, "wb") as fh:
-                fh.write(r.read())
+            download(url, path)
     return {k: os.path.join(DATA, k) for k in URLS}
 
 

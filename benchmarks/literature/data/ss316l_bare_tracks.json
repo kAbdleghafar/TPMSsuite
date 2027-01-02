@@ -1,0 +1,35 @@
+{
+ "source": "Understanding Melt Pool Behavior of 316L Stainless Steel in Laser Powder Bed Fusion Additive Manufacturing, Micromachines 15 (2024) 170, PMC10890519, Table 3, CC BY 4.0",
+ "note": "Single tracks on a bare 316L plate; spot size 100 um, definition of the diameter not given in the paper.",
+ "spot_um": 100,
+ "tracks": [
+  {
+   "id": "N01",
+   "P_W": 260,
+   "v_m_s": 0.52,
+   "width_um": 114,
+   "depth_um": 180
+  },
+  {
+   "id": "N04",
+   "P_W": 260,
+   "v_m_s": 1.47,
+   "width_um": 94,
+   "depth_um": 61
+  },
+  {
+   "id": "N05",
+   "P_W": 260,
+   "v_m_s": 2.2,
+   "width_um": 83,
+   "depth_um": 41
+  },
+  {
+   "id": "N06",
+   "P_W": 440,
+   "v_m_s": 1.47,
+   "width_um": 98,
+   "depth_um": 104
+  }
+ ]
+}

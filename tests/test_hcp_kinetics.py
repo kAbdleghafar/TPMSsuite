@@ -24,3 +24,10 @@ def test_sigmoidal_is_slower_at_small_strain_than_exponential():
     eps_p = 0.2 - 744.9 / 200e3
     assert a.fraction(eps_p) == pytest.approx(0.281) and b.fraction(eps_p) == pytest.approx(0.281)
     assert a.fraction(0.0) == pytest.approx(0.0094)
+
+
+def test_tabulated_stress_state_and_lode_angle():
+    sig = np.array([[0, 0, 300.0, 0, 0, 0], [0, 0, -300.0, 0, 0, 0], [0, 0, 0, 0, 200.0, 0], [100.0, 100, 400, 0, 0, 0]])
+    assert np.allclose(np.degrees(HK.lode_angle(sig)), [0, 60, 30, 0], atol=1e-4)
+    s = HK.TabulatedStressState([0, 30, 60], [1.0, 0.5, 0.4])(sig)
+    assert np.allclose(s, [1.0, 0.4, 0.5, 1.0], atol=1e-5)

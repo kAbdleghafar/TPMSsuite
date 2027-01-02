@@ -21,6 +21,7 @@ Design
 from __future__ import annotations
 
 import time
+import warnings
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Union
 
@@ -31,7 +32,7 @@ from ..mesh.mesh import Mesh
 from . import constitutive as C
 from .elements import element_geometry, face_integrals, reference, voxel_geometry
 from .materials import Material
-from .solvers import AssembledSolver, KrylovInfo, pcg, rigid_body_modes
+from .solvers import AssembledSolver, pcg, rigid_body_modes
 
 
 @dataclass
@@ -136,6 +137,7 @@ class SolidModel:
             self.nrm = z(self.ne, self.nq, 6)
             self._theta_el = xp.ones((self.ne, self.nq), dtype=dtype)    # elastic predictor
             self._theta_bar_el = z(self.ne, self.nq)
+        self.yield_shift = None                                 # (ne, nq), see set_yield_shift
         self.active_host = np.ones(self.ne, bool)
         self.active = xp.ones(self.ne, dtype=dtype)
 
@@ -394,13 +396,17 @@ class SolidModel:
             lam = self.lam[sl][:, None]
             mu = self.mu[sl][:, None]
             if self.plastic:
+                shift = None if self.yield_shift is None else self.yield_shift[sl]
                 if self.tabular:
                     Eg, S, Ht = self._flow_curves(sl)
+                    if shift is not None:
+                        S = S + shift[..., None]
                     sig, ep, al, th, thb, nrm, _ = C.j2_return_table(
                         eps - self.eps_p[sl], lam, mu, Eg, S, Ht, self.alpha[sl], self.eps_p[sl])
                 else:
+                    sy0 = self.sy0[sl][:, None]
                     sig, ep, al, th, thb, nrm, _ = C.j2_return(
-                        eps - self.eps_p[sl], lam, mu, self.sy0[sl][:, None], self.H[sl][:, None],
+                        eps - self.eps_p[sl], lam, mu, sy0 if shift is None else sy0 + shift, self.H[sl][:, None],
                         self.alpha[sl], self.eps_p[sl])
                 self.eps_p_t[sl], self.alpha_t[sl] = ep, al
                 self.theta[sl], self.theta_bar[sl], self.nrm[sl] = th, thb, nrm
@@ -554,7 +560,7 @@ class SolidModel:
     _STATE = ("u", "sig", "eps_ref", "eig_dir", "eig_target", "eig_applied", "eig_cur", "active",
               "active_host", "fixed_host", "u_bc_target", "f_ext_target", "f_ext_applied", "f_int",
               "eps_p", "alpha", "eps_p_t", "alpha_t", "theta", "theta_bar", "nrm",
-              "lam", "mu", "T_applied", "T_target", "T_cur", "eth", "eth0")
+              "yield_shift", "lam", "mu", "T_applied", "T_target", "T_cur", "eth", "eth0")
 
     def save_state(self) -> dict:
         """Copy of the full mechanical state (displacements, stresses, plastic
@@ -590,6 +596,7 @@ class SolidModel:
         self.eig_applied = self.xp.zeros_like(self.eig_target)
         self.eig_cur = self.eig_applied
         self.eps_ref = None
+        self.yield_shift = None
         if self.plastic:
             for a in (self.eps_p, self.alpha, self.eps_p_t, self.alpha_t, self.theta_bar, self.nrm):
                 a[:] = 0.0
@@ -624,6 +631,30 @@ class SolidModel:
         for s in range(0, self.ne, self.chunk):
             self.eig_target[s:s + self.chunk] = th[cells[s:s + self.chunk]] @ Nq.T
         self._has_eig = True
+
+    def set_initial_stress(self, sig):
+        """Start an unloaded model from the residual stress ``sig`` [MPa], (ne, nq, 6) or (ne, 6),
+        order [xx, yy, zz, yz, xz, xy], e.g. ``stress()`` of a build simulation on the same mesh.
+        The displacements start at zero. A stress that is not in equilibrium with the supports, or
+        lies above the yield stress, relaxes in the next solve."""
+        xp = self.xp
+        if float(xp.abs(self.u).max()) > 0 or self.eps_ref is not None:
+            raise ValueError("set the initial stress on a fresh model, before any solve or activation")
+        s = xp.asarray(sig, dtype=self.dtype)
+        if s.ndim == 2:
+            s = s[:, None, :]
+        s = xp.broadcast_to(s, (self.ne, self.nq, 6)).copy()
+        lam, mu = self.lam[:, None], self.mu[:, None]
+        self.eps_ref = -C.add_iso(s, -lam / (3.0 * lam + 2.0 * mu) * C.trace(s)) / (2.0 * mu)[..., None]
+        self.sig[...] = s
+
+    def set_yield_shift(self, shift):
+        """Add ``shift`` [MPa], (ne, nq) or None, to the yield stress of every integration point:
+        hardening from a second state variable (e.g. a phase fraction, fem.transformation)."""
+        if not self.plastic:
+            raise ValueError("a yield shift needs a plastic material")
+        self.yield_shift = None if shift is None else self.xp.broadcast_to(
+            self.xp.asarray(shift, dtype=self.dtype), (self.ne, self.nq)).copy()
 
     def deactivate(self, cells):
         cells = np.atleast_1d(np.asarray(cells))
@@ -801,20 +832,36 @@ class SolidModel:
 
     def _solve_linear(self, R, kind, free_host, free_dev, rtol):
         xp = self.xp
+        if kind == "gmg" and getattr(self, "_gmg_stalled", None) == self._version:
+            kind = "pcg"
         if kind == "pcg":
             Minv = self._linear_solver(kind, free_host, free_dev)
             du, info = pcg(lambda v: self.tangent(v) * free_dev, R * free_dev,
                            M=lambda r: Minv * r, rtol=rtol, maxiter=max(20000, self.ndof // 10))
             return du, info
         if kind == "gmg":
-            mg = self._linear_solver(kind, free_host, free_dev)
-            if self.thermal:
-                # temperature-dependent moduli drifted since the smoother was set up: refresh it
-                act = self.xp.asarray(self.active_host)
-                drift = float((self.xp.abs(self.mu - mg.mu_ref) / mg.mu_ref * act).max())
-                if drift > 0.02:
-                    mg.refresh()
-            return pcg(lambda v: self.tangent(v) * free_dev, R * free_dev, M=mg.vcycle, rtol=rtol, maxiter=500)
+            try:
+                mg = self._linear_solver(kind, free_host, free_dev)
+            except RuntimeError as err:        # the coarsest grid is singular
+                if "singular" not in str(err):
+                    raise
+                mg = None
+            if mg is not None:
+                if self.thermal:
+                    # temperature-dependent moduli drifted since the smoother was set up: refresh it
+                    act = self.xp.asarray(self.active_host)
+                    drift = float((self.xp.abs(self.mu - mg.mu_ref) / mg.mu_ref * act).max())
+                    if drift > 0.02:
+                        mg.refresh()
+                du, info = pcg(lambda v: self.tangent(v) * free_dev, R * free_dev, M=mg.vcycle, rtol=rtol, maxiter=500)
+                if info.converged:
+                    return du, info
+            # thin or half-built parts can be too ragged for the coarse grids: Jacobi-PCG needs
+            # more iterations but does not depend on them. Kept until the active cells change.
+            warnings.warn("multigrid failed on this geometry; continuing with Jacobi-PCG", RuntimeWarning,
+                          stacklevel=2)
+            self._gmg_stalled = self._version
+            return self._solve_linear(R, "pcg", free_host, free_dev, rtol)
         solver = self._linear_solver(kind, free_host, free_dev)
         idx = np.flatnonzero(free_host)
         idx_dev = xp.asarray(idx)

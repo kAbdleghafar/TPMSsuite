@@ -7,7 +7,7 @@ from tpmsfem.backend import asnumpy
 from tpmsfem.fem.materials import ThermalProperties
 from tpmsfem.geometry.fields import Field, box
 from tpmsfem.process import Laser, MeltPoolModel
-from tpmsfem.process.scanpath import slice_mask, slice_scan_path
+from tpmsfem.process.scanpath import melt_width_lines, slice_mask, slice_scan_path
 
 
 def test_box_slice_hatch_and_contour():
@@ -39,6 +39,70 @@ def test_rotated_hatch_direction():
     path, _ = slice_scan_path(part, 0.0, (-0.1, 1.1, -0.1, 1.1), hatch=0.1, contour=False, angle_deg=90.0)
     lit = [v for v in path if v.power != 0.0]
     assert all(abs(v.x1 - v.x0) < 1e-9 for v in lit)                       # along y
+
+
+def _reach(lines, depth):
+    return [depth(*np.asarray(p).T) for p in lines]
+
+
+def test_melt_width_outline_and_centre_line():
+    """The melt ends at the edge of the slice: two lines where they fit, one where they do not."""
+    w, b = 0.07, (0.0, 1.0, 0.0, 1.0)
+    wall = lambda t, slope=0.0: Field(lambda x, y, z: np.abs(x - 0.5 - slope * z) - 0.5 * t)
+    for t, n_out, n_mid in ((0.05, 0, 1), (0.08, 0, 1), (0.10, 2, 0), (0.30, 2, 0)):
+        out, mid, depth = melt_width_lines(wall(t), 0.0, b, w)
+        assert (len(out), len(mid)) == (n_out, n_mid), t
+        for p in mid:
+            assert np.allclose(p[:, 0], 0.5, atol=0.003) and np.ptp(p[:, 1]) > 0.97   # up to the cut faces
+        for d in _reach(out, depth):
+            assert np.allclose(d, 0.5 * w, atol=0.003)
+        assert depth(0.5, 0.5) == pytest.approx(0.5 * t, abs=0.003) and depth(0.9, 0.5) == 0.0
+    # the offset is measured in the slice, not along the normal of an inclined wall
+    lean = Field(lambda x, y, z: (np.abs(x - 0.5 - np.asarray(z)) - 0.1) / np.sqrt(2.0))
+    out, _, _ = melt_width_lines(lean, 0.0, b, w)
+    assert np.allclose(sorted(p[:, 0].mean() for p in out), [0.435, 0.565], atol=0.003)
+    assert melt_width_lines(wall(-1.0), 0.0, b, w)[:2] == ([], [])
+
+
+def test_melt_width_covers_rings_and_gyroid_slices():
+    ring = Field(lambda x, y, z: np.abs(np.hypot(x - 0.5, y - 0.5) - 0.3) - 0.04)
+    out, mid, _ = melt_width_lines(ring, 0.0, (0.0, 1.0, 0.0, 1.0), 0.07)
+    assert not out and sum(np.hypot(*np.diff(p, axis=0).T).sum() for p in mid) == pytest.approx(0.6 * np.pi, rel=0.02)
+
+    from scipy.ndimage import distance_transform_edt
+    from tpmsfem.geometry import TPMS
+
+    g = TPMS("gyroid", cell_size=1.0, kind="sheet", density=0.3)
+    h, w = 0.005, 0.07
+    x = (np.arange(200) + 0.5) * h
+    for z in (0.025, 0.375, 0.575):
+        path, st = slice_scan_path(g, z, (0.0, 1.0, 0.0, 1.0), hatch=0.07, speed=1500.0, melt_width=w)
+        far = np.ones((200, 200), bool)
+        for v in path:
+            if v.power != 0.0:
+                n = max(int(np.hypot(v.x1 - v.x0, v.y1 - v.y0) / (0.5 * h)), 1) + 1
+                i, j = (np.clip((np.linspace(a, b, n) / h).astype(int), 0, 199)
+                        for a, b in ((v.x0, v.x1), (v.y0, v.y1)))
+                far[i, j] = False
+        melted = distance_transform_edt(far) * h <= 0.5 * w
+        design = slice_mask(g, z, x, x)
+        assert (melted & design).sum() > 0.95 * design.sum()
+        assert (melted & ~design).sum() < 0.05 * design.sum()
+        for a, b in zip(path[:-1], path[1:]):
+            assert np.hypot(b.x0 - a.x1, b.y0 - a.y1) < 1e-9
+
+
+def test_z_comp_skips_the_underside_only():
+    """The lowest z_comp of an overhang is not scanned; upright walls and top faces are."""
+    table = Field(lambda x, y, z: np.maximum(np.abs(x - 0.5) - 0.3, 0.2 - np.asarray(z)))   # solid above z = 0.2
+    kw = dict(bounds=(0.0, 1.0, 0.0, 1.0), hatch=0.07, melt_width=0.07)
+    lit = lambda z, c: slice_scan_path(table, z, z_comp=c, **kw)[1]["contour_length_mm"]
+    assert lit(0.21, 0.0) > 1.9 and lit(0.21, 0.03) == 0.0 and lit(0.24, 0.03) == lit(0.24, 0.0)
+    lean = Field(lambda x, y, z: np.abs(x - 0.5 - np.asarray(z)) - 0.12)
+    xs = lambda c: sorted({round(float(v.x0), 2) for v in slice_scan_path(lean, 0.0, z_comp=c, **kw)[0] if v.power != 0.0})
+    # the wall leans to +x: its underside is the +x edge, which moves in by z_comp
+    a, b = xs(0.0), xs(0.03)
+    assert abs(b[0] - a[0]) < 0.006 and a[-1] - b[-1] == pytest.approx(0.03, abs=0.011)
 
 
 def test_slice_mask_and_part_substrate():

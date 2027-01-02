@@ -34,6 +34,9 @@ import sys
 import numpy as np
 from scipy import ndimage
 
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "zenodo"))
+from stored import stored  # noqa: E402
+
 T_HAZ_K = 1280.0
 K0 = 273.15
 
@@ -143,7 +146,7 @@ def main(argv=None):
     run = json.load(open(a.run))
     if "measured_fusion_depth" not in run:
         sys.exit(f"{a.run}: not a fusion-zone case (no measured_fusion_depth)")
-    npz = a.run[:-len(".json")] + "_final.npz"
+    npz = stored(a.run[:-len(".json")] + "_final.npz")
     if not os.path.exists(npz):
         sys.exit(f"{npz} is missing: the run has not finished")
     r = check(run, np.load(npz))

@@ -58,6 +58,7 @@ class AMProcess:
     plate_tol: Optional[float] = None
     n_inc: int = 1                        # increments per layer (use >1 with plasticity)
     solver: str = "auto"
+    tol: float = 1e-6                     # Newton tolerance
     birth_reference: str = "qp"           # "qp" | "element_mean" (CalculiX semantics, nodal mode)
     substrate: Optional[np.ndarray] = None  # cells of an elastic build plate (present from the start)
     records: list = field(default_factory=list)
@@ -100,7 +101,7 @@ class AMProcess:
                 m.set_eigenstrain_nodal(theta)
             else:
                 raise ValueError(self.mode)
-            info = m.solve(n_inc=self.n_inc, solver=self.solver, name=f"layer{k}")
+            info = m.solve(n_inc=self.n_inc, solver=self.solver, tol=self.tol, name=f"layer{k}")
             rec = self._record(k, info, time.perf_counter() - t0)
             self.records.append(rec)
             if verbose:
@@ -119,7 +120,7 @@ class AMProcess:
         for node, comps in self.three_two_one():
             m.fix([node], comps, 0.0)   # support nodes were welded => u = 0 already
         t0 = time.perf_counter()
-        info = m.solve(solver=self.solver, name="removal")
+        info = m.solve(solver=self.solver, tol=self.tol, name="removal")
         self.removed = True
         rec = self._record(-1, info, time.perf_counter() - t0)
         self.records.append(rec)
@@ -151,14 +152,20 @@ def three_two_one(points, nodes):
 
     A (x,y,z) and B (2 comps) span the longest in-plane chord, C (z) is the
     node farthest from line AB, so all six rigid-body modes are removed
-    without over-constraining the part."""
+    without over-constraining the part. The nodes must not lie on one line."""
     p = points[nodes]
+    if len(p) < 3:
+        raise ValueError(f"a 3-2-1 support needs at least 3 nodes, got {len(p)}")
     c = p.mean(axis=0)
     ia = int(np.argmax(np.linalg.norm(p - c, axis=1)))
     ib = int(np.argmax(np.linalg.norm(p - p[ia], axis=1)))
-    ab = (p[ib] - p[ia]) / np.linalg.norm(p[ib] - p[ia])
+    chord = np.linalg.norm(p[ib] - p[ia])
+    ab = (p[ib] - p[ia]) / max(chord, 1e-300)
     rel = p - p[ia]
-    ic = int(np.argmax(np.linalg.norm(rel - np.outer(rel @ ab, ab), axis=1)))
+    off = np.linalg.norm(rel - np.outer(rel @ ab, ab), axis=1)
+    ic = int(np.argmax(off))
+    if off[ic] <= 1e-9 * chord:
+        raise ValueError("a 3-2-1 support needs nodes that are not all on one line")
     A, B, Cn = (int(nodes[i]) for i in (ia, ib, ic))
     comps_b = (1, 2) if abs(ab[0]) >= abs(ab[1]) else (0, 2)
     return [(A, (0, 1, 2)), (B, comps_b), (Cn, (2,))]

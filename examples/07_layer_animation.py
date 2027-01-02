@@ -38,8 +38,9 @@ import tpmsfem as tf  # noqa: E402
 from tpmsfem.process import Evaporation, Laser, MeltPoolModel, raster  # noqa: E402
 from tpmsfem.process import phasefield as PF  # noqa: E402
 
+REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = "results/process/animation"
-CAL = json.load(open("benchmarks/literature/results/ambench2018_tracks.json"))["calibration"]
+CAL = json.load(open(os.path.join(REPO, "benchmarks/literature/results/ambench2018_tracks.json")))["calibration"]
 P_W, V_MM_S, R_BEAM = 179.2, 800.0, 0.085
 X0, X1, Y0, Y1, HATCH = 0.15, 0.75, -0.2, 0.2, 0.1
 FRAME_DT = 20e-6                      # s between frames

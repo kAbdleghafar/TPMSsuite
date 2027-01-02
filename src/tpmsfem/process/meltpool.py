@@ -32,8 +32,8 @@ from __future__ import annotations
 
 import time
 import warnings
-from dataclasses import dataclass, field
-from typing import List, Optional, Sequence
+from dataclasses import dataclass
+from typing import Optional, Sequence
 
 import numpy as np
 
@@ -60,11 +60,14 @@ class Evaporation:
         expo = xp.minimum(self.L_v * self.M / R_GAS * (1.0 / (self.T_boil + 273.15) - 1.0 / Tk), 50.0)
         return self.p0 * xp.exp(expo)
 
+    def mass_flux(self, T, xp=np):
+        """Evaporative mass flux [kg/(m^2 s)] at surface temperature T [degC]."""
+        Tk = xp.maximum(T + 273.15, 300.0)
+        return (1.0 - self.beta_r) * self.p_sat(Tk, xp) * xp.sqrt(self.M / (2.0 * np.pi * R_GAS * Tk))
+
     def flux(self, T, xp=np):
         """Evaporative heat flux [mW/mm^2] at surface temperature T [degC]."""
-        Tk = xp.maximum(T + 273.15, 300.0)
-        mdot = (1.0 - self.beta_r) * self.p_sat(Tk, xp) * xp.sqrt(self.M / (2.0 * np.pi * R_GAS * Tk))  # kg/(m^2 s)
-        return mdot * self.L_v * 1e-3                                                          # W/m^2 -> mW/mm^2
+        return self.mass_flux(T, xp) * self.L_v * 1e-3                                         # W/m^2 -> mW/mm^2
 
 
 @dataclass
@@ -85,10 +88,14 @@ class AlloyEvaporation:
     """Evaporation of an alloy: each element's pure-liquid vapour pressure (Clausius-Clapeyron
     from its boiling point and H_vap) times its activity x gamma (Raoult's law with activity
     coefficients), summed for the recoil; the heat flux sums each element's Hertz-Knudsen-Langmuir
-    mass flux times its latent heat. A drop-in for ``Evaporation`` (``p_sat``, ``flux``)."""
+    mass flux times its latent heat. A drop-in for ``Evaporation`` (``p_sat``, ``flux``, ``mass_flux``)."""
     components: tuple = ()
     beta_r: float = 0.18
     p0: float = 101325.0            # Pa
+
+    def __post_init__(self):
+        if not self.components:
+            raise ValueError("AlloyEvaporation needs at least one Vapour in components")
 
     def p_partial(self, Tk, xp=np):
         """[(name, partial pressure [Pa])] at Tk [K]."""
@@ -105,6 +112,14 @@ class AlloyEvaporation:
         for _, q in parts[1:]:
             p = p + q
         return p
+
+    def mass_flux(self, T, xp=np):
+        """Total evaporative mass flux [kg/(m^2 s)] summed over all alloy elements at T [degC]."""
+        Tk = xp.maximum(T + 273.15, 300.0)
+        m = 0.0
+        for c, (_, p) in zip(self.components, self.p_partial(Tk, xp)):
+            m = m + (1.0 - self.beta_r) * p * xp.sqrt(c.M / (2.0 * np.pi * R_GAS * Tk))
+        return m
 
     def flux(self, T, xp=np):
         """Evaporative heat flux [mW/mm^2] at surface temperature T [degC]."""

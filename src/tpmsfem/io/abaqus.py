@@ -18,7 +18,6 @@ tet10 -> C3D10. Shear eigenstrain components are not exported (ORTHO only).
 from __future__ import annotations
 
 import io
-from typing import Optional
 
 import numpy as np
 
@@ -171,7 +170,7 @@ def write_inp(model, path: str, dialect: str = "abaqus", title: str = "tpmsfem e
         f.write(f"*SOLID SECTION, ELSET=E_{name}, MATERIAL={name}\n\n")
 
     static = "*STATIC\n" if not model.plastic else f"*STATIC\n{1.0 / plastic_increments}, 1.0, 1e-6, {1.0 / plastic_increments}\n"
-    step_hdr = "*STEP" + (f", INC=10000" if model.plastic else "") + "\n"
+    step_hdr = "*STEP" + (", INC=10000" if model.plastic else "") + "\n"
     out = _outputs(dialect, model.plastic)
     if use_eig:
         f.write("*INITIAL CONDITIONS, TYPE=TEMPERATURE\nNALL, 0.0\n")

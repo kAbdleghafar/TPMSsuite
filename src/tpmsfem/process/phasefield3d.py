@@ -210,8 +210,11 @@ class PF3DResult:
         of cells, mean spacing sqrt(A / N) [m]); basins smaller than ``min_area_frac`` of the
         mean are not counted. Needs scikit-image."""
         from scipy import ndimage
-        from skimage.morphology import h_minima
-        from skimage.segmentation import watershed
+        try:
+            from skimage.morphology import h_minima
+            from skimage.segmentation import watershed
+        except ImportError as e:
+            raise ImportError("cell counting needs scikit-image: pip install scikit-image") from e
 
         if name is None:
             name = min(self.params["solutes"], key=lambda s: s["k"])["name"]

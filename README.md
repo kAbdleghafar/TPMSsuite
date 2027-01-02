@@ -164,9 +164,13 @@ four independent groups and compares them:
   measured twinning stress (720 MPa). That is 6 % of the lattice at 1 % strain and 13 % at 3 %, in the bending
   hinges of the inclined walls; with a third lower fault energy (low-SFE variants, cryogenic loading) it is
   28 % and 52 %. Texture and wall thickness change little. Starting from the simulated as-built state, the residual
-  stresses bring the onset forward: 6.5 times the fault-prone volume at 0.4 % strain, 1.25 times at 3 %. How much HCP forms (§7.6, Level 1a): in a gyroid of the
-  metastable Fe50Mn30Co10Cr10, an Olson–Cohen law fitted to LPBF EBSD data gives 2–3.5 % HCP on average at 5 %
-  compression (0.94 % as built), but 8–12 % in the bending hinges.
+  stresses bring the onset forward: 6.5 times the fault-prone volume at 0.4 % strain, 1.25 times at 3 %. How much HCP forms (§7.8, Level 1b): in a gyroid of the
+  metastable Fe50Mn30Co10Cr10, an Olson–Cohen law fitted to LPBF EBSD data and coupled to the stresses gives 4–5 %
+  HCP on average at 5 % compression (0.94 % as built), but 15–16 % in the bending hinges.
+  Starting from the simulated residual stress more than doubles the new HCP at 0.4 % strain but adds 1 % (relative) at 5 % (§7.9).
+  Crystal plasticity in one hinge (§7.10, Level 2) gives 14–15 % HCP there instead of 25 %, because HCP forms about half as fast in
+  compression and shear as in tension; a grain's orientation decides how much it gets (2–36 %). On the whole lattice that means 3.4 % HCP at 5 %.
+  Published compression bars of a dual-phase version of the alloy fall between the two (§7.11).
 * **Gan et al. 2021** (Nat. Commun., keyhole scaling laws; operando X-ray data): from power, speed and spot
   alone, the keyhole depths of 71 Ti-6Al-4V tracks (15–445 µm) are predicted with RMSE 17 µm (R² 0.98).
   The law fitted to Al6061 and SS316 only predicts Ti-6Al-4V just as well. Applied to IN625, the Ke 16 pore
@@ -186,7 +190,8 @@ four independent groups and compares them:
 
 ```bash
 pip install -e ".[dev]"            # CPU: numpy/scipy + meshers, AMG, pytest
-pip install -e ".[gpu]"            # GPU (CUDA 12, cupy-cuda12x); then TPMSFEM_BACKEND=cupy
+pip install -e ".[all]"            # every optional CPU package (numba, scikit-image, meshers, AMG, plots)
+pip install -e ".[gpu]"            # GPU (CUDA 12, cupy-cuda12x, numba); then TPMSFEM_BACKEND=cupy
 sudo apt install calculix-ccx      # optional: open-source reference solver
 ```
 
@@ -239,11 +244,12 @@ am.remove_from_plate()   # spring-back, final residual stress
 | `examples/04_benchmark_vs_calculix.py` | the code-to-code benchmark above; writes Abaqus decks + our results for commercial comparison |
 | `examples/05_lpbf_meltpool_microstructure.py` | AM-Bench case-B laser track: melt pool, G–R map, CET, epitaxial grains, ExaCA export, 5-track hatch |
 | `examples/06_phasefield_cells.py` | 2-D phase-field cells in IN625 (Ni–4Nb) at a case-B melt-pool G and R: spacing and Nb segregation |
+| `examples/07_layer_animation.py` | one scanned layer animated: melt-pool temperature and phase-field cells |
 | `benchmarks/perf_scaling.py` | matrix-free throughput and solve time vs. size, per backend (CPU/GPU) |
 
 ## Documentation
 
-* [docs/tutorials/](docs/tutorials/README.md): **23 step-by-step tutorials**, one per calculation, with recorded outputs
+* [docs/tutorials/](docs/tutorials/README.md): **24 step-by-step tutorials**, one per calculation, with recorded outputs
 * [docs/manual.md](docs/manual.md): **user manual**, how to perform every calculation, with tested examples and the results so far
 * [docs/theory.md](docs/theory.md): formulation, elements, plasticity, inherent strain, element-birth semantics
 * [docs/process_models.md](docs/process_models.md): melt pool, solidification microstructure (grains, 3-D grain CA, phase-field cells with solute trapping, 3-D multicomponent cells and synthetic EDS maps, where twins or HCP could start under compression), surface roughness
@@ -251,6 +257,8 @@ am.remove_from_plate()   # spring-back, final residual stress
 * [docs/lbm_feasibility.md](docs/lbm_feasibility.md): lattice Boltzmann (waLBerla, OpenLB) feasibility check on the AM-Bench case-B track
 * [docs/porosity_maps.md](docs/porosity_maps.md): porosity process maps (lack of fusion, keyhole) for IN625 (checked against Locatelli et al. 2026) and CoCrFeMnNi, and the risk through the gyroid
 * [docs/keyhole.md](docs/keyhole.md): keyhole depth, fluctuation and stability (Gan et al. 2021 laws checked on 71 X-ray keyhole depths in Ti-6Al-4V), maps for IN625 and the CoCrFeMnNi gyroid, keyhole dynamics in the flow solver (ray-traced Fresnel laser, bubble pressures for pores, sub-grid viscosity; GPU runs of the X-ray cases), and closed keyholes (collapse at turn-off and turn points, pores, and where the keyhole breaks through thin gyroid walls into the powder)
+* [docs/large_strain.md](docs/large_strain.md): explicit solver for large shape changes (necking, folding walls, fracture, contact), its five tests and what it gets wrong
+* [docs/powder_bed_print.md](docs/powder_bed_print.md): printing a gyroid from a powder bed: model, residual stress, compression, checks and limits
 * [docs/freesurface_lbm.md](docs/freesurface_lbm.md): our free-surface lattice Boltzmann melt pool (powder-scale LPBF, GPU-ready): method, verification, AM-Bench case B
 * [docs/roadmap.md](docs/roadmap.md): what's next (GPU multigrid, thermo-mechanical AM, contact/press-fit, fatigue)
 

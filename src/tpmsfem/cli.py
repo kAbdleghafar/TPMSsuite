@@ -6,11 +6,19 @@ import sys
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["compare"]:                    # it has its own parser: pass everything on, --help included
+        from .bench.compare import _main
+
+        _main(argv[1:], prog="tpmsfem compare")
+        return 0
+    from . import __version__
+
     ap = argparse.ArgumentParser(prog="tpmsfem")
+    ap.add_argument("--version", action="version", version=f"tpmsfem {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info", help="backend / device information")
-    c = sub.add_parser("compare", help="compare results with Abaqus/CalculiX (see tpmsfem.bench.compare)")
-    c.add_argument("rest", nargs=argparse.REMAINDER)
+    sub.add_parser("compare", help="compare results with Abaqus/CalculiX (tpmsfem compare --help)")
     v = sub.add_parser("voxelize", help="voxel mesh of a TPMS block -> .vtu/.inp")
     v.add_argument("out")
     v.add_argument("--surface", default="gyroid")
@@ -22,14 +30,12 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     if a.cmd == "info":
-        from . import __version__
+        from importlib.util import find_spec
+
         from .backend import device_info
 
         print(f"TPMSsuite (tpmsfem {__version__}): {device_info()}")
-    elif a.cmd == "compare":
-        from .bench.compare import _main
-
-        _main(a.rest)
+        print(f"numba: {'available' if find_spec('numba') else 'not installed (pip install numba)'}")
     elif a.cmd == "voxelize":
         from .geometry import TPMS, box
         from .mesh import voxelize

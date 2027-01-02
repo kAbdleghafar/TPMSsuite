@@ -21,7 +21,6 @@ here as a check of the compression data (tension-compression asymmetry):
 """
 import json
 import os
-import urllib.request
 
 import numpy as np
 
@@ -136,15 +135,15 @@ def plate_material(nu=NU):
 
 # ---------------------------------------------------------------- E8 check
 def reduce_e8():
+    from common import download
+
     raw = os.path.join(OUT, "e8")
     os.makedirs(raw, exist_ok=True)
     rows = []
     for n in (3, 4, 6, 5, 7):
         path = os.path.join(raw, f"SpecimenT{n}_stress_strain.csv")
         if not os.path.exists(path):
-            req = urllib.request.Request(E8_URL.format(n), headers={"User-Agent": "tpmsfem-benchmark/0.1"})
-            with urllib.request.urlopen(req, timeout=120) as r, open(path, "wb") as fh:
-                fh.write(r.read())
+            download(E8_URL.format(n), path)
         d = np.genfromtxt(path, delimiter=",", skip_header=2)
         t, e, s = d[:, 0], d[:, 1], d[:, 2]
         iu = int(np.argmax(s))

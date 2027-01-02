@@ -64,7 +64,7 @@ Contents:
 
 ```bash
 pip install -e ".[dev]"          # everything for the CPU: meshers, AMG, numba, matplotlib, pytest
-pip install -e ".[gpu]"          # adds CuPy (CUDA 12) for the GPU backend
+pip install -e ".[gpu]"          # adds CuPy (CUDA 12) and numba for the GPU backend
 tpmsfem info                     # backend and device
 pytest -q                        # test suite
 ```
@@ -384,8 +384,10 @@ print("leading-partial Schmid factor, [001] compression / tension:",
 
 **How much HCP forms.** `tpmsfem.post.hcp_kinetics` turns the plastic strain into an HCP volume
 fraction with an Olson–Cohen-type law. It is fitted to measured fractions: the preset is LPBF
-Fe50Mn30Co10Cr10 (0.94 % as built, 28.1 % at 20 % strain).
-* **Coupling.** One-way: the measured flow curve already contains the TRIP hardening.
+Fe50Mn30Co10Cr10 (0.94 % as built, 20.6 % at 10 % and 28.1 % at 20 % strain).
+* **One-way.** Evaluate the law on the plastic strain of any J2 run, as below. The measured flow
+  curve already contains the hardening by HCP. For lattices this is within about 4 % of the
+  coupled result.
 * **Equiatomic CoCrFeMnNi** twins instead of transforming at room temperature, so its fraction
   stays at zero.
 
@@ -393,14 +395,19 @@ Fe50Mn30Co10Cr10 (0.94 % as built, 28.1 % at 20 % strain).
 from tpmsfem.post import hcp_kinetics as HK
 
 peeq = mc.plastic_strain()[1].mean(axis=1)                 # the compressed lattice above
-for shape in ("exponential", "sigmoidal"):                 # one data point: report the band
-    f = HK.femncocr_lpbf(shape).fraction(peeq)
-    print(f"{shape:11s}: HCP mean {100 * f.mean():.2f} %, max {100 * f.max():.2f} %")
+for n in (1, 2):                                           # shape below 10 % strain: report the band
+    f = HK.femncocr_lpbf_two_point(n).fraction(peeq)
+    print(f"n = {n}: HCP mean {100 * f.mean():.2f} %, max {100 * f.max():.2f} %")
 ```
 
-* **Your own data.** `StrainInducedHCP.fit(eps_p, f, f0, shape=...)` fits the law to a measured
-  point.
-* **Study.** The FeMnCoCr gyroid is in [process_models.md](process_models.md) §7.6.
+* **Coupled.** `tpmsfem.fem.transformation.TransformingSolid` feeds the transformation back into
+  the stresses: volume change (`HK.volume_change`), a rate that depends on the stress state
+  (`HK.StressStateFactor`: 11 % slower in compression) and hardening by the HCP. Example:
+  [Tutorial 7](tutorials/07_stacking_faults_hcp.md), step 5.
+* **Your own data.** `StrainInducedHCP.fit_points((e1, e2), (f1, f2), f0, n)` goes through two
+  measured points, `StrainInducedHCP.fit(eps_p, f, f0, shape=...)` through one.
+* **Study.** The FeMnCoCr gyroid is in [process_models.md](process_models.md) §7.8, which corrects
+  §7.6.
 
 **Results so far** (graded gyroid column of the CoCrFeMnNi study, 4 × 4 × 8 mm, walls
 0.2 → 0.6 mm, 0.1 mm voxels, grain-CA textures; compression along the build direction):
@@ -410,7 +417,8 @@ for shape in ("exponential", "sigmoidal"):                 # one data point: rep
 | Level 0: faults can extend, τ_c 360 MPa (stress-free start) | 6.2 % | 10.4 % | 13.1 % |
 | Level 0: τ_c 240 MPa (fault energy × 0.67) | 27.8 % | 43.6 % | 51.7 % |
 | Level 0 from the as-built residual stress, τ_c 360 MPa | 9.4 % | 13.6 % | 16.2 % |
-| Level 1a, FeMnCoCr gyroid: HCP lattice mean (exponential / sigmoidal) | 1.3 / 1.0 % | 1.8 / 1.2 % | 2.4 / 1.4 % |
+| Level 1b, FeMnCoCr gyroid: HCP lattice mean (n = 1 / n = 2) | 1.6 / 1.1 % | 2.6 / 1.6 % | 3.5 / 2.2 % |
+| same, n = 1, with the stress-state factor of Level 2 | 1.3 % | 1.8 % | 2.4 % |
 
 * **Faults extend as soon as the walls yield**, because the as-built yield (757 MPa) exceeds
   the measured twinning stress (720 MPa); they sit in the bending hinges of the inclined walls.
@@ -418,8 +426,18 @@ for shape in ("exponential", "sigmoidal"):                 # one data point: rep
 * **The free-partials bound gives none**: the stress overcomes only 18–24 mJ/m² that way.
 * **Residual stresses bring the onset forward**: 6.5 times the fault-prone volume at 0.4 %
   strain, 1.25 times at 3 %.
-* **Little HCP at test strains** in the metastable alloy: 2–3.5 % at 5 % strain, but 8–12 % in
+* **Little HCP at test strains** in the metastable alloy: 3.7–5.3 % at 5 % strain, but 15–16 % in
   the hinges; the small-strain shape of the kinetics is the main uncertainty.
+* **Residual stress brings HCP forward but adds almost none**: 2.2 times the new HCP at 0.4 %
+  strain, 1.01 times at 5 % (process_models.md §7.9). To start any model from a residual stress,
+  call `md.set_initial_stress(stress)` on the fresh model before the first solve.
+* **Grains (Level 2, process_models.md §7.10).** `tpmsfem.fem.crystal.CrystalSolid` is a `SolidModel` with a
+  crystal orientation per grain: slip and HCP variants compete on the {111} planes. In one hinge it gives
+  40–50 % less HCP than Level 1b, and 2–36 % HCP per grain, following the leading-partial Schmid factor. It needs
+  a voxel mesh, the NumPy backend and numba. `HK.TabulatedStressState` hands a polycrystal's stress-state
+  factor to `TransformingSolid`. Published compression bars of a dual-phase version of the alloy
+  suggest that Level 2 overstates the asymmetry; process_models.md §7.11 has the comparison and a plan for a decisive bar test.
+  Above about 50 % HCP set `CrystalLaw(sat=6)`, which stops the transformation at 100 %.
 
 Tutorial: [07_stacking_faults_hcp.md](tutorials/07_stacking_faults_hcp.md).
 
@@ -691,6 +709,22 @@ path, stats = slice_scan_path(gyroid, z=1.3, bounds=(0.0, 2.0, 0.0, 2.0), hatch=
                               contour_offset=0.035, angle_deg=67.0)
 print(stats)
 ```
+
+`contour_offset` and `hatch_offset` are values of the field: a distance along the wall normal at best, and fixed for
+the whole slice. To make the melt end at the edge of the slice, pass the width one track melts instead:
+
+```python
+path, stats = slice_scan_path(gyroid, z=1.3, bounds=(0.0, 2.0, 0.0, 2.0), hatch=0.085, speed=750.0,
+                              melt_width=0.07)
+```
+
+* The outline runs half a melt width inside the edge, measured in the slice.
+* Where two such lines do not fit, one track follows the centre line of the wall.
+* Hatches start half a hatch inside the outline.
+* A wall narrower than `melt_width` still comes out `melt_width` wide.
+* `melt_width` belongs to the laser settings and the powder. Take it from a real thin wall built with one track per
+  layer. The heat-only printer gives tracks that are half as wide as measured unless it is calibrated
+  ([powder_bed_print.md](powder_bed_print.md#calibrating-the-heat-only-printer)).
 
 ---
 
@@ -1007,6 +1041,8 @@ print(f"u_max {out.u_max:.2f} m/s, mass error {out.mass_error:.1e}, energy resid
   * `keyhole_ti64.py` and `keyhole_overhang.py` do this by default (`--powder-k 0.02`; `0` for
     the old behaviour; results go to `*_k2*` files).
 * **Status and limits.** See [freesurface_lbm.md](freesurface_lbm.md).
+* **Printing a whole gyroid** from powder, with its residual stress and compression:
+  [powder_bed_print.md](powder_bed_print.md).
 
 **Keyholes**: the ray-traced laser, bubbles and pores, and the closed-keyhole tools are in
 Section 20.
@@ -1278,10 +1314,11 @@ compare predicted grains with this map.
 | keyhole dynamics, Ti-6Al-4V X-ray cases (GPU) | `tools/lbm/keyhole_ti64.py`, `run_keyhole_gpu.sh` | keyhole.md |
 | closed keyholes: turn-off, ramps, turn points, slabs over powder (GPU) | `keyhole_ti64.py --scenario`, `keyhole_overhang.py`, `run_closed_keyhole_gpu.sh` | keyhole.md |
 | keyhole break-through map of the gyroid | `benchmarks/literature/keyhole_penetration.py` | keyhole.md |
-| stacking faults and HCP in compressed gyroids | `cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp.py` | process_models.md §7.5–§7.6 |
+| stacking faults and HCP in compressed gyroids | `cantor_gyroid_faults*.py`, `femncocr_gyroid_hcp*.py`, `femncocr_crystal_calibration.py`, `femncocr_hinge_crystal.py`, `femncocr_bar_test.py` | process_models.md §7.5–§7.11 |
 | free-surface melt flow | `tools/lbm/*.py` | freesurface_lbm.md |
 
 Long studies store their results in `benchmarks/literature/results/` and can be resumed.
+The largest fields are on Zenodo ([10.5281/zenodo.25908563](https://doi.org/10.5281/zenodo.25908563)): `python tools/zenodo/stored.py` lists them and gets them.
 `tools/report/make_report.js` builds the Word progress report from the stored figures.
 
 ---
@@ -1330,6 +1367,9 @@ ready-made view (tutorial 24).
 * **Demo.** `python tools/paraview/demo_exports.py OUT/` runs a small case of every module
   (~30 s) and exports it; `pvpython tools/paraview/tpmssuite_view.py OUT/ --png-dir shots/`
   renders them (`docs/img/paraview_gallery.png`).
+* **Smooth lattice surfaces.** `pvbatch tools/paraview/lattice_field_view.py FILE.vti
+  FIELD:MIN:MAX:PRESET:OUT.png` cuts the solid out at the exact implicit surface, so the voxels of the
+  analysis mesh do not show. Example: `femncocr_gyroid_hcp_asbuilt.py vtk` and `render`.
 * **Combined scene.** `pvpython tools/paraview/combined_scene.py OUT/ --png scene.png` puts
   every module in one view, in three rows: the part scale at true size (the TPMS part cut at
   the layer being printed, with that layer's scan path and the melt pool on it, the lattice
