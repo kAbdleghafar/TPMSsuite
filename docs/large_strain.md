@@ -128,10 +128,18 @@ lies between them, as it should. The difference is 3 % at 2 % squeeze already.
 * **Walls and end planes.** Outer voxel faces that overlap resist further overlap.
 * **Pressures stop at the hardness**, three times the largest flow stress.
 
-Runs of the pressed cylinder and the printed gyroid with contact are not finished.
+The pressed cylinder loses 10 % of its load at this squeeze:
+
+| Pore set | No contact, other solver | here | With contact, other solver | here |
+|---|---|---|---|---|
+| 0 | 23.4 % | 23.6 % | 24.9 % | 26.9 % |
+| 1 | 25.1 % | 25.2 % | 28.9 % | 29.2 % |
+| 2 | 23.9 % | 24.0 % | 25.3 % | 26.7 % |
+
+Contact delays the collapse in both, and the order of the sets is the same. The two solvers agree less closely than without contact. A broken voxel is dropped when
+it has been smeared out to 16 times the stiffness of a cube, a choice without a measurement behind it: with 6 times, set 0 gives 25.8 %.
 
 ## Still to do, in this order
 
-1. Pressed cylinder and printed gyroid with contact, against the other solver.
-2. Voxel sizes compared with the fracture energy.
-3. The lattice of Li et al., with contact, against their test: 109 MPa at 8 %, 31 % lost by 14 %.
+1. Printed gyroid with pores and contact, against the other solver.
+2. The lattice of Li et al., with contact, against their test: 109 MPa at 8 %, 31 % lost by 14 % (running, small blocks first).
