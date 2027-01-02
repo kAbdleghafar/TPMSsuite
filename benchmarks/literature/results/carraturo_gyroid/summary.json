@@ -1,0 +1,19 @@
+{
+ "source": "Carraturo et al., SSRN 7540141 (2026), Fig. 12: one CT slice per part; its height is not given, four heights of the cell fit it equally well (0.22, 0.29, 1.20, 1.31 mm). Digitised here; holes count as no metal.",
+ "columns": ["run", "P_W", "scan path", "metal area CT [mm2]", "metal area model, range over the four heights [mm2]", "overlap (intersection over union), range"],
+ "rows": [
+  ["p150", 150, "outline + inside", 2.35, [0.98, 1.03], [0.39, 0.40]],
+  ["p200", 200, "outline + inside", 2.46, [1.54, 1.68], [0.58, 0.62]],
+  ["p200f", 200, "outline + whole wall", 2.46, [1.77, 1.93], [0.67, 0.72]],
+  ["p250", 250, "outline + inside", 2.61, [1.87, 2.04], [0.69, 0.72]],
+  ["c150", 150, "outline + inside, flow-solver tracks", 2.35, [1.90, 2.06], [0.68, 0.73]],
+  ["c200", 200, "outline + inside, flow-solver tracks", 2.46, [2.13, 2.30], [0.73, 0.77]],
+  ["c250", 250, "outline + inside, flow-solver tracks", 2.61, [2.27, 2.45], [0.77, 0.83]]
+ ],
+ "flow_solver_tracks": "--absorptivity 1.0 --melt-spread 60e-6 --depth 45e-6, fitted to steel_tracks/G150, G200, G250; the CT slices were not used for the fit",
+ "closed_pores_percent": {"note": "[model, CT]; model: closed pores above 30 um in the whole cell; CT: values given in the paper", "c150": [4.3, 0.179], "c200": [1.8, 0.080], "c250": [0.6, 0.013]},
+ "design_slice_area_mm2": [1.51, 1.53],
+ "blind": "p150, p200, p250. The path of p200f was chosen after seeing the CT comparison.",
+ "floor_check": "metal below the layer 0.2 mm against 0.6 mm: 316L p200f overlap 0.782 / 0.780 at 0.29 mm (holes closed); Ti-6Al-4V gyroid_v10 settings, one cell, solid fraction 0.321 / 0.323",
+ "hardware": "CPU, kernels of print_gyroid_powderbed.py compiled for the processor"
+}

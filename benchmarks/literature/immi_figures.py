@@ -22,6 +22,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.append(os.path.join(ROOT, "tools", "zenodo"))
+from stored import stored  # noqa: E402
 os.chdir(ROOT)
 
 import matplotlib
@@ -428,7 +430,7 @@ def keyhole_panel(ax, case, xlim, zlim):
 
     base = os.path.join(KR, f"{case}_dx2.5um_sTx_vapAlloy_measured_kn0.5_f32")
     run = json.load(open(base + ".json"))
-    sec = np.load(base + "_sections.npz")
+    sec = np.load(stored(base + "_sections.npz"))
     dx, zs = run["dx"], run["z_surface"]
     log = {round(r["t"] * 1e6): r for r in run["log"]}
     on = [r["t"] for r in run["log"] if r.get("laser_on")]
@@ -667,7 +669,7 @@ def fig7():
 
     # c: C10 centre plane at the median keyhole depth of the second half of the track
     run = json.load(open(C10 + ".json"))
-    sec = np.load(C10 + "_sections.npz")
+    sec = np.load(stored(C10 + "_sections.npz"))
     dx, zs = run["dx"], run["z_surface"]
     TL = run["T_liquidus_K"] - 273.15
     TH = run.get("T_haz_K", 1280.0) - 273.15
@@ -705,7 +707,7 @@ def fig7():
     cb.outline.set_linewidth(0.5)
 
     # d: C10 cross-section after the run, peak temperature
-    fin = np.load(C10 + "_final.npz")
+    fin = np.load(stored(C10 + "_final.npz"))
     fz = json.load(open(os.path.join(KR, "fusion_C10_kn0.5.json")))
     fill, _ = FZ.plate_metal(fin["fill"].astype(np.float32))
     Tp = fin["T_peak"].astype(np.float32)

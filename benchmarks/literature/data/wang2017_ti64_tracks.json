@@ -1,0 +1,241 @@
+{
+ "source": "Y. M. Wang, C. Kamath, T. Voisin, Z. Li, Density optimization, microstructure and mechanical properties of Ti-6Al-4V manufactured by laser powder-bed-fusion, LLNL-JRNL-737675 (Rapid Prototyping Journal, 2017), Table 1",
+ "url": "https://www.osti.gov/servlets/purl/1491650",
+ "conditions": {
+  "machine": "Concept Laser M2",
+  "material": "Ti-6Al-4V",
+  "beam_D4sigma_um": 54,
+  "powder_layer_um": 50,
+  "powder_um": [
+   10,
+   45
+  ],
+  "note": "single tracks through one powder layer on a plate; one cross-section per track"
+ },
+ "tracks": [
+  {
+   "id": "A1",
+   "P_W": 400,
+   "v_mm_s": 1000,
+   "depth_um": 201,
+   "height_um": 82,
+   "width_um": 110
+  },
+  {
+   "id": "A2",
+   "P_W": 400,
+   "v_mm_s": 1200,
+   "depth_um": 166,
+   "height_um": 64,
+   "width_um": 114
+  },
+  {
+   "id": "A3",
+   "P_W": 400,
+   "v_mm_s": 1400,
+   "depth_um": 122,
+   "height_um": 37,
+   "width_um": 101
+  },
+  {
+   "id": "A4",
+   "P_W": 400,
+   "v_mm_s": 1600,
+   "depth_um": 126,
+   "height_um": 69,
+   "width_um": 113
+  },
+  {
+   "id": "A5",
+   "P_W": 300,
+   "v_mm_s": 700,
+   "depth_um": 209,
+   "height_um": 63,
+   "width_um": 111
+  },
+  {
+   "id": "A6",
+   "P_W": 300,
+   "v_mm_s": 900,
+   "depth_um": 147,
+   "height_um": 88,
+   "width_um": 132
+  },
+  {
+   "id": "A7",
+   "P_W": 300,
+   "v_mm_s": 1100,
+   "depth_um": 110,
+   "height_um": 74,
+   "width_um": 118
+  },
+  {
+   "id": "A8",
+   "P_W": 300,
+   "v_mm_s": 1300,
+   "depth_um": 128,
+   "height_um": 52,
+   "width_um": 117
+  },
+  {
+   "id": "A9",
+   "P_W": 200,
+   "v_mm_s": 500,
+   "depth_um": 199,
+   "height_um": 81,
+   "width_um": 162
+  },
+  {
+   "id": "A10",
+   "P_W": 200,
+   "v_mm_s": 600,
+   "depth_um": 115,
+   "height_um": 64,
+   "width_um": 151
+  },
+  {
+   "id": "A11",
+   "P_W": 200,
+   "v_mm_s": 700,
+   "depth_um": 95,
+   "height_um": 60,
+   "width_um": 151
+  },
+  {
+   "id": "A12",
+   "P_W": 200,
+   "v_mm_s": 800,
+   "depth_um": 70,
+   "height_um": 49,
+   "width_um": 125
+  },
+  {
+   "id": "A13",
+   "P_W": 100,
+   "v_mm_s": 400,
+   "depth_um": 57,
+   "height_um": 49,
+   "width_um": 122
+  },
+  {
+   "id": "A14",
+   "P_W": 100,
+   "v_mm_s": 500,
+   "depth_um": 39,
+   "height_um": 36,
+   "width_um": 105
+  },
+  {
+   "id": "B1",
+   "P_W": 350,
+   "v_mm_s": 800,
+   "depth_um": 222,
+   "height_um": 97,
+   "width_um": 148
+  },
+  {
+   "id": "B2",
+   "P_W": 350,
+   "v_mm_s": 1000,
+   "depth_um": 173,
+   "height_um": 103,
+   "width_um": 130
+  },
+  {
+   "id": "B3",
+   "P_W": 350,
+   "v_mm_s": 1200,
+   "depth_um": 171,
+   "height_um": 58,
+   "width_um": 125
+  },
+  {
+   "id": "B4",
+   "P_W": 350,
+   "v_mm_s": 1400,
+   "depth_um": 144,
+   "height_um": 68,
+   "width_um": 125
+  },
+  {
+   "id": "B5",
+   "P_W": 250,
+   "v_mm_s": 600,
+   "depth_um": 218,
+   "height_um": 68,
+   "width_um": 137
+  },
+  {
+   "id": "B6",
+   "P_W": 250,
+   "v_mm_s": 800,
+   "depth_um": 129,
+   "height_um": 66,
+   "width_um": 157
+  },
+  {
+   "id": "B7",
+   "P_W": 250,
+   "v_mm_s": 1000,
+   "depth_um": 107,
+   "height_um": 48,
+   "width_um": 142
+  },
+  {
+   "id": "B8",
+   "P_W": 250,
+   "v_mm_s": 1200,
+   "depth_um": 84,
+   "height_um": 42,
+   "width_um": 144
+  },
+  {
+   "id": "B9",
+   "P_W": 150,
+   "v_mm_s": 300,
+   "depth_um": 115,
+   "height_um": 65,
+   "width_um": 167
+  },
+  {
+   "id": "B10",
+   "P_W": 150,
+   "v_mm_s": 400,
+   "depth_um": 80,
+   "height_um": 59,
+   "width_um": 143
+  },
+  {
+   "id": "B11",
+   "P_W": 150,
+   "v_mm_s": 500,
+   "depth_um": 79,
+   "height_um": 51,
+   "width_um": 138
+  },
+  {
+   "id": "B12",
+   "P_W": 150,
+   "v_mm_s": 600,
+   "depth_um": 47,
+   "height_um": 62,
+   "width_um": 116
+  },
+  {
+   "id": "B13",
+   "P_W": 100,
+   "v_mm_s": 200,
+   "depth_um": 54,
+   "height_um": 52,
+   "width_um": 133
+  },
+  {
+   "id": "B14",
+   "P_W": 100,
+   "v_mm_s": 300,
+   "depth_um": 59,
+   "height_um": 54,
+   "width_um": 128
+  }
+ ]
+}

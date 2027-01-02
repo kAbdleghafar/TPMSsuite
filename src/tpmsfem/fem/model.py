@@ -21,6 +21,7 @@ Design
 from __future__ import annotations
 
 import time
+import warnings
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Union
 
@@ -831,20 +832,36 @@ class SolidModel:
 
     def _solve_linear(self, R, kind, free_host, free_dev, rtol):
         xp = self.xp
+        if kind == "gmg" and getattr(self, "_gmg_stalled", None) == self._version:
+            kind = "pcg"
         if kind == "pcg":
             Minv = self._linear_solver(kind, free_host, free_dev)
             du, info = pcg(lambda v: self.tangent(v) * free_dev, R * free_dev,
                            M=lambda r: Minv * r, rtol=rtol, maxiter=max(20000, self.ndof // 10))
             return du, info
         if kind == "gmg":
-            mg = self._linear_solver(kind, free_host, free_dev)
-            if self.thermal:
-                # temperature-dependent moduli drifted since the smoother was set up: refresh it
-                act = self.xp.asarray(self.active_host)
-                drift = float((self.xp.abs(self.mu - mg.mu_ref) / mg.mu_ref * act).max())
-                if drift > 0.02:
-                    mg.refresh()
-            return pcg(lambda v: self.tangent(v) * free_dev, R * free_dev, M=mg.vcycle, rtol=rtol, maxiter=500)
+            try:
+                mg = self._linear_solver(kind, free_host, free_dev)
+            except RuntimeError as err:        # the coarsest grid is singular
+                if "singular" not in str(err):
+                    raise
+                mg = None
+            if mg is not None:
+                if self.thermal:
+                    # temperature-dependent moduli drifted since the smoother was set up: refresh it
+                    act = self.xp.asarray(self.active_host)
+                    drift = float((self.xp.abs(self.mu - mg.mu_ref) / mg.mu_ref * act).max())
+                    if drift > 0.02:
+                        mg.refresh()
+                du, info = pcg(lambda v: self.tangent(v) * free_dev, R * free_dev, M=mg.vcycle, rtol=rtol, maxiter=500)
+                if info.converged:
+                    return du, info
+            # thin or half-built parts can be too ragged for the coarse grids: Jacobi-PCG needs
+            # more iterations but does not depend on them. Kept until the active cells change.
+            warnings.warn("multigrid failed on this geometry; continuing with Jacobi-PCG", RuntimeWarning,
+                          stacklevel=2)
+            self._gmg_stalled = self._version
+            return self._solve_linear(R, "pcg", free_host, free_dev, rtol)
         solver = self._linear_solver(kind, free_host, free_dev)
         idx = np.flatnonzero(free_host)
         idx_dev = xp.asarray(idx)

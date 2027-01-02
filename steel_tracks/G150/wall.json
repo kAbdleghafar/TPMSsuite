@@ -1,0 +1,56 @@
+{
+ "settings": {
+  "P": 150.0,
+  "v": 1.2,
+  "r0": 2.3e-05,
+  "layer": 4.8e-05,
+  "layers": 1,
+  "lines": 1,
+  "spacing": 2.7e-05,
+  "length": 0.0004,
+  "lead": 5e-05,
+  "width": 0.0003,
+  "plate": 0.00015,
+  "gas": 8e-05,
+  "d50": 2.8e-05,
+  "d_min": 1e-05,
+  "d_max": 4.5e-05,
+  "powder_k": 0.02,
+  "props": "ss316l",
+  "A0": 0.0,
+  "dtype": "float32",
+  "T_sinter": 1350.0,
+  "seed": 1000,
+  "dx": 4.8e-06,
+  "dt": 1.92e-08,
+  "shape": [
+   106,
+   64,
+   60
+  ]
+ },
+ "layers": [
+  {
+   "layer": 0,
+   "packing": 0.46803528893599483,
+   "melted_width_um": 148.79999999999998,
+   "surface_width_um": 84.67200000000001,
+   "remelt_depth_um": 43.871999999999986,
+   "remelt_depth_max_um": 48.0,
+   "pool_width_um": 157.68888888888887,
+   "pool_length_um": 340.0,
+   "T_max_C": 4536.58740234375,
+   "absorbed": 0.5963573961769716,
+   "u_max": 18.970046192407608,
+   "mass_error": -2.3162212543870813e-07,
+   "energy_error": 0.008439504135012392,
+   "energy_residual": -0.008443738911629372,
+   "still_molten": 0.0038938053097345134,
+   "recoil_clipped": 1,
+   "limited": 1,
+   "steps": 27778,
+   "seconds": 326.7472502280002
+  }
+ ],
+ "result": {}
+}

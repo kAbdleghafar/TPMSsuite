@@ -297,7 +297,8 @@ are in `tools/lbm/keyhole_runs/cpu_check/`; the figure is drawn by
 `tools/lbm/keyhole_ti64.py` runs the six X-ray cases below; `tools/lbm/run_keyhole_gpu.sh`
 runs them in a row on a CUDA GPU (CuPy for the flow, numba for the rays). Each case:
 * writes a diagnostics line every 1 µs and a centreline section to
-  `tools/lbm/keyhole_runs/`;
+  `tools/lbm/keyhole_runs/` (the fields of the stored runs are on Zenodo, [10.5281/zenodo.25908563](https://doi.org/10.5281/zenodo.25908563):
+  `python tools/zenodo/stored.py T3_dx2.5um` gets those of a run);
 * checkpoints every 20 minutes, so rerunning the same command resumes. Checkpoints and run files are
   written to a temporary file and renamed, so a VM preempted during a save keeps the previous
   checkpoint. A checkpoint that cannot be read (left by older, in-place saves) is renamed

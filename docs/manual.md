@@ -710,6 +710,22 @@ path, stats = slice_scan_path(gyroid, z=1.3, bounds=(0.0, 2.0, 0.0, 2.0), hatch=
 print(stats)
 ```
 
+`contour_offset` and `hatch_offset` are values of the field: a distance along the wall normal at best, and fixed for
+the whole slice. To make the melt end at the edge of the slice, pass the width one track melts instead:
+
+```python
+path, stats = slice_scan_path(gyroid, z=1.3, bounds=(0.0, 2.0, 0.0, 2.0), hatch=0.085, speed=750.0,
+                              melt_width=0.07)
+```
+
+* The outline runs half a melt width inside the edge, measured in the slice.
+* Where two such lines do not fit, one track follows the centre line of the wall.
+* Hatches start half a hatch inside the outline.
+* A wall narrower than `melt_width` still comes out `melt_width` wide.
+* `melt_width` belongs to the laser settings and the powder. Take it from a real thin wall built with one track per
+  layer. The heat-only printer gives tracks that are half as wide as measured unless it is calibrated
+  ([powder_bed_print.md](powder_bed_print.md#calibrating-the-heat-only-printer)).
+
 ---
 
 **ParaView.** `PV.export_scan_path(vectors, "layer.vtu", z=z_layer)`: lines with `speed`, `power`, `t_start`. (`from tpmsfem.io import paraview as PV`; the viewer and the conventions: section 24.)
@@ -1025,6 +1041,8 @@ print(f"u_max {out.u_max:.2f} m/s, mass error {out.mass_error:.1e}, energy resid
   * `keyhole_ti64.py` and `keyhole_overhang.py` do this by default (`--powder-k 0.02`; `0` for
     the old behaviour; results go to `*_k2*` files).
 * **Status and limits.** See [freesurface_lbm.md](freesurface_lbm.md).
+* **Printing a whole gyroid** from powder, with its residual stress and compression:
+  [powder_bed_print.md](powder_bed_print.md).
 
 **Keyholes**: the ray-traced laser, bubbles and pores, and the closed-keyhole tools are in
 Section 20.
@@ -1300,6 +1318,7 @@ compare predicted grains with this map.
 | free-surface melt flow | `tools/lbm/*.py` | freesurface_lbm.md |
 
 Long studies store their results in `benchmarks/literature/results/` and can be resumed.
+The largest fields are on Zenodo ([10.5281/zenodo.25908563](https://doi.org/10.5281/zenodo.25908563)): `python tools/zenodo/stored.py` lists them and gets them.
 `tools/report/make_report.js` builds the Word progress report from the stored figures.
 
 ---

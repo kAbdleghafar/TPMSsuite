@@ -33,6 +33,9 @@ from tpmsfem.mesh.voxel import keep_connected, mask_to_mesh  # noqa: E402
 from tpmsfem.residual.thermomech import ThermoMechanicalAM  # noqa: E402
 from tpmsfem.thermal import HeatModel  # noqa: E402
 
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "zenodo"))
+from stored import stored  # noqa: E402
+
 OUT = "benchmarks/literature/results/cantor_gyroid_residual.npz"
 FIG = "docs/img/cantor_gyroid_residual.png"
 VOX, HEIGHT, PLATE, MARGIN = 0.1, 8.0, 1.0, 0.5
@@ -192,7 +195,7 @@ def figure():
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    d = np.load(OUT)
+    d = np.load(stored(OUT))
     ijk, vox = d["ijk"], float(d["vox"])
     shape = tuple(ijk.max(axis=0) + 1)
 

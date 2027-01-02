@@ -58,6 +58,7 @@ class AMProcess:
     plate_tol: Optional[float] = None
     n_inc: int = 1                        # increments per layer (use >1 with plasticity)
     solver: str = "auto"
+    tol: float = 1e-6                     # Newton tolerance
     birth_reference: str = "qp"           # "qp" | "element_mean" (CalculiX semantics, nodal mode)
     substrate: Optional[np.ndarray] = None  # cells of an elastic build plate (present from the start)
     records: list = field(default_factory=list)
@@ -100,7 +101,7 @@ class AMProcess:
                 m.set_eigenstrain_nodal(theta)
             else:
                 raise ValueError(self.mode)
-            info = m.solve(n_inc=self.n_inc, solver=self.solver, name=f"layer{k}")
+            info = m.solve(n_inc=self.n_inc, solver=self.solver, tol=self.tol, name=f"layer{k}")
             rec = self._record(k, info, time.perf_counter() - t0)
             self.records.append(rec)
             if verbose:
@@ -119,7 +120,7 @@ class AMProcess:
         for node, comps in self.three_two_one():
             m.fix([node], comps, 0.0)   # support nodes were welded => u = 0 already
         t0 = time.perf_counter()
-        info = m.solve(solver=self.solver, name="removal")
+        info = m.solve(solver=self.solver, tol=self.tol, name="removal")
         self.removed = True
         rec = self._record(-1, info, time.perf_counter() - t0)
         self.records.append(rec)

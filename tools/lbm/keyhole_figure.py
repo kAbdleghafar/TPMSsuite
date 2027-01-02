@@ -25,6 +25,8 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "benchmarks", "literature"))
+sys.path.append(os.path.join(HERE, "..", "zenodo"))
+from stored import stored  # noqa: E402
 
 
 def summarise(path):
@@ -291,7 +293,7 @@ def check_figure(folder, tag="T3_dx5um", out=None):
 
     INK, MUTED, GRID, BLUE, ORANGE = "#0b0b0b", "#52514e", "#e4e3df", "#2a78d6", "#eb6834"
     d = json.load(open(os.path.join(folder, tag + ".json")))
-    z = np.load(os.path.join(folder, tag + "_sections.npz"))
+    z = np.load(stored(os.path.join(folder, tag + "_sections.npz")))
     dx, zs = d["dx"], d["z_surface"]
     t = z["t"]
     dep = np.array([centreline_depth(z["fill"][i], zs, dx) for i in range(len(t))])
@@ -403,7 +405,7 @@ def closure_figure(paths, out=None, sections_of=None, times=(0.0, 10e-6, 25e-6, 
     ax.tick_params(labelsize=7.5, colors=MUTED)
     rs = closure_summary(sec)
     d = json.load(open(sec))
-    z = np.load(sec.replace(".json", "_sections.npz"))
+    z = np.load(stored(sec.replace(".json", "_sections.npz")))
     tt = z["t"]
     t_ref = float(np.array([r["t"] for r in d["log"]])[0] - rs["t"][0])
     dx, zs = d["dx"], d["z_surface"]
@@ -448,8 +450,8 @@ def overhang_figure(path, times=(60e-6, 95e-6, 110e-6, 150e-6), out=None):
 
     MUTED, GRID, BLUE, ORANGE = "#52514e", "#e4e3df", "#2a78d6", "#eb6834"
     d = json.load(open(path))
-    z = np.load(path.replace(".json", "_sections.npz"))
-    fin = np.load(path.replace(".json", "_final.npz"))
+    z = np.load(stored(path.replace(".json", "_sections.npz")))
+    fin = np.load(stored(path.replace(".json", "_final.npz")))
     dx, zs, zb = d["dx"], d["z_surface"], d["z_slab_bottom"]
     log = d["log"]
     t = np.array([r["t"] for r in log])
