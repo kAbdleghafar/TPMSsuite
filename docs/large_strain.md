@@ -118,12 +118,18 @@ lies between them, as it should. The difference is 3 % at 2 % squeeze already.
 
   | Voxel | Peak | with fracture energy | voxels break at once |
   |---|---|---|---|
+  | 0.10 mm | 87 MPa | 10.1 and 13.0 % | not run |
+  | 0.125 mm | 90 MPa | 11.1 and 13.6 % | not run |
   | 0.16 mm | 88 MPa | 10.9 and 13.4 % | 10.8 and 13.2 % |
   | 0.20 mm | 86 MPa | 11.2 and 13.6 % | 11.0 and 13.4 % |
   | 0.25 mm | 90 MPa | 13.0 and 16.0 % | 12.8 and 15.8 % |
 
-  It delays the collapse by 0.1 to 0.2 points, the voxel size by up to 2 points. The walls are about 0.35 mm thick, so a 0.25 mm voxel leaves
+  It delays the collapse by 0.1 to 0.2 points, the voxel size by up to 3 points. The walls are about 0.35 mm thick, so a 0.25 mm voxel leaves
   only one or two voxels across them: too coarse to bend or to concentrate strain. Use 0.20 mm or finer here.
+* **The collapse is not yet independent of the voxel size.** The peak is: 86 to 90 MPa without a trend. From 0.20 to 0.125 mm the start of
+  the collapse stays within 0.3 points, but with 0.10 mm it comes 1 point earlier. Read it with an uncertainty of about 1 point. The
+  fracture energy does not remove this, because it acts only after full damage; the strain up to full damage needs a limit
+  fitted for each voxel size.
 
 ## Contact
 
@@ -181,15 +187,17 @@ energy. Nothing is fitted. Contact is on.
 | 2 x 2 x 4 cells, 0.20 mm voxels | 86 MPa | 11.2 % | 13.6 % |
 | the same, a quarter of the speed | 86 MPa | 10.8 % | 13.2 % |
 | 2 x 2 x 4 cells, 0.16 mm voxels | 88 MPa | 10.9 % | 13.4 % |
+| 2 x 2 x 4 cells, 0.125 mm voxels | 90 MPa | 11.1 % | 13.6 % |
+| 2 x 2 x 4 cells, 0.10 mm voxels | 87 MPa | 10.1 % | 13.0 % |
 | 2 x 2 x 4 cells with 30 % metal | 96 MPa | 12.9 % | not by 14 % |
 
 * **The lattice collapses in the model, in a band at half height.** The authors, too, explain the drop by deformation that
   concentrates in the middle. The small-strain solver stayed flat.
 * **The peak is 14 % too low.** Model and test agree up to 2 % squeeze; after that the test keeps rising and the model levels off.
-  Voxel size, speed and number of cells do not explain the gap. Thicker walls could: 30 % metal
+  Voxel size (down to 0.10 mm), speed and number of cells do not explain the gap. Thicker walls could: 30 % metal
   instead of 27 % gives 12 % more load. But they also delay the collapse, which is late already, so they cannot be the whole answer. A
   harder, less ductile metal than in their Table 5 would move both the right way; not tested.
-* **The collapse starts about 2 points of squeeze late and goes further**: the test levels off near 75 MPa, the model falls to 56 MPa.
+* **The collapse starts about 2 points of squeeze late** (finer voxels may take away up to 1 point, seen in the small block only) **and goes further**: the test levels off near 75 MPa, the model falls to 56 MPa.
 * The full block was run at one speed only. Its two ends differ by less than 3 % after 3 % squeeze, but by up to 16 % before that, so
   its stiffness (3.8 GPa) is not meaningful. The quarter-speed run gives 8.8 GPa.
 * **The measured curve holds the give of the testing machine.** It is taken out by making its straight part as steep as the
@@ -198,3 +206,4 @@ energy. Nothing is fitted. Contact is on.
 ## Still to do, in this order
 
 1. The lattice of Li et al.: why the peak is 14 % low (metal share of the printed block, hardening curve).
+2. A fracture limit fitted for each voxel size, so that the collapse no longer depends on it.
