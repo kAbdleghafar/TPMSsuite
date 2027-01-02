@@ -51,8 +51,7 @@ def figure(path):
     plt.rcParams.update({"font.size": 11, "axes.edgecolor": "#bbbbbb", "text.color": ink, "axes.labelcolor": ink,
                          "xtick.color": soft, "ytick.color": soft})
     fig, ax = plt.subplots(figsize=(7.6, 4.6), dpi=200, layout="constrained")
-    big = runs["5x5x10_h0.2"]
-    e, s = measured(big["modulus_MPa"])
+    e, s = measured(runs["2x2x4_h0.2_speed4000"]["modulus_MPa"])        # the slowest run: fast ones start with a shock
     e, s = np.r_[0.0, e[e > 0]], np.r_[0.0, s[e > 0]]
     ax.plot(100 * e, s, color="#d9622b", lw=2, marker="o", ms=5, mec="white", mew=1, label="Test, 5 × 5 × 10 cells (give of the machine taken out)")
     for key, color in (("5x5x10_h0.2", "#1b4f91"), ("3x3x6_h0.2", "#4a90dd"), ("2x2x4_h0.2", "#9cc4f0")):
@@ -70,6 +69,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cells", type=int, nargs=2, default=(2, 4), metavar=("WIDE", "HIGH"))
     ap.add_argument("--h", type=float, default=0.2)
+    ap.add_argument("--density", type=float, default=0.27, help="share of metal")
     ap.add_argument("--to", type=float, default=0.16)
     ap.add_argument("--speed", type=float, default=16000.0, help="mm/s")
     ap.add_argument("--energy", type=float, default=1.0, help="N/mm; 0: voxels break at once")
@@ -85,7 +85,7 @@ def main():
     def watch(M):
         shapes.append((M.u.astype(np.float32), M.plastic_strain()[1].mean(axis=1).astype(np.float32), M.active_host.copy()))
 
-    solid = lattice(*a.cells, a.h)
+    solid = lattice(*a.cells, a.h, density=a.density)
     r = uniaxial_test(solid, a.h, TI6AL4V_LI2024, -a.to, speed=a.speed, samples=160, contact=not a.no_contact, law=BaoWierzbicki(),
                       energy=a.energy or None, watch=watch if a.shapes else None, verbose=True)
     e, s = np.abs(r["strain"]), np.abs(r["stress"])
@@ -102,7 +102,7 @@ def main():
                seconds=round(time.time() - t0), strain=np.round(e, 4).tolist(), stress_MPa=np.round(s, 1).tolist(),
                broken=np.round(r["cracked_share"], 5).tolist())
     key = f"{a.cells[0]}x{a.cells[0]}x{a.cells[1]}_h{a.h:g}" + (f"_speed{a.speed:g}" if a.speed != 16000 else "") + \
-        (f"_energy{a.energy:g}" if a.energy != 1 else "") + ("_nocontact" if a.no_contact else "")
+        (f"_density{a.density:g}" if a.density != 0.27 else "") + (f"_energy{a.energy:g}" if a.energy != 1 else "") + ("_nocontact" if a.no_contact else "")
     runs = json.load(open(OUT)) if os.path.exists(OUT) else {}
     runs[key] = out
     with open(OUT, "w") as f:

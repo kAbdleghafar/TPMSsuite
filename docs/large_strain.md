@@ -139,27 +139,38 @@ The pressed cylinder loses 10 % of its load at this squeeze:
 Contact delays the collapse in both, and the order of the sets is the same. The two solvers agree less closely than without contact. A broken voxel is dropped when
 it has been smeared out to 16 times the stiffness of a cube, a choice without a measurement behind it: with 6 times, set 0 gives 25.8 %.
 
-## Test 5: the lattice of Li et al., small blocks
+## Test 5: the lattice of Li et al.
 
 `benchmarks/large_strain_li.py`: sheet gyroid, 27 % dense, cells of 4 mm, with their hardening curve, fracture locus and fracture
 energy. Nothing is fitted. Contact is on.
 
-| | Peak load | Squeeze at the peak | 10 % lost |
-|---|---|---|---|
-| Test, 5 x 5 x 10 cells, give of the machine taken out | 109 MPa | about 6.5 % | about 9 % |
-| 2 x 2 x 4 cells, 0.20 mm voxels | 86 MPa | 5.7 % | 11.2 % |
-| the same, a quarter of the speed | 86 MPa | 4.8 % | 10.9 % |
-| 2 x 2 x 4 cells, 0.16 mm voxels | 88 MPa | 5.6 % | 11.0 % |
-| 3 x 3 x 6 cells, 0.20 mm voxels | 91 MPa | 3.9 % | 11.8 % |
+![The tested block before, at 8 % and at 15 % squeeze](img/large_strain_li.png)
 
-* **The lattice collapses in the model**, as in the test. The small-strain solver stayed flat.
-* Voxel size and speed hardly matter. The load rises with the number of cells, because cut walls at the free sides carry less. The tested size has
-  not finished yet.
-* The load is flat from 4 to 7 %, so the squeeze at the peak says little.
+![Load against squeeze, test and model](img/large_strain_li_curves.png)
+
+| | Peak load | 10 % lost | 30 % lost |
+|---|---|---|---|
+| Test, 5 x 5 x 10 cells, give of the machine taken out | 109 MPa | about 9 % | about 12 % |
+| **5 x 5 x 10 cells, 0.20 mm voxels (540,000)** | **94 MPa** | **11.3 %** | **13.0 %** |
+| 3 x 3 x 6 cells, 0.20 mm voxels | 91 MPa | 11.7 % | 13.6 % |
+| 2 x 2 x 4 cells, 0.20 mm voxels | 86 MPa | 11.2 % | 13.6 % |
+| the same, a quarter of the speed | 86 MPa | 10.8 % | 13.2 % |
+| 2 x 2 x 4 cells, 0.16 mm voxels | 88 MPa | 10.9 % | 13.4 % |
+| 2 x 2 x 4 cells with 30 % metal | 96 MPa | 12.9 % | not by 14 % |
+
+* **The lattice collapses in the model, in a band at half height.** The authors, too, explain the drop by deformation that
+  concentrates in the middle. The small-strain solver stayed flat.
+* **The peak is 14 % too low.** Model and test agree up to 2 % squeeze; after that the test keeps rising and the model levels off.
+  Voxel size, speed and number of cells do not explain the gap. Thicker walls could: 30 % metal
+  instead of 27 % gives 12 % more load. But they also delay the collapse, which is late already, so they cannot be the whole answer. A
+  harder, less ductile metal than in their Table 5 would move both the right way; not tested.
+* **The collapse starts about 2 points of squeeze late and goes further**: the test levels off near 75 MPa, the model falls to 56 MPa.
+* The full block was run at one speed only. Its two ends differ by less than 3 % after 3 % squeeze, but by up to 16 % before that, so
+  its stiffness (3.8 GPa) is not meaningful. The quarter-speed run gives 8.8 GPa.
 * **The measured curve holds the give of the testing machine.** It is taken out by making its straight part as steep as the
-  lattice, an estimate: the raw curve has its peak at 8 % and 10 % lost at 10.6 %.
+  quarter-speed run, an estimate: the raw curve has its peak at 8 % and 10 % lost at 10.6 %.
 
 ## Still to do, in this order
 
 1. Printed gyroid with pores and contact, against the other solver.
-2. The lattice of Li et al., with contact, against their test: 109 MPa at 8 %, 31 % lost by 14 % (running, small blocks first).
+2. The lattice of Li et al.: why the peak is 14 % low (metal share of the printed block, hardening curve).
