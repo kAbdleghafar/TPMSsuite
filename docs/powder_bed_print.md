@@ -458,6 +458,12 @@ for printed Ti-6Al-4V heated to 800 C for 40 min. Nothing is fitted here.
   strains, which tends to make cracks come too early. Printing stress is not in these runs. A 0.125 mm run of the tested lattice was
   stopped because its solver stalled, so there is no third grid.
 
+The fields of the prints on this page are on Zenodo ([10.5281/zenodo.25908563](https://doi.org/10.5281/zenodo.25908563)); the first command gets those of `gyroid_v10`.
+
+```bash
+python tools/zenodo/stored.py gyroid_v10
+```
+
 ```bash
 cp -r gyroid_v10 gyroid_v10_crack
 ```
@@ -470,7 +476,7 @@ python tools/lbm/print_gyroid_powderbed.py --mech-only --fracture li2024 --out g
 python benchmarks/literature/li_gyroid_fracture.py print --h 0.05 --to 0.105
 ```
 
-The print tool needs a GPU and adds the case with printing stress; its fracture option has not been run yet. It writes over
+The third command needs a GPU and adds the case with printing stress; its fracture option has not been run yet. It writes over
 the compression results in `--out`, hence the copy. The last command runs on a CPU (18 min) and is how the numbers above were made (`benchmarks/literature/results/li_gyroid_fracture/runs.json`).
 
 ## Against printed steel gyroids (`carraturo_gyroid/`)

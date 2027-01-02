@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import time
 from types import SimpleNamespace
 
@@ -41,6 +42,9 @@ from tpmsfem.process.powder import rain_powder, voxelise
 from tpmsfem.process.scanpath import slice_scan_path
 from tpmsfem.fem.fracture import TI6AL4V_LI2024, BaoWierzbicki
 from tpmsfem.process.thermomech import depowder_mask, solve_residual_stress, uniaxial_compression_test
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "zenodo"))
+from stored import stored  # noqa: E402
 
 _CUDA_SRC = r"""
 extern "C" {
@@ -992,7 +996,7 @@ def run_print_and_test(args):
 def _load_printed_npz(out_dir: str):
     p_new = os.path.join(out_dir, "gyroid_printed.npz")
     p_old = os.path.join(out_dir, "gyroid_printed_10um.npz")
-    return np.load(p_new if os.path.exists(p_new) else p_old)
+    return np.load(p_old if os.path.exists(p_old) and not os.path.exists(p_new) else stored(p_new))
 
 
 def run_residual_stress_stage(args):

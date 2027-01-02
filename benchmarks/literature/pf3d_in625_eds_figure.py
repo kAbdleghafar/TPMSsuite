@@ -1,9 +1,14 @@
 """Figures for pf3d_in625_eds.py: the 3-D cells and their synthetic EDS maps."""
 import json
+import os
+import sys
 
 import numpy as np
 
 import pf3d_in625_eds as M
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "zenodo"))
+from stored import stored  # noqa: E402
 
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 ELEMS = ["Nb", "Mo", "Cr", "Fe", "Ni"]
@@ -40,7 +45,7 @@ def figure():
     import matplotlib
     matplotlib.use("Agg")
     store = json.load(open(M.STORE))
-    d = np.load(M.FIELDS.format(job="3d_W10"))
+    d = np.load(stored(M.FIELDS.format(job="3d_W10")))
     fig_eds(d, store)
     fig_3d(d, store)
 

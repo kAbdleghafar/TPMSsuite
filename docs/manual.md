@@ -1300,6 +1300,7 @@ compare predicted grains with this map.
 | free-surface melt flow | `tools/lbm/*.py` | freesurface_lbm.md |
 
 Long studies store their results in `benchmarks/literature/results/` and can be resumed.
+The largest fields are on Zenodo ([10.5281/zenodo.25908563](https://doi.org/10.5281/zenodo.25908563)): `python tools/zenodo/stored.py` lists them and gets them.
 `tools/report/make_report.js` builds the Word progress report from the stored figures.
 
 ---

@@ -4,11 +4,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "zenodo"))
+from stored import stored  # noqa: E402
 
 
 def main():
@@ -19,7 +23,7 @@ def main():
 
     with open(os.path.join(args.data, "gyroid_rs_summary.json")) as fh:
         meta = json.load(fh)
-    rs = np.load(os.path.join(args.data, "gyroid_residual_stress.npz"))
+    rs = np.load(stored(os.path.join(args.data, "gyroid_residual_stress.npz")))
     summ = meta["residual_stress"]
 
     solid = rs["solid_mask"].astype(bool)

@@ -59,6 +59,9 @@ import sys
 
 import numpy as np
 
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "zenodo"))
+from stored import stored  # noqa: E402
+
 
 def open_walls(fill):
     """The solver's boundary layer (the outermost cells) is wall, stored with fill 0, so a fill = 0.5
@@ -225,7 +228,7 @@ def main():
                     tpms_module=9.0, length_unit_m=1e-6,             # tpmsfem.io.paraview conventions
                     closed_pockets=float(len(bub)), pores=float(sum(1 for b in bub if b.get("pore"))))
 
-    if "sections" in parts and os.path.exists(base + "_sections.npz"):
+    if "sections" in parts and os.path.exists(stored(base + "_sections.npz")):
         with np.load(base + "_sections.npz") as zs:  # decompress each array once, not per frame
             s = {k: zs[k] for k in zs.files}
         d = os.path.join(out, f"{tag}_vtk")
@@ -282,7 +285,7 @@ def main():
                 f.write('<?xml version="1.0"?>\n<VTKFile type="Collection" version="0.1">\n<Collection>\n'
                         + "\n".join(entries) + "\n</Collection>\n</VTKFile>\n")
             written.append(f"{pvd} ({len(entries)} 3-D snapshots, time in us)")
-    if "final" in parts and os.path.exists(base + "_final.npz"):
+    if "final" in parts and os.path.exists(stored(base + "_final.npz")):
         z = np.load(base + "_final.npz")
         fin = os.path.join(out, f"{tag}_final.vti")
         write_vti(fin, dict(fill=open_walls(z["fill"]), flag=z["flag"].astype(np.int8),

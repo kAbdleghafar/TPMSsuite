@@ -66,9 +66,18 @@ not archived; it was deleted and published again from the same tag (same commit,
 
 ## Large result files
 
-The biggest result files (1.4 GB: the keyhole runs, the printed gyroids and two fields) are to move to a Zenodo data record of their own.
-`tools/zenodo/UPLOAD.md` gives the steps, `tools/zenodo/README.md` says what the files hold, and
-`python tools/zenodo/pack.py --check` checks the copies in a checkout. Until the record exists they stay in the repository.
+The fields (`.npz`, 1.3 GB) of the keyhole runs, the printed gyroids and two literature cases are in a Zenodo data record of their own,
+[10.5281/zenodo.25908563](https://doi.org/10.5281/zenodo.25908563); `tools/zenodo/README.md` says what they hold. The `.json` files with the numbers are in the record and in the
+repository. To get the fields:
+
+```bash
+python tools/zenodo/stored.py gyroid_v10
+```
+
+fetches the missing files with `gyroid_v10` in their path and checks them; without a text it lists all files, with `--all` it gets everything.
+Git ignores the fetched files. A script that needs one of them stops and prints the command. Releases up to 1.1.1 hold the keyhole runs themselves.
+
+New large files: a *new version* of the record, built as described in `tools/zenodo/UPLOAD.md`.
 
 ## What the v1.0 release contains
 

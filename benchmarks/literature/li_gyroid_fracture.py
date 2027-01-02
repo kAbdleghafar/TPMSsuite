@@ -1,7 +1,7 @@
 """First crack of sheet gyroids in compression: the tested Ti-6Al-4V lattice of Li et al. 2024, and our print.
 
     python benchmarks/literature/li_gyroid_fracture.py ref --cells 3 --h 0.16        # a block of their lattice
-    python benchmarks/literature/li_gyroid_fracture.py design --h 0.04               # gyroid_v10: what was asked for
+    python benchmarks/literature/li_gyroid_fracture.py design --h 0.04               # gyroid_v10: what was asked for (tools/zenodo/stored.py gets it)
     python benchmarks/literature/li_gyroid_fracture.py print --h 0.04                # gyroid_v10: what the printer model made
     python benchmarks/literature/li_gyroid_fracture.py --figure                      # picture of the stored runs
 
@@ -12,11 +12,15 @@ Runs are added to ``results/li_gyroid_fracture/runs.json``. CPU times: 5 to 50 m
 import argparse
 import json
 import os
+import sys
 
 import numpy as np
 
 from tpmsfem.fem.fracture import TI6AL4V_LI2024, BaoWierzbicki
 from tpmsfem.process.thermomech import uniaxial_compression_test
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "zenodo"))
+from stored import stored  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -37,7 +41,7 @@ def reference_block(cells, h, cell=4.0, density=0.27):
 
 
 def printed_part(which, h):
-    z = np.load(os.path.join(ROOT, "gyroid_v10", "gyroid_printed.npz"))
+    z = np.load(stored(os.path.join(ROOT, "gyroid_v10", "gyroid_printed.npz")))
     m = z["solid_cad" if which == "design" else "solid_printed"]
     c = int(round(h / 0.01))                                  # saved in 10 um voxels
     n = m.shape[0] // c

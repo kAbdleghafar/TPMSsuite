@@ -15,6 +15,8 @@ import sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(os.path.join(HERE, "..", "zenodo"))
+from stored import stored  # noqa: E402
 RUNS = os.path.join(HERE, "keyhole_runs")
 BLUE, ORANGE = "#257de0", "#f47230"            # categorical slots 1 and 2 (float64, float32)
 INK, INK2, GRID = "#191919", "#666666", "#e4e3df"
@@ -106,7 +108,7 @@ def main(out):
     sub = gs[1, :2].subgridspec(1, 2)
     for k, (r, title) in enumerate(((shallow, "shallowest"), (deep, "deepest"))):
         ax = fig.add_subplot(sub[0, k])
-        s = np.load(r["path"].replace(".json", "_sections.npz"))
+        s = np.load(stored(r["path"].replace(".json", "_sections.npz")))
         fill = s["fill"][-1].astype(float)
         d = r["d"]
         dx = d["dx"] * 1e6
