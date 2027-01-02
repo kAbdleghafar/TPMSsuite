@@ -80,7 +80,8 @@ in both, ends held, no contact.
   points earlier here because the other solver pulled too fast: repeated there at a quarter of its speed, the bar loses 10 % at 17.9 %
   and peaks at 851 MPa per area of metal (here 17.6 % and 850 MPa), the plate at 8.3 % and 654 MPa (here 8.1 % and 655 MPa).
 * **A quarter of the speed** gives the same cylinder: 1334 MPa and 23.4 %.
-* **The gyroid** (2 x 2 x 2 cells, 288,245 voxels, the shape from the simulated print) was run at one speed only, 8000 mm/s. The loads at its
+* **The gyroid** (2 x 2 x 2 cells, 288,245 voxels, the shape from the simulated print) was run at 8000 mm/s only; with pores and contact half that
+  speed gives the same curve (see Contact). The loads at its
   two ends differ by up to 3.3 % and motion holds up to 2.6 % of the energy, more than in the small parts. 0.5 % of the voxels are broken at
   18 %. Without contact the load after the collapse is too low.
 * **Loads are divided by pi R^2, but voxels do not fill a circle exactly.** Those of the bar fill 3.4 % more, so 884 MPa is 854 MPa
@@ -168,7 +169,10 @@ it has been smeared out to 16 times the stiffness of a cube, a choice without a 
 ![The printed gyroid with pores at 0, 18 and 25 % squeeze](img/large_strain_gyroid_contact.png)
 
 * **Passed.** Same peak, and 10 % lost 0.4 points apart. In both solvers the load settles after the collapse, here 6 to 9 % higher.
-* One speed (8000 mm/s) and one of the three pore sets; the other solver gives nearly the same curve for all three.
+* **Speed does not matter here.** At half the speed (4000 mm/s, to 19 % squeeze) the peak is the same 130 MPa, 10 % is lost at 16.2
+  instead of 16.5 %, and the loads differ by less than 2 % up to there and less than 3 % after it. The two ends then differ by 0.3 instead of 3.3 %, and motion holds 0.6
+  instead of 2.6 % of the energy. The settled load after the collapse was not repeated.
+* Only one of the three pore sets; the other solver gives nearly the same curve for all three.
 
 ## Test 5: the lattice of Li et al.
 
